@@ -417,7 +417,8 @@ Actual build exit 0 只代表 base timeline 建立成功；agent 必須把 base 
 **之前**拿到它，所以不可以等到 S7E 才做。這一步是語意工作，不碰 Resolve，可以和其他工作並行。
 
 **輸入**：只有 `<episode>\subtitle-release\memo-dual-audit-v1\release.srt`（正式字幕）。人名、書名、
-機構名的寫法可以對照本集前期 `report.md`，但**內容只能來自這集訪談實際講到的**。report 裡有、
+機構名的寫法可以對照本集前期 `report.md`，但**簡介的內容只能來自這集訪談實際講到的**（intro 草稿的
+事實來源比較寬，見下節）。report 裡有、
 訪談裡沒講的事不可以寫進來；逐字稿不清楚的地方就照實標出來，不要猜（CLAUDE.md「嚴禁幻想」）。
 
 **做法**：派一個 subagent 讀完整份逐字稿（不可抽樣）起草。草稿回來後，orchestrator 自己挑 ≥10 個
@@ -451,10 +452,22 @@ Actual build exit 0 只代表 base timeline 建立成功；agent 必須把 base 
   - 接著用「我們從…開始聊起…接著…最後…」照訪談順序帶過。
   - 再加一句他自己的感受，例如「相見恨晚」「點頭如搗蒜」「聊得超級過癮」。
   - 最後用「如果你〔TA 條件〕，這集節目一定會給你超多收穫／千萬別錯過喔」收尾。
-  - 書名一律用《》。來賓段約 400–600 字。
-- **只用正片講過的事**：每一句都要能回到 `release.srt`。只在暖身段講過的事（如果暖身可能剪掉）、
-  只出現在 report 的事、只在主持人提問裡出現而來賓沒證實的事，都不寫進正文：要嘛放進「可替換的句子」
-  並註明風險，要嘛放進「刻意沒寫的」。頭銜（院長、主任、教授）只寫逐字稿裡確實出現的。
+  - 書名一律用《》。
+- **篇幅與節奏**（20261118 楊智鈞：他把我 714 字的草稿改成約 500 字）：
+  - 來賓段合計約 450–550 字，拆成 4 段短段，每段不超過約 180 字。
+  - 不要寫成一大段流水帳。
+  - 講到人生最大的轉折就收，接著直接給 TA 鉤子。後半段的話題清單（皈依、三圈交集、開悟）他整句刪掉了。
+- **少直接引句**：全篇最多 4–5 個，而且只引短詞（「不能成為弱者」「自我粉碎」）。整句引用他都刪了，
+  例如「你以為你考得上建中嗎」「事實上你在衝撞的都是自己」「那我到底是誰？」。故事改用敘述帶過，例如
+  「在被國中老師嗆聲之後發憤圖強考上了建中」。
+- **主持人的個人感想**：最多一句，或者不寫。他把「我們像平行時空」那整段刪了。
+- **替聽眾解釋行話**：他會補一句白話，例如「皈依成了佛教徒」「受了需要遵守很多戒律的菩薩戒」。
+- **事實來源**：
+  - 訪談裡講的事優先。
+  - 也可以用本集前期 `report.md` 與來賓書裡**已查證**的事實，他自己就用了書裡的「自廢九成心臟外科
+    武功」、補了陽明醫學系，以及 Threads 上自稱「白袍行者」。用到這類事實時，出處表標明來源（report 腳註或書的章節）。
+  - 只在主持人提問裡出現、來賓沒證實的事，以及只在可能被剪掉的暖身段講過的事，放進「可替換的句子」並註明風險。
+  - 頭銜照來賓的自稱：例如「自稱『俠醫』」，不寫「人稱」。
 - **工商**：最近幾集來賓段後面常接一句工商（例如「節目到這裡先休息一下來個工商時間…」）。草稿不要
   直接放進正文，列在「可替換的句子」裡讓他決定，因為每集推的東西不同。
 - **Outro 不寫**：TaskNote 裡已經有固定的 outro。
@@ -741,9 +754,14 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\publish_prep.py "<episode>" --cut 
 （修修 2026-11-13：「為什麼會在 Highlights 裡面？應該在 Final 裡面才對」。2026-11-13 以前的集數在
 `highlights\exports\`，不搬，程式仍認得）：
 
+產出順序固定為**音檔先、影像後**（修修 2026-11-27：「音檔的輸出也要放在影像檔的前面」）。
+`publish_prep --cut full` 一開始就先抽 mp3，才開始一兩小時的燒字幕 render；這個順序由
+`tests/test_full_cut_publish.py::test_full_cut_extracts_podcast_mp3_before_the_video_render` 鎖住。
+mp3 一落檔就告訴修修，讓 podcast 平台可以先上，不必等 mp4：
+
+- `<episode>\final\<episode>.mp3`——podcast 平台音檔（320k／48 kHz／stereo），從封存的 `master.mp4` 抽音軌（上傳版 mp4 算到主畫面為止，會少片尾音樂尾巴）
 - `<episode>\final\<episode>.mp4`——上傳用影片，Shosho YT 字幕樣式燒進畫面
 - `<episode>\final\<episode>.srt`——上傳用 CC，與 `master.srt` byte-identical
-- `<episode>\final\<episode>.mp3`——podcast 平台音檔（320k／48 kHz／stereo），從封存的 `master.mp4` 抽音軌（上傳版 mp4 算到主畫面為止，會少片尾音樂尾巴）
 
 **不要為了 podcast 音檔另外叫 Resolve 算純音訊**（Deliver 的 Audio Only／Wave）：2026-11-13 這樣做之後
 render 格式卡在非 H264，Editorial Master seal 算出只有聲音的 master.mp4 被擋。修修急著要音檔時，
@@ -758,10 +776,18 @@ carousel）的唯一 media/timebase，檔名是 ADR-064 封存契約的一部分
 「不是 Shosho YT 樣式的字幕」，那是播放器自動載入了同名 sidecar `master.srt`，不是燒進去的
 （2026-10-26 20261021 Kelly Tsai 實查：畫面無字幕）。
 
-Editorial Master receipt 驗證成功後，**立刻**對 `cut_id=full` 啟動 `title-brainstorm` 與
-`thumbnail-brainstorm`——這是 seal 核准後的自動下一步，不是要另外徵詢的新工作，**不要問「要不要現在
-開始」**（2026-09-04 20260901 蘇予昕 agent 在這裡多問了一次；使用者回饋是每一步都問會累，這裡本就不
-該是決策點）。在開始 miners 前完成。產生完整節目的三組 title／thumbnail／description 草稿，這一步不依賴 Highlight winner；評審可與 S8 並行，未核准不得進完整節目發布，但不得阻塞 Highlight mining。
+**完整節目 packaging 不等 seal**（修修 2026-11-27：「至少 package 的發想是可以從現在開始就派上排程去
+執行了」）。修修一說完整版剪完、Editorial Master 完成，就在**同一輪**對 `cut_id=full` 啟動
+`title-brainstorm` 與 `thumbnail-brainstorm`。它們跟 S7E 片頭片尾字幕、seal 前清理、seal **平行**跑；
+兩個 brainstorm 都不碰 Resolve，所以不會跟 Resolve 搶。
+
+- 標題發想不需要 master：此時 `master.srt` 還不存在，cite 改指 `subtitle-release/memo-dual-audit-v1/release.srt#N`。
+- 封面抽格也不需要 master：素材是原始機位檔，說話者時間取自 release ledger。
+- 修修在 Editorial Master 剪掉的段落不可以拿來當標題或封面的依據。核對方法：讀 live timeline V1 上主影片
+  各段的 `GetLeftOffset()` 和長度，算出保留了原始錄音的哪些時間範圍；每個 cite 的時間都要落在這些範圍內。
+
+**不要問「要不要現在開始」**（2026-09-04 20260901 蘇予昕 agent 在這裡多問了一次；使用者回饋是每一步
+都問會累，這裡本就不該是決策點）。在開始 miners 前完成。產生完整節目的三組 title／thumbnail／description 草稿，這一步不依賴 Highlight winner；評審可與 S8 並行，未核准不得進完整節目發布，但不得阻塞 Highlight mining。
 作者／新書訪談的完整節目封面，若有可驗證書封，必須使用 N1 的暗色書封中景；詳細參數以
 `thumbnail-brainstorm` 為準。
 
@@ -843,15 +869,19 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
 ### 派工圖（哪些真的能平行，哪些只是看起來像）
 
 ```
-Editorial Master 封存
+修修說「完整版剪完／Editorial Master 完成」（還沒 seal）
  │
- ├─ [序列·Resolve] publish_prep.py --cut full —— 定稿後立刻出，不等任何人
- │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）＋ <episode>.mp3（podcast）
- │
- ├─【平行】完整節目 packaging（S7P）—— 一路跑到 gate，中間不要停下來問
- │     title-brainstorm --cut-id full → emit_packages
+ ├─【平行·不碰 Resolve】完整節目 packaging（S7P）—— 立刻開工，一路跑到 gate，中間不要停下來問
+ │     title-brainstorm --cut-id full（cite＝release.srt）→ emit_packages
  │     cutout 抽格（麥克風能量取窗 → blendshape → vision 複驗）→ face_measure --write
  │     ⇒ 到 `/bridge/packaging/<slug>` **為止**；標題／臉／大字他在 gate 上挑，不在對話裡問
+ │
+ ├─ [序列·Resolve] S7E 片頭片尾字幕 → seal 前清理（長句、《》、標點、中英空格）→ 給他看
+ ▼
+■ 他核准 → seal → verify --live
+ │
+ ├─ [序列·Resolve] publish_prep.py --cut full —— 封存後立刻出，不等任何人
+ │     ⇒ 先 <episode>.mp3（podcast，從 master.mp4 抽）→ 再 <episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt
  ▼
 定稿
  │
