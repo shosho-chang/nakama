@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Sequence
@@ -43,6 +44,8 @@ ROUGH_CUT_FILE = "rough_cut.json"
 SRT_FILE = "transcript.srt"
 FPS = Fraction(30000, 1001)
 V1_NAME = "v1 初剪"
+ARCHIVE_BIN = "舊版時間軸"  # 修修確認的名稱（規格 §1.2）
+VERSION_NAME = re.compile(r"^v\d+ ")
 SETTLE_SEC = 15  # 切換專案後等 Resolve 整理完再動作（見 _open_project）
 # 字幕樣式模板必須是 29.97 的時間軸：DRT 自帶幀率，匯入後改不動
 # （podcast 的 subtitle-template.drt 是 30，YouTube 錄影是 29.97，不能共用）
@@ -312,10 +315,44 @@ def _new_timeline(pool: Any, name: str = V1_NAME) -> Any:
 
 
 def build_v1(resolve: Any, episode_dir: Path, cut: RoughCut, srt: Path | None) -> dict[str, Any]:
+    return build_version(resolve, episode_dir, cut, srt, V1_NAME)
+
+
+def archive_old(project: Any, pool: Any, keep: str) -> list[str]:
+    """舊版時間軸收進 Master 底下的子 bin「舊版時間軸」（規格 §1.2）。
+
+    修修：「我只想在工作區上面看到新的 timeline。至於舊的 timeline 的檔案要放在 master 底下
+    創造一個新的 bin 出來把舊的放進去」。只收名稱是「v<數字> …」的（程式建的版本），其他時間軸不動。
+    """
+    root = pool.GetRootFolder()
+    folder = next(
+        (f for f in root.GetSubFolderList() or [] if f.GetName() == ARCHIVE_BIN), None
+    ) or pool.AddSubFolder(root, ARCHIVE_BIN)
+    if folder is None:
+        raise TimelineError(f"建不起「{ARCHIVE_BIN}」bin")
+    in_root = {c.GetUniqueId() for c in root.GetClipList() or []}
+    moved = []
+    for i in range(1, int(project.GetTimelineCount()) + 1):
+        timeline = project.GetTimelineByIndex(i)
+        name = timeline.GetName()
+        if name == keep or not VERSION_NAME.match(name):
+            continue
+        item = timeline.GetMediaPoolItem()
+        if item is None:
+            continue
+        if item.GetUniqueId() in in_root and pool.MoveClips([item], folder):
+            moved.append(name)
+    return moved
+
+
+def build_version(
+    resolve: Any, episode_dir: Path, cut: RoughCut, srt: Path | None, name: str
+) -> dict[str, Any]:
+    """從字幕樣式模板建一條新的時間軸（規格 §1.1：每一版都是新的一條）。同名的已經有就停。"""
     episode_dir = Path(episode_dir)
     project = _open_project(resolve, episode_dir.name)
-    if V1_NAME in _timeline_names(project):
-        raise TimelineError(f"專案「{episode_dir.name}」已經有「{V1_NAME}」，不覆蓋")
+    if name in _timeline_names(project):
+        raise TimelineError(f"專案「{episode_dir.name}」已經有「{name}」，不覆蓋")
     pool = project.GetMediaPool()
     clip = _find_or_import(pool, cut.media)
     audio_item = _find_or_import(pool, cut.audio) if cut.audio is not None else None
@@ -325,7 +362,7 @@ def build_v1(resolve: Any, episode_dir: Path, cut: RoughCut, srt: Path | None) -
     for _ in range(3):
         # 模板 timeline 偶爾整條卡死（append 回 [None]）；長度對不上就把多出來的段 endFrame 往回調。
         # 兩種都是丟掉這條、重建一條
-        timeline = _new_timeline(pool)
+        timeline = _new_timeline(pool, name)
         project.SetCurrentTimeline(timeline)
         # 字幕一定要第一個放：AppendToTimeline 對字幕不吃 recordFrame，
         # 一律接在時間軸尾巴（Resolve 21 實測）
@@ -351,10 +388,12 @@ def build_v1(resolve: Any, episode_dir: Path, cut: RoughCut, srt: Path | None) -
     except TimelineError:
         pool.DeleteTimelines([timeline])  # 不留一條放錯的時間軸
         raise
+    archived = archive_old(project, pool, name)
     resolve.GetProjectManager().SaveProject()
     return {
         "project": episode_dir.name,
-        "timeline": V1_NAME,
+        "timeline": name,
+        "archived": archived,
         "segments": len(cut.segments),
         "seconds": round(cut.seconds, 3),
         "audio": "處理後的聲音" if cut.audio is not None else "錄影自己的聲音",

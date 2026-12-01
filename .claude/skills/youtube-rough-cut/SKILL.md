@@ -41,10 +41,10 @@ description: >
 1. **集數資料夾**：`G:\Footages\<日期> <標題>`，錄影檔放在裡面（只能有一個影片檔；不只一個就用 `--media`）。
 2. **稿**：Obsidian 裡那份 `.md` 的路徑。
 
-然後跑（Resolve 只認 3.12，用 venv-v2）：
+然後跑（一般 python；venv-v2 沒有 rapidfuzz）：
 
 ```powershell
-E:\nakama\.venv-v2\Scripts\python.exe -m agents.brook.youtube_video.rough_cut.run "G:\Footages\<集數>" --script "<稿.md>"
+python -m agents.brook.youtube_video.rough_cut.run "G:\Footages\<集數>" --script "<稿.md>"
 ```
 
 會依序做（中間檔在 `<集數>\rough_cut_work\`，重跑時沿用，不會重送 Auphonic、不會重跑 Memo）：
@@ -63,7 +63,7 @@ E:\nakama\.venv-v2\Scripts\python.exe -m agents.brook.youtube_video.rough_cut.ru
    - 對不到：不剪內容，只剪拍手聲本身，列進報告。
 4. **縮停頓**：用原始音軌的音量量停頓（Memo 的字時間在停頓附近不準）；剪掉重講之後接縫兩邊的停頓合起來算。
    → `rough_cut.json`（剪點）＋`剪輯報告.md`。
-5. **鋪「v1 初剪」**（要先開著 DaVinci Resolve）：
+5. **鋪「v1 初剪」**（要先開著 DaVinci Resolve；Resolve 只認 3.12 → venv-v2）：
 
 ```powershell
 E:\nakama\.venv-v2\Scripts\python.exe -m agents.brook.youtube_video.timeline "G:\Footages\<集數>"
@@ -88,10 +88,61 @@ E:\nakama\.venv-v2\Scripts\python.exe -m agents.brook.youtube_video.timeline "G:
 - B 版有剪、但沒拍手的 8 處：沒拍手的重講 5 處（報告抓到）、唸到小標題 2 處（抓到 1 處，「策略一 百分之一
   法則」數字寫法不同沒抓到）、長停頓（縮停頓處理掉）。
 - 報告誤抓 1 處：稿上本來就有的「萬分之一法則…百分之一法則」被當成連講兩次。
+- Auphonic 處理後跟原始錄影三處比對都差 0.0ms（jingle 對齊裁切 6.409 秒）。
+- 字幕：對稿 338 處不同，程式自動處理 220 處、Sonnet 判 118 處（約 1.5 分鐘）→ 384 句，最長 22 字。
+  Sonnet 一開始把講的「跟」改成稿的「和」10 處——「跟／和」是換說法（唸起來不一樣），要 `heard`；
+  只有同音不同寫法（甚麼／什麼、他／它、揹／背）才照稿。給 Sonnet 的說明要寫清楚這條。
+- 註：這支錄影修修當時還沒照新的拍手規則錄（拍手了，但常從講錯那一句重講、有幾處沒拍手），
+  所以只拿來驗證程式，真正的驗收是下一支新錄影。
 
-## 還沒做（規格 §2.3 第 6–9 步）
+## 補剪之後：字幕（規格 §2.3 第 6–9 步）
 
-- 第 6 步：修修說「補剪好了」→ 程式讀回時間軸記成新版本。
-- 第 7 步：從最新版時間軸輸出聲音 → Memo 整句辨識。
-- 第 8 步：對齊稿、逐處校對（規格 §2.5 規則；第一集 Sonnet／Haiku 對照）。
-- 第 9 步：字幕上軌、交給 Director。
+修修在 DaVinci 照報告補剪好、說「補剪好了」，依序跑（`subtitles.py`；動到 Resolve 的兩步用 venv-v2，
+其他用一般 python——venv-v2 沒有 rapidfuzz）：
+
+```powershell
+# 6. 讀回目前的時間軸 → versions/v<N>.json（要開著 Resolve）
+E:\nakama\.venv-v2\Scripts\python.exe -m agents.brook.youtube_video.rough_cut.subtitles readback "<集數>"
+# 7. 照最新一版剪點接出處理後的聲音 → 切段送 Memo 逐字辨識
+python -m agents.brook.youtube_video.rough_cut.subtitles recognize "<集數>"
+# 8a. 對齊稿 → subs/v<N>/diffs.json
+python -m agents.brook.youtube_video.rough_cut.subtitles diff "<集數>"
+```
+
+- **讀回**用 `GetLeftOffset`（2026-12-01 實測 145 段一格不差；`GetSourceStartFrame` 有 63 段少 1 格），
+  再用每段實際秒數交叉核對。V1 上不是原始錄影的段不算剪點，記在 `others`。
+- **聲音**不叫 Resolve 算繪：照讀回的剪點直接從 `audio_processed.wav` 切出來接起來（A1 就是它，用同一組
+  剪點），字幕時間＝時間軸時間。修修若在 DaVinci 動了音量、淡入淡出，辨識不受影響。
+- **辨識**一樣切段送 Memo `-ml 1`（文字跟整句模式一樣，字時間比較準，斷句才切得準）。
+
+### 8. 校對（agent 判斷）
+
+`diffs.json` 每一處是「Memo 聽到的」跟「稿上的」不一樣的地方。程式已經自動處理、填好 `decision` 的不用管：
+一樣的字（簡繁、英文大小寫不同；英文大小寫照稿）、稿上沒寫的語助詞（拿掉）、只有講的（臨場加講，保留）、
+數值一樣的數字（照稿的寫法）、稿上有沒講的（不出）。
+
+`decision` 是 null 的每一處，照規格 §2.5 判斷，寫 `subs/v<N>/judgments.json`：
+`{"d001": "script"}`（用稿）／`"heard"`（用講的）／`"<自己寫的字>"`（兩邊都不對時）。
+
+- 辨識錯字、專有名詞 → `script`。換了說法、臨場加講 → `heard`。拿不準就看 `before`／`after` 上下文。
+- 同音不同寫法（甚麼／什麼、他／它）→ `script`；**唸起來不一樣的就是換說法**（跟／和、處於／站在）→ `heard`。
+- **判斷者預設 Sonnet**：開一個 `model: "sonnet"` 的 subagent，給它 diffs.json 的路徑、稿的路徑和上面規則，
+  叫它只寫 judgments.json。
+- **第一集多一步**：同一份 diffs.json 另開 `model: "haiku"` 的 subagent，寫 `judgments.haiku.json`，然後：
+
+```powershell
+python -m agents.brook.youtube_video.rough_cut.subtitles compare "<集數>"
+```
+
+  把 `subs/v<N>/對照.md`（兩邊意見不同的每一處：Memo 聽到／稿上／Sonnet／Haiku）給修修裁決，
+  他的裁決寫回 judgments.json。Haiku 跟修修一致的比例跟 Sonnet 差不多 → 之後改用 Haiku；
+  明顯較差 → 續用 Sonnet、不再對照（修修：「可以」）。
+
+```powershell
+# 8b. 套用判斷 → transcript.srt（書名《》、術語「」照稿；斷句用 shared/cue_builder；字幕間不留空隙）
+python -m agents.brook.youtube_video.rough_cut.subtitles apply "<集數>"
+# 9. 最新一版剪點＋字幕鋪新的一條「v<N+1> 字幕」，舊版收進「舊版時間軸」bin（要開著 Resolve）
+E:\nakama\.venv-v2\Scripts\python.exe -m agents.brook.youtube_video.rough_cut.subtitles place "<集數>"
+```
+
+transcript.srt 就是交給 Director 的那一份（`youtube-director`）。

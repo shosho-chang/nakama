@@ -499,3 +499,215 @@ def test_redos_at_the_same_seam_are_reported_once():
     r = cuts.Redo
     groups = run.group_redos([r(5, 0, 5, "a"), r(9, 5.1, 9, "a"), r(30, 20, 30, "b")])
     assert [len(g) for g in groups] == [2, 1]
+
+
+# ── 字幕校對 ───────────────────────────────────────────────────────────
+
+
+def _proof(heard_text: str, script_text: str):
+    from agents.brook.youtube_video.rough_cut import proofread as pf
+
+    al = pf.align(pf.units(heard_text, 0.0, float(len(heard_text))), pf.units(script_text))
+    return pf, al, pf.diffs(al)
+
+
+def test_numbers_are_read_both_ways():
+    from agents.brook.youtube_video.rough_cut.proofread import cn_number
+
+    assert cn_number("三百") == 300 and cn_number("300") == 300
+    assert cn_number("三十億") == 3_000_000_000 and cn_number("3,000") == 3000
+    assert cn_number("財富") is None
+
+
+def test_misheard_words_go_to_the_agent_and_fillers_are_dropped():
+    pf, al, items = _proof("這本財富接替啊作者用數學", "這本《財富階梯》，作者用數學")
+    todo = [d for d in items if d.decision is None]
+    assert [(d.heard, d.script) for d in todo] == [("接替", "階梯")]
+    auto = [d for d in items if d.decision is not None]
+    assert [(d.heard, d.reason) for d in auto] == [("啊", "稿上沒寫的語助詞，拿掉")]
+    out = pf.apply(al, {todo[0].id: "script"}, items)
+    assert "".join(u.text for u in out) == "這本《財富階梯》作者用數學"
+    out = pf.apply(al, {todo[0].id: "heard"}, items)
+    assert "".join(u.text for u in out) == "這本財富接替作者用數學"  # 括號裡沒講對：不加《》
+
+
+def test_rewording_and_adlibs_are_kept_and_unspoken_script_is_dropped():
+    pf, al, items = _proof("這次要介紹這本書真的很棒", "今天要介紹這本書。")
+    adlib = [d for d in items if d.reason == "臨場加講，保留"]
+    assert [d.heard for d in adlib] == ["真的很棒"]
+    todo = [d for d in items if d.decision is None]
+    assert [(d.heard, d.script) for d in todo] == [("這次", "今天")]
+    text = "".join(u.text for u in pf.apply(al, {todo[0].id: "heard"}, items))
+    assert text == "這次要介紹這本書真的很棒"
+    _, al, items = _proof("要介紹這本書", "要介紹這本書。這一段沒唸。")
+    assert items == []  # 稿上有、沒講：不出字幕，也不用判斷
+
+
+def test_numbers_follow_the_script_and_english_follows_script_case():
+    pf, al, items = _proof("台幣三百萬用ai agent", "台幣 300 萬，用 AI Agent")
+    assert all(d.decision is not None for d in items)
+    assert [d.reason for d in items] == ["數字照稿上的寫法"]
+    out = pf.apply(al, {}, items)
+    assert [u.text for u in out] == ["台", "幣", "300", "萬", "用", "AI", "Agent"]
+
+
+def test_undecided_diff_stops_apply():
+    pf, al, items = _proof("財富接替", "財富階梯")
+    with pytest.raises(ValueError, match="還沒判斷"):
+        pf.apply(al, {}, items)
+
+
+def test_disagreements_list_only_agent_items_that_differ():
+    from agents.brook.youtube_video.rough_cut import proofread as pf
+
+    items = [
+        pf.Diff("d001", 1.0, "接替", "階梯", "", ""),
+        pf.Diff("d002", 2.0, "這次", "今天", "", ""),
+        pf.Diff("d003", 3.0, "啊", "", "", "", decision="script", reason="語助詞"),
+    ]
+    rows = pf.disagreements(
+        items, {"d001": "script", "d002": "heard"}, {"d001": "script", "d002": "script"}
+    )
+    assert [(d.id, a, b) for d, a, b in rows] == [("d002", "heard", "script")]
+
+
+# ── 接聲音 ─────────────────────────────────────────────────────────────
+
+
+def test_splice_follows_the_cuts_without_drift():
+    from agents.brook.youtube_video.rough_cut import export
+
+    sr = export.SR
+    source = np.arange(sr * 60, dtype=np.float32)  # 每個樣本的值＝它的位置
+    segs = [(0, 30), (60, 90), (600, 630)]  # 每段 30 格（約 1 秒）
+    out = export.splice(source, segs)
+    assert len(out) == export._sample(90)
+    second = export._sample(30)
+    assert out[second] == pytest.approx(export._sample(60), abs=1)  # 第二段從原始第 60 格開始
+
+
+# ── 舊版時間軸收進 bin ─────────────────────────────────────────────────
+
+
+class _Clip:
+    def __init__(self, name):
+        self.name = name
+
+    def GetName(self):  # noqa: N802
+        return self.name
+
+    def GetUniqueId(self):  # noqa: N802
+        return "id-" + self.name
+
+
+class _Folder:
+    def __init__(self, name, clips=(), subs=()):
+        self.name, self.clips, self.subs = name, list(clips), list(subs)
+
+    def GetName(self):  # noqa: N802
+        return self.name
+
+    def GetClipList(self):  # noqa: N802
+        return self.clips
+
+    def GetSubFolderList(self):  # noqa: N802
+        return self.subs
+
+
+class _ArchivePool:
+    def __init__(self, root):
+        self.root, self.moved = root, []
+
+    def GetRootFolder(self):  # noqa: N802
+        return self.root
+
+    def AddSubFolder(self, parent, name):  # noqa: N802
+        folder = _Folder(name)
+        parent.subs.append(folder)
+        return folder
+
+    def MoveClips(self, clips, folder):  # noqa: N802
+        self.moved += [(c.GetName(), folder.GetName()) for c in clips]
+        return True
+
+
+class _NamedTimeline:
+    def __init__(self, name):
+        self.name = name
+
+    def GetName(self):  # noqa: N802
+        return self.name
+
+    def GetMediaPoolItem(self):  # noqa: N802
+        return _Clip(self.name)
+
+
+class _ArchiveProject:
+    def __init__(self, names):
+        self.timelines = [_NamedTimeline(n) for n in names]
+
+    def GetTimelineCount(self):  # noqa: N802
+        return len(self.timelines)
+
+    def GetTimelineByIndex(self, i):  # noqa: N802
+        return self.timelines[i - 1]
+
+
+def test_old_versions_move_into_the_archive_bin():
+    names = ["v1 初剪", "v2 字幕", "修修自己的", "v3 畫面"]
+    root = _Folder("Master", [_Clip(n) for n in names])
+    pool = _ArchivePool(root)
+    moved = tl.archive_old(_ArchiveProject(names), pool, keep="v3 畫面")
+    assert moved == ["v1 初剪", "v2 字幕"]
+    assert pool.moved == [("v1 初剪", "舊版時間軸"), ("v2 字幕", "舊版時間軸")]
+    assert [f.GetName() for f in root.subs] == ["舊版時間軸"]
+
+
+def test_latest_version_prefers_readbacks(tmp_path):
+    from agents.brook.youtube_video.rough_cut import subtitles
+
+    (tmp_path / tl.ROUGH_CUT_FILE).write_text("{}", encoding="utf-8")
+    assert subtitles.latest_version(tmp_path) == (1, tmp_path / tl.ROUGH_CUT_FILE)
+    (tmp_path / "versions").mkdir()
+    for n in (2, 10):
+        (tmp_path / "versions" / f"v{n}.json").write_text("{}", encoding="utf-8")
+    assert subtitles.latest_version(tmp_path)[0] == 10
+
+
+def test_split_numbers_and_words_from_memo_are_joined():
+    from agents.brook.youtube_video.rough_cut import proofread as pf
+
+    words = ["到", "300", "0", "萬", "E", "lon", "Musk", "AI", "Agent", "30", "、", "40"]
+    heard = [
+        Heard(Chunk(0, 0, 2), tuple(Token(w, i / 10, i / 10 + 0.1) for i, w in enumerate(words)))
+    ]
+    got = [u.text for u in pf.heard_units(heard, pf.latin_vocab(["Elon Musk 的 AI Agent"]))]
+    assert got == ["到", "3000", "萬", "Elon", "Musk", "AI", "Agent", "30", "、", "40"]
+
+
+def test_fillers_inside_an_adlib_are_dropped():
+    pf, al, items = _proof("要介紹這本書啊真的啦很棒", "要介紹這本書。")
+    text = "".join(u.text for u in pf.apply(al, {}, items))
+    assert text == "要介紹這本書真的很棒"
+
+
+# ── 斷句 ───────────────────────────────────────────────────────────────
+
+
+def test_cues_break_at_script_punctuation_first():
+    from agents.brook.youtube_video.rough_cut import cues
+
+    heard = "你能夠在超市想買什麼就買什麼不用看價格大家常聽到的鹽酥雞自由或者是滷味自由都算在這一階"
+    script = (
+        "你能在超市想買甚麼就買甚麼，不用看價錢。大家常聽到的鹽酥雞自由或者滷味自由都算在這一階。"
+    )
+    pf, al, items = _proof(heard, script)
+    decided = {
+        d.id: ("heard" if d.script == "錢" else "script") for d in items if d.decision is None
+    }
+    out = cues.build(pf.apply(al, decided, items))
+    texts = [c[2] for c in out]
+    assert texts[0] == "你能夠在超市想買甚麼就買甚麼 不用看價格"
+    assert all(len(t.replace(" ", "")) <= cues.HARD for t in texts)
+    assert "鹽酥雞自由" in "".join(texts)
+    assert not any(t.endswith("鹽酥雞") for t in texts)

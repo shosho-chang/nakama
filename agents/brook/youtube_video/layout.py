@@ -350,6 +350,7 @@ def build(resolve: Any, episode: Path, name: str = DEFAULT_NAME) -> dict[str, An
     fps = float(FPS)
     pairs = [(m, rf.anchor_for(timeline, m, fps)) for m in move_list]
     touched = rf.apply_moves(timeline, pairs, fps) if pairs else 0
+    tl.archive_old(project, pool, name)  # 舊版收進「舊版時間軸」bin（規格 §1.2）
     resolve.GetProjectManager().SaveProject()
     return {
         "project": episode.name,
