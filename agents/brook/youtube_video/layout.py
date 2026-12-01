@@ -4,6 +4,7 @@
 
 軌道（修修 2026-11-16 選「用這個預設」）：
 - V1／A1：原始錄影照初剪剪點（`rough_cut.json`），套畫面搬移（書封、重點條列 → 臉讓到左 1/3）。
+  rough_cut.json 有 `audio`（Auphonic 處理後的聲音）時，A1 放它、V1 只放畫面，剪點共用。
 - V2：疊加素材；同一時間已經有一張的，往 V3、V4……放。
 - Stock（第 6 類）：收據列出每一鏡用哪個原檔、從第幾秒取多長；原檔照鏡頭一鏡一鏡放 V2，
   只放畫面不放聲音（修修 2026-11-26：「原始素材直接上 Resolve」）。
@@ -311,7 +312,8 @@ def build(resolve: Any, episode: Path, name: str = DEFAULT_NAME) -> dict[str, An
         }
         for a, b, rec in pieces
     ]
-    if not all(pool.AppendToTimeline(infos) or [None]):
+    audio_item = tl._find_or_import(pool, cut.audio) if cut.audio is not None else None
+    if not tl.append_v1(pool, audio_item, infos):  # 有處理後的聲音：A1 放它，同一組剪點
         raise tl.TimelineError("原始錄影放不上時間軸")
     placed = placements(layout)
     for track in range(2, max((p.track for p in placed), default=1) + 1):
