@@ -5,15 +5,19 @@
 
       {"schema": "nakama.youtube_rough_cut.v1", "fps": "30000/1001",
        "media": "G:/Footages/<ep>/C5507.MP4",
+       "audio": "G:/Footages/<ep>/audio_processed.wav",   # 選填：Auphonic 處理後的聲音
        "segments": [{"src_in": 114, "src_out": 591}, ...]}   # src_out 不含
 
-- `transcript.srt`：字幕，時間＝這條初剪時間軸的時間（交給 Director 的同一份）。
+- `transcript.srt`（選填）：字幕，時間＝這條初剪時間軸的時間（交給 Director 的同一份）。
+  初剪第 5 步還沒有字幕（字幕在修修補剪之後才做，規格 §2.3 第 7–9 步），只建空的字幕軌。
 
-輸出：Resolve 專案（名稱＝集數資料夾名）裡一條新時間軸「v1 初剪」：V1／A1 是原始錄影照剪點接起來，
+輸出：Resolve 專案（名稱＝集數資料夾名）裡一條新時間軸「v1 初剪」：V1 是原始錄影照剪點接起來，
+A1 是處理後的聲音用同一組剪點（rough_cut.json 沒有 audio 就用錄影自己的聲音），
 字幕軌是 transcript.srt。時間軸從字幕樣式模板（DRT）長出來——Resolve 程式介面不能設字幕樣式，
 樣式只能靠模板帶進來（規格 §1.3）。已經有同名時間軸就停，不覆蓋（每一版都是新的一條）。
 
-初剪 skill 還沒做之前，《財富階梯》流程測試的 rough_cut.json 是用 B 版剪點聲音比對對回原始錄影做的。
+rough_cut.json 由初剪 skill 產生（agents/brook/youtube_video/rough_cut/run.py）；
+《財富階梯》流程測試那份是用 B 版剪點聲音比對對回原始錄影做的（沒有 audio）。
 
 用法（要先開著 DaVinci Resolve；會切換 Resolve 目前的專案）：
 
@@ -26,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Sequence
@@ -39,6 +44,8 @@ ROUGH_CUT_FILE = "rough_cut.json"
 SRT_FILE = "transcript.srt"
 FPS = Fraction(30000, 1001)
 V1_NAME = "v1 初剪"
+ARCHIVE_BIN = "舊版時間軸"  # 修修確認的名稱（規格 §1.2）
+VERSION_NAME = re.compile(r"^v\d+ ")
 SETTLE_SEC = 15  # 切換專案後等 Resolve 整理完再動作（見 _open_project）
 # 字幕樣式模板必須是 29.97 的時間軸：DRT 自帶幀率，匯入後改不動
 # （podcast 的 subtitle-template.drt 是 30，YouTube 錄影是 29.97，不能共用）
@@ -54,6 +61,7 @@ class TimelineError(RuntimeError):
 class RoughCut:
     media: Path
     segments: tuple[tuple[int, int], ...]  # （src_in, src_out），格數，src_out 不含
+    audio: Path | None = None  # Auphonic 處理後的聲音（時間＝原始錄影）；None＝用錄影自己的聲音
 
     @property
     def frames(self) -> int:
@@ -86,7 +94,8 @@ def load_rough_cut(episode_dir: Path) -> RoughCut:
         last = b
     if not segments:
         raise TimelineError(f"{path.name} 沒有任何一段")
-    return RoughCut(media=media, segments=tuple(segments))
+    audio = Path(data["audio"]) if data.get("audio") else None
+    return RoughCut(media=media, segments=tuple(segments), audio=audio)
 
 
 def clip_infos(
@@ -111,6 +120,41 @@ def clip_infos(
         )
         record += b - a
     return infos
+
+
+def append_v1(pool: Any, audio_item: Any | None, infos: list[dict[str, Any]]) -> list[Any]:
+    """把 V1（和 A1）照剪點放上去。有處理後的聲音：錄影只放畫面、聲音另外放 A1，用同一組剪點。
+
+    回傳 V1 放上去的段（給長度檢查）；任何一段放不上回空 list。
+    """
+    if audio_item is None:
+        placed = pool.AppendToTimeline(infos)
+        return list(placed) if placed and all(placed) else []
+    video = pool.AppendToTimeline([{**i, "mediaType": 1} for i in infos])
+    if not video or not all(video):
+        return []
+    sound = pool.AppendToTimeline(
+        [{**i, "mediaPoolItem": audio_item, "mediaType": 2} for i in infos]
+    )
+    if not sound or not all(sound):
+        return []
+    return list(video)
+
+
+def check_audio(timeline: Any, cut: RoughCut) -> None:
+    """A1 每一段跟 V1 同一格開始、一樣長（處理後的聲音時間＝原始錄影，剪點共用）。"""
+    if cut.audio is None:
+        return
+    video = timeline.GetItemListInTrack("video", 1) or []
+    sound = timeline.GetItemListInTrack("audio", 1) or []
+    if len(sound) != len(video):
+        raise TimelineError(f"A1 放上 {len(sound)} 段，V1 有 {len(video)} 段")
+    for i, (v, a) in enumerate(zip(video, sound, strict=True), start=1):
+        if int(v.GetStart()) != int(a.GetStart()) or int(v.GetDuration()) != int(a.GetDuration()):
+            raise TimelineError(
+                f"第 {i} 段聲音跟畫面沒對齊（畫面 {v.GetStart()}+{v.GetDuration()}，"
+                f"聲音 {a.GetStart()}+{a.GetDuration()}）"
+            )
 
 
 def duration_errors(items: Sequence[Any], cut: RoughCut) -> list[int]:
@@ -270,28 +314,64 @@ def _new_timeline(pool: Any, name: str = V1_NAME) -> Any:
     return timeline
 
 
-def build_v1(resolve: Any, episode_dir: Path, cut: RoughCut, srt: Path) -> dict[str, Any]:
+def build_v1(resolve: Any, episode_dir: Path, cut: RoughCut, srt: Path | None) -> dict[str, Any]:
+    return build_version(resolve, episode_dir, cut, srt, V1_NAME)
+
+
+def archive_old(project: Any, pool: Any, keep: str) -> list[str]:
+    """舊版時間軸收進 Master 底下的子 bin「舊版時間軸」（規格 §1.2）。
+
+    修修：「我只想在工作區上面看到新的 timeline。至於舊的 timeline 的檔案要放在 master 底下
+    創造一個新的 bin 出來把舊的放進去」。只收名稱是「v<數字> …」的（程式建的版本），其他時間軸不動。
+    """
+    root = pool.GetRootFolder()
+    folder = next(
+        (f for f in root.GetSubFolderList() or [] if f.GetName() == ARCHIVE_BIN), None
+    ) or pool.AddSubFolder(root, ARCHIVE_BIN)
+    if folder is None:
+        raise TimelineError(f"建不起「{ARCHIVE_BIN}」bin")
+    in_root = {c.GetUniqueId() for c in root.GetClipList() or []}
+    moved = []
+    for i in range(1, int(project.GetTimelineCount()) + 1):
+        timeline = project.GetTimelineByIndex(i)
+        name = timeline.GetName()
+        if name == keep or not VERSION_NAME.match(name):
+            continue
+        item = timeline.GetMediaPoolItem()
+        if item is None:
+            continue
+        if item.GetUniqueId() in in_root and pool.MoveClips([item], folder):
+            moved.append(name)
+    return moved
+
+
+def build_version(
+    resolve: Any, episode_dir: Path, cut: RoughCut, srt: Path | None, name: str
+) -> dict[str, Any]:
+    """從字幕樣式模板建一條新的時間軸（規格 §1.1：每一版都是新的一條）。同名的已經有就停。"""
     episode_dir = Path(episode_dir)
     project = _open_project(resolve, episode_dir.name)
-    if V1_NAME in _timeline_names(project):
-        raise TimelineError(f"專案「{episode_dir.name}」已經有「{V1_NAME}」，不覆蓋")
+    if name in _timeline_names(project):
+        raise TimelineError(f"專案「{episode_dir.name}」已經有「{name}」，不覆蓋")
     pool = project.GetMediaPool()
     clip = _find_or_import(pool, cut.media)
-    srt_item = _find_or_import(pool, srt)
+    audio_item = _find_or_import(pool, cut.audio) if cut.audio is not None else None
+    srt_item = _find_or_import(pool, srt) if srt is not None else None
     ends = [b for _, b in cut.segments]
     timeline = None
     for _ in range(3):
         # 模板 timeline 偶爾整條卡死（append 回 [None]）；長度對不上就把多出來的段 endFrame 往回調。
         # 兩種都是丟掉這條、重建一條
-        timeline = _new_timeline(pool)
+        timeline = _new_timeline(pool, name)
         project.SetCurrentTimeline(timeline)
         # 字幕一定要第一個放：AppendToTimeline 對字幕不吃 recordFrame，
         # 一律接在時間軸尾巴（Resolve 21 實測）
         if timeline.GetTrackCount("subtitle") == 0:
             timeline.AddTrack("subtitle")
-        subs = pool.AppendToTimeline([srt_item])
-        placed = pool.AppendToTimeline(clip_infos(clip, cut, int(timeline.GetStartFrame()), ends))
-        if subs and placed and all(placed):
+        subs = pool.AppendToTimeline([srt_item]) if srt_item is not None else True
+        infos = clip_infos(clip, cut, int(timeline.GetStartFrame()), ends)
+        placed = append_v1(pool, audio_item, infos)
+        if subs and placed:
             errors = duration_errors(timeline.GetItemListInTrack("video", 1) or [], cut)
             if not any(errors):
                 break
@@ -302,17 +382,22 @@ def build_v1(resolve: Any, episode_dir: Path, cut: RoughCut, srt: Path) -> dict[
         raise TimelineError("原始錄影或字幕放不上時間軸、或長度對不上（試了 3 次）")
     try:
         check_placed(timeline, cut)
-        check_subtitles(timeline, srt)
+        check_audio(timeline, cut)
+        if srt is not None:
+            check_subtitles(timeline, srt)
     except TimelineError:
         pool.DeleteTimelines([timeline])  # 不留一條放錯的時間軸
         raise
+    archived = archive_old(project, pool, name)
     resolve.GetProjectManager().SaveProject()
     return {
         "project": episode_dir.name,
-        "timeline": V1_NAME,
+        "timeline": name,
+        "archived": archived,
         "segments": len(cut.segments),
         "seconds": round(cut.seconds, 3),
-        "subtitle_on_timeline": True,
+        "audio": "處理後的聲音" if cut.audio is not None else "錄影自己的聲音",
+        "subtitle_on_timeline": srt is not None,
         "subtitle_style": "template"
         if _template() is not None
         else "none（沒有 29.97 字幕樣式模板）",
@@ -322,17 +407,19 @@ def build_v1(resolve: Any, episode_dir: Path, cut: RoughCut, srt: Path) -> dict[
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="從初剪剪點建 Resolve「v1 初剪」時間軸")
     parser.add_argument(
-        "episode", type=Path, help="集數資料夾（含 rough_cut.json、transcript.srt）"
+        "episode", type=Path, help="集數資料夾（含 rough_cut.json；transcript.srt 選填）"
     )
     parser.add_argument("--dry-run", action="store_true", help="只檢查輸入，不開 Resolve")
     args = parser.parse_args(argv)
     try:
         cut = load_rough_cut(args.episode)
-        srt = args.episode / SRT_FILE
+        srt: Path | None = args.episode / SRT_FILE
         if not srt.is_file():
-            raise TimelineError(f"找不到字幕 {srt}")
+            srt = None  # 初剪第 5 步：字幕還沒做
         if not cut.media.is_file():
             raise TimelineError(f"找不到原始錄影 {cut.media}")
+        if cut.audio is not None and not cut.audio.is_file():
+            raise TimelineError(f"找不到處理後的聲音 {cut.audio}")
         print(f"{len(cut.segments)} 段，共 {cut.seconds:.2f} 秒；原始錄影 {cut.media}")
         if args.dry_run:
             return 0
