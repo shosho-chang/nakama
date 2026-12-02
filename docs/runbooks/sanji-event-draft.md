@@ -25,7 +25,43 @@
 
 ## 建社群活動：誰在哪一關審
 
-1. **內容審核在 Slack 確認卡**：名稱、時間、地點／Zoom、發在哪個 space、公告信、封面預覽連結、完整文案。
+0. **必填，缺了 Sanji 就追問**（2026-12-02 修修選「方案 A：範本＋缺了就追問」）。一場活動在社群上是兩樣東西，
+   範本也分兩段填，每一格都必填：
+   - **【社群貼文】**發在哪個討論區、貼文標題（也是公告信主旨）、要不要寄公告信、貼文內文
+   - **【活動】**活動名稱、日期與開始時間、結束時間（或長度）、實體還是線上（實體一定要有地點）、活動介紹
+
+   公告信是 FluentCommunity 原生的「send announcement email to space members」，修修要求一定要她選要或不要，
+   沒講不會預設不寄；只差這一項時回一個字「要」「不要」就好。報名方式一律 RSVP（修修 2026-12-02），不讓她選。
+   貼文和活動要用同一段時，她要明講（「貼文標題：同活動名稱」「貼文內文：跟活動介紹一樣」），
+   沒講而模型拿活動的欄位來填會被擋下來追問。只講「建活動」時 Sanji 直接回範本：
+
+   ```
+   建活動
+   【社群貼文】
+   發在：（討論區名稱）
+   貼文標題：（也是公告信的主旨）
+   公告信：（要或不要，一定要選一個）
+   貼文內文：
+   （整段貼上，我會一字不改照用）
+
+   【活動】
+   活動名稱：
+   時間：（例：12/20（六）20:00–22:00）
+   形式：（線上或實體）
+   地點：（實體才填，場地＋地址）
+   活動介紹：
+   （整段貼上，我會一字不改照用）
+   ```
+
+   範本裡的括號提示沒改掉就貼回來時，Sanji 會先拿掉（`_TEMPLATE_HINTS`），不會把「線上或實體」「要或不要」
+   當成她的答案，該格會被追問。貼文內文、活動介紹都逐字照抄；模型改寫了就不採用、改成追問
+   （正在追問的那一段，她回的整則訊息就是答案）。
+   貼文標題送給 freedom-fleet `post` 的 `post_title`（外掛 2026-12-02 起支援；舊外掛會忽略它、改用活動名稱）。
+   報名方式固定送 FluentEvent `entry_type=rsvp`（會員按「會去」；線上活動按了才看得到會議連結）。
+   FluentEvent 自己必填的是 title／start_at／end_at／venue_type／entry_type（`EventRequest::RULES`），
+   「實體要有地點」是我們加的。人數上限（`capacity`）目前艦隊外掛白名單沒放行，Sanji 送不過去。
+1. **內容審核在 Slack 確認卡**：也分【社群貼文】（討論區、貼文標題、公告信、貼文內文全文）和【活動】
+   （名稱、時間、地點／Zoom、報名方式、網址、封面預覽連結、活動介紹全文）兩段。
    社群上看不到待審核活動的內頁（FluentEvent `CommunityEvents::canViewFeed` 只放行
    published／unlisted），所以內容一定要在這裡看清楚。
 2. 回「確認」後，活動以「待審核」發到 space：一般會員看不到。
@@ -43,12 +79,15 @@
 
 | env（nakama `.env`） | 說明 |
 | --- | --- |
-| `SANJI_EVENTS_SPACE` | 活動發到哪個 space 的 slug。**沒設 Sanji 會拒絕建**。UAT 期間 = `test-dock` |
-| `SANJI_EVENTS_SPACE_LABEL` | 確認卡顯示的 space 名稱（選填） |
 | `SANJI_EVENT_AUTHORS` | 誰請 Sanji 建活動，社群上就掛誰的名字。格式 `Slack user ID:網站 user id`，逗號分隔（例 `U0CFJS8A8K1:92`＝曉宣）。對不到的人照舊由 sanji 發 |
 | `SANJI_MEETING_CHANNEL` | 內部會議提醒頻道（選填，預設 #freedom-fleet `C0CG3UDSTGU`） |
 | `FREEDOM_FLEET_DIR` / `FREEDOM_FLEET_PYTHON` | freedom-fleet 位置（預設 `/home/freedom-fleet`、`<dir>/.venv/bin/python`）；本機開發要自己設 |
 | `SANJI_SLACK_BOT_TOKEN` | 下載附圖、排提醒 |
+
+可以發活動的討論區不是 env，是 **`config/sanji-event-spaces.yaml`**（slug＋名稱；gateway 每次建活動都重讀，
+改了不用重啟）。站上新增或改名討論區時改這份。只能放 type=community 的 space（FluentEvent 不接受課程 space）。
+舊的 `SANJI_EVENTS_SPACE` / `SANJI_EVENTS_SPACE_LABEL`（2026-12-02 前每場活動寫死發同一個 space）已不再讀取，
+VPS `.env` 裡留著也沒影響，可以刪。
 
 Zoom／OpenAI／WP（sanji 帳號）金鑰都在 **freedom-fleet 的 `.env`**，nakama 不再需要；子行程只拿最小環境變數，
 nakama 的金鑰不會流過去。
@@ -64,8 +103,9 @@ Sanji 在 gateway 裡的 Claude 呼叫走**訂閱額度**（Agent SDK）：`gate
 
 ## 安全設計
 
-- 文案逐字照抄：LLM 解析出的文案若不是使用者原文的片段，退回用原文。
-- 沒設 `SANJI_EVENTS_SPACE` 一律不建，避免發錯 space。
+- 貼文內文、活動介紹逐字照抄：LLM 解析出的若不是使用者原文的片段就不採用、改成追問（不再把整則訊息塞進去，兩段會混在一起）。
+- 討論區、實體／線上、結束時間、公告信沒講就追問，不依活動類型猜；確認那一刻再檢查一次必填（討論區清單改過也擋得住）。
+  模型給的討論區要使用者真的講了、公告信要這則訊息真的提到公告信／寄信才採用（文案裡的字不算）。
 - 中途失敗保留進度：封面做過不重做、Zoom 開過不重開。發活動那步若是逾時／5xx／站上已建但缺審核紀錄
   （freedom-fleet 回 `maybe_created`），回覆會提醒先到該 space 看有沒有那篇待審核貼文，避免重複。
 - 封面預覽在確認前就上傳到網站媒體庫；取消不會自動刪。
