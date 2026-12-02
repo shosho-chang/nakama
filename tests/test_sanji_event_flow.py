@@ -23,9 +23,13 @@ TZ = sanji_event.TZ
 FIXED_NOW = datetime(2026, 11, 13, 10, 0, tzinfo=TZ)  # 星期五
 
 COPY = "這個月我們一起讀《原子習慣》。\n\n一起聊聊怎麼讓好習慣自動發生！"
+POST_TITLE = "一起來讀《原子習慣》"
+POST_COPY = "這次讀書會一起聊《原子習慣》，歡迎按「會去」！"
 RAW = (
-    "幫我建活動\n活動名稱：六月讀書會《原子習慣》\n發在：測試船塢\n"
-    f"時間：11/28 晚上八點到十點\n形式：線上\n公告信：不要\n文案：\n{COPY}"
+    "幫我建活動\n【社群貼文】\n發在：測試船塢\n"
+    f"貼文標題：{POST_TITLE}\n公告信：不要\n貼文內文：\n{POST_COPY}\n\n"
+    "【活動】\n活動名稱：六月讀書會《原子習慣》\n"
+    f"時間：11/28 晚上八點到十點\n形式：線上\n活動介紹：\n{COPY}"
 )
 IMAGE_LINE = (
     "[附件圖片] atomic habits.jpg https://files.slack.com/files-pri/T1-F1/atomic.jpg image/jpeg"
@@ -54,6 +58,8 @@ def _llm_json(**overrides) -> str:
         "illustration_topic": "",
         "send_announcement_email": False,
         "slug": "",
+        "post_title": POST_TITLE,
+        "post_message": POST_COPY,
     }
     data.update(overrides)
     return json.dumps(data, ensure_ascii=False)
@@ -196,23 +202,40 @@ def test_trigger_starts_flow_with_card_and_cover_preview(ext):
 
 def test_missing_start_asks_only_for_it(ext):
     resp, _ = _start([_llm_json(start=None, end=None)])
-    assert "活動日期和開始時間" in resp.text and "「確認」" not in resp.text
+    assert "【活動】日期和開始時間" in resp.text and "「確認」" not in resp.text
     assert "結束時間" not in resp.text  # 開始時間都沒有，先只問開始
     assert ext.calls == []  # 缺資料不做封面
 
     resp2, _ = _cont(resp.continuation.state, "確認")
     assert ext.calls == []
-    assert "活動日期和開始時間" in resp2.text and resp2.continuation is not None
+    assert "【活動】日期和開始時間" in resp2.text and resp2.continuation is not None
 
 
-def test_paraphrased_description_falls_back_to_raw_text(ext):
+def test_paraphrased_description_is_dropped_and_asked(ext):
+    """模型改寫了活動介紹：不採用、也不再把整則訊息塞進去（兩段式範本會混到貼文那段），改成追問。"""
     resp, _ = _start([_llm_json(description="本月共讀原子習慣，讓好習慣自動化！")])
     event = resp.continuation.state["event"]
-    assert event["description_fallback"] is True
-    assert event["description"].startswith("活動名稱：六月讀書會")
-    assert "幫我建活動" not in event["description"]
-    assert COPY in event["description"]
+    assert event["description"] == "" and event["missing"] == ["description"]
+    assert "【活動】活動介紹" in resp.text
     assert "本月共讀" not in resp.text
+
+
+def test_reply_to_description_question_is_used_verbatim_even_if_model_paraphrases(ext):
+    resp, _ = _start([_llm_json(description="本月共讀原子習慣，讓好習慣自動化！")])
+    resp2, _ = _cont(
+        resp.continuation.state, COPY, [_llm_json(description="本月共讀原子習慣（改寫）")]
+    )
+    event = resp2.continuation.state["event"]
+    assert event["description"] == COPY and event["description_fallback"] is True
+    assert "我直接放你那則回覆的全文" in resp2.text
+    assert event["post_message"] == POST_COPY  # 另一段不受影響
+
+
+def test_paraphrased_post_message_is_dropped_and_asked(ext):
+    resp, _ = _start([_llm_json(post_message="快來參加讀書會！")])
+    event = resp.continuation.state["event"]
+    assert event["post_message"] == "" and event["missing"] == ["post_message"]
+    assert "【社群貼文】貼文內文" in resp.text
 
 
 def test_json_retry_then_success(ext):
@@ -325,7 +348,8 @@ def test_confirm_online_live_runs_in_order(ext):
     }
     post = ext.payloads["post"]
     assert post["space"] == "test-dock"
-    assert post["message"] == "一起聊聊怎麼讓好習慣自動發生！"
+    assert post["post_title"] == POST_TITLE
+    assert post["message"] == POST_COPY
     assert post["send_announcement_email"] is False
     fe = post["event"]
     assert fe["venue_type"] == "online" and fe["online_meeting_url"] == ZOOM_URL
@@ -943,3 +967,78 @@ def test_old_v3_state_reasks_announce_unless_true(ext, old_value, asked):
         assert "post" not in ext.calls
     else:
         assert ext.payloads["post"]["send_announcement_email"] is True
+
+
+# ── 社群貼文與活動分開填（2026-12-02 修修）────────────────────────────────
+
+
+def test_template_has_post_and_event_sections():
+    t = sanji_event.EVENT_TEMPLATE
+    assert t.index("【社群貼文】") < t.index("貼文標題：") < t.index("【活動】")
+    assert t.index("【活動】") < t.index("活動名稱：") < t.index("活動介紹：")
+    assert "公告信：" in t.split("【活動】")[0]
+
+
+def test_card_shows_post_and_event_sections(ext):
+    resp, _ = _start([_llm_json()])
+    card = resp.text
+    assert (
+        card.index("【社群貼文】") < card.index(f"貼文標題：{POST_TITLE}") < card.index("【活動】")
+    )
+    assert card.index(POST_COPY) < card.index("【活動】") < card.index(COPY)
+    assert card.index("【活動】") < card.index("活動名稱：六月讀書會《原子習慣》")
+
+
+def test_missing_post_title_is_asked(ext):
+    text = RAW.replace(f"貼文標題：{POST_TITLE}\n", "")
+    resp, _ = _start([_llm_json(post_title="")], text=text)
+    assert resp.continuation.state["event"]["missing"] == ["post_title"]
+    assert "【社群貼文】貼文標題（也是公告信的主旨）" in resp.text
+
+
+def test_model_copying_event_title_into_post_title_is_rejected(ext):
+    text = RAW.replace(f"貼文標題：{POST_TITLE}\n", "")
+    resp, _ = _start([_llm_json(post_title="六月讀書會《原子習慣》")], text=text)
+    event = resp.continuation.state["event"]
+    assert event["post_title"] == "" and "post_title" in event["missing"]
+
+
+def test_model_copying_description_into_post_message_is_rejected(ext):
+    text = RAW.replace(f"貼文內文：\n{POST_COPY}\n", "")
+    resp, _ = _start([_llm_json(post_message=COPY)], text=text)
+    event = resp.continuation.state["event"]
+    assert event["post_message"] == "" and "post_message" in event["missing"]
+
+
+def test_post_same_as_event_when_user_says_so(ext):
+    text = RAW.replace(f"貼文標題：{POST_TITLE}", "貼文標題：同活動名稱").replace(
+        f"貼文內文：\n{POST_COPY}", "貼文內文：跟活動介紹一樣"
+    )
+    resp, _ = _start([_llm_json(post_title="六月讀書會《原子習慣》", post_message=COPY)], text=text)
+    event = resp.continuation.state["event"]
+    assert event["post_title"] == "六月讀書會《原子習慣》" and event["post_message"] == COPY
+    assert event["missing"] == []
+
+
+def test_space_words_in_post_title_do_not_pick_space(ext):
+    text = RAW.replace("發在：測試船塢\n", "").replace(POST_TITLE, "船長讀書會開跑")
+    resp, _ = _start([_llm_json(space="book-club", post_title="船長讀書會開跑")], text=text)
+    assert resp.continuation.state["event"]["space"] == ""
+
+
+def test_only_trigger_with_nothing_else_returns_template_even_after_partial_reply(ext):
+    resp, _ = _start([], text="建活動")
+    assert "【社群貼文】" in resp.text and "【活動】" in resp.text
+
+
+def test_old_v4_state_keeps_post_fields_from_event(ext):
+    """v5 前的進度沒有貼文欄位：照舊用活動名稱／活動介紹當貼文標題／內文，不會卡住。"""
+    resp, _ = _start([_llm_json()])
+    state = resp.continuation.state
+    state["version"] = 4
+    del state["event"]["post_title"]
+    del state["event"]["post_message"]
+    _cont(state, "確認")
+    post = ext.payloads["post"]
+    assert post["post_title"] == "六月讀書會《原子習慣》"
+    assert post["message"] == COPY
