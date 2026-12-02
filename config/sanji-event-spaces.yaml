@@ -1,0 +1,36 @@
+# Sanji 建社群活動時可以選的討論區（fleet.shosho.tw）。
+#
+# - 曉宣在 Slack 建活動時一定要講「發在哪個討論區」；沒講或對不到這份清單，Sanji 會追問。
+# - FluentEvent 只接受 type=community 的 space（Modules/FluentCommunity/FeedHandler.php），
+#   課程 space（例如「直播錄影」）不能放進來。
+# - slug / label 取自站上 zcjf_fcom_spaces（2026-12-02 查）。站上新增或改名討論區時改這裡，
+#   不用改程式；gateway 每次建活動都會重讀。
+# - Sanji 帳號（user 126）是社群 admin，不是這些 space 的成員也發得進去；
+#   但「作者改成發起人」需要發起人是該 space 的成員（曉宣不在測試船塢，發到那裡作者會維持 Sanji）。
+spaces:
+  - slug: manifesto
+    label: 啟航宣言
+  - slug: hall
+    label: 艦隊交流大廳
+  - slug: exercise
+    label: 運動科學
+  - slug: nutrition
+    label: 營養科學
+  - slug: sleep
+    label: 睡眠、紓壓科學
+  - slug: longevity
+    label: 長壽抗老科學
+  - slug: solopreneur
+    label: 一人公司武器庫
+  - slug: book-club
+    label: 船長讀書會
+  - slug: topic-discussion
+    label: 每月主題討論區
+  - slug: broadcast
+    label: 艦隊廣播
+  - slug: report-issue
+    label: 問題回報與建議
+  - slug: captain-cocreate
+    label: 共創船長討論區
+  - slug: test-dock
+    label: 測試船塢

@@ -23,7 +23,10 @@ TZ = sanji_event.TZ
 FIXED_NOW = datetime(2026, 11, 13, 10, 0, tzinfo=TZ)  # 星期五
 
 COPY = "這個月我們一起讀《原子習慣》。\n\n一起聊聊怎麼讓好習慣自動發生！"
-RAW = f"幫我建活動\n活動名稱：六月讀書會《原子習慣》\n時間：11/28 晚上八點\n文案：\n{COPY}"
+RAW = (
+    "幫我建活動\n活動名稱：六月讀書會《原子習慣》\n發在：測試船塢\n"
+    f"時間：11/28 晚上八點到十點\n形式：線上\n文案：\n{COPY}"
+)
 IMAGE_LINE = (
     "[附件圖片] atomic habits.jpg https://files.slack.com/files-pri/T1-F1/atomic.jpg image/jpeg"
 )
@@ -35,13 +38,15 @@ PERMALINK = "https://fleet.shosho.tw/portal/space/test-dock/post/p-1"
 def _llm_json(**overrides) -> str:
     data = {
         "title": "六月讀書會《原子習慣》",
+        "space": "test-dock",
         # LLM 把雙換行吃成單換行 → 守門要能找回原文片段
         "description": "這個月我們一起讀《原子習慣》。\n一起聊聊怎麼讓好習慣自動發生！",
         "start": "2026-11-28T20:00:00+08:00",
-        "end": None,
+        "end": "2026-11-28T22:00:00+08:00",
         "duration_min": None,
         "kind": "book_club",
         "is_online": True,
+        "entry_type": "",
         "location": "",
         "address": "",
         "cover_location_label": "",
@@ -50,7 +55,6 @@ def _llm_json(**overrides) -> str:
         "illustration_topic": "",
         "send_announcement_email": False,
         "slug": "",
-        "missing": [],
     }
     data.update(overrides)
     return json.dumps(data, ensure_ascii=False)
@@ -88,8 +92,6 @@ def ext(monkeypatch):
     monkeypatch.setattr(sanji_event.fleet_events, "run", fake_run)
     monkeypatch.setattr(sanji_event, "_now", lambda: FIXED_NOW)
     monkeypatch.setenv("SANJI_SLACK_BOT_TOKEN", "xoxb-sanji")
-    monkeypatch.setenv("SANJI_EVENTS_SPACE", "test-dock")
-    monkeypatch.setenv("SANJI_EVENTS_SPACE_LABEL", "測試船塢")
     gcal = sanji_fake_calendar.install(monkeypatch)
     return types.SimpleNamespace(
         calls=calls, payloads=payloads, fail=fail, outputs=outputs, gcal=gcal
@@ -181,9 +183,9 @@ def test_trigger_starts_flow_with_card_and_cover_preview(ext):
     card = resp.text
     assert "六月讀書會《原子習慣》" in card
     assert "2026/11/28（六） 20:00–22:00" in card
-    assert "先抓 2 小時" in card
     assert "Zoom" in card
     assert "發在：測試船塢" in card
+    assert "報名：RSVP（會員按「會去」），報名後才看得到會議連結" in card
     assert "公告信：不寄" in card
     assert f"預覽：{COVER_URL}" in card
     assert COPY in card
@@ -194,13 +196,14 @@ def test_trigger_starts_flow_with_card_and_cover_preview(ext):
 
 
 def test_missing_start_asks_only_for_it(ext):
-    resp, _ = _start([_llm_json(start=None, missing=["start"])])
-    assert "活動時間" in resp.text and "「確認」" not in resp.text
+    resp, _ = _start([_llm_json(start=None, end=None)])
+    assert "活動日期和開始時間" in resp.text and "「確認」" not in resp.text
+    assert "結束時間" not in resp.text  # 開始時間都沒有，先只問開始
     assert ext.calls == []  # 缺資料不做封面
 
     resp2, _ = _cont(resp.continuation.state, "確認")
     assert ext.calls == []
-    assert "活動時間" in resp2.text and resp2.continuation is not None
+    assert "活動日期和開始時間" in resp2.text and resp2.continuation is not None
 
 
 def test_paraphrased_description_falls_back_to_raw_text(ext):
@@ -249,7 +252,9 @@ def test_cancel_ends_flow(ext):
 def test_revision_updates_time_and_regenerates_cover(ext):
     resp, _ = _start([_llm_json()])
     resp2, m_ask = _cont(
-        resp.continuation.state, "時間改成 9 點", [_llm_json(start="2026-11-28T21:00:00+08:00")]
+        resp.continuation.state,
+        "時間改成 9 點",
+        [_llm_json(start="2026-11-28T21:00:00+08:00", end=None)],
     )
     prompt = m_ask.call_args.kwargs["prompt"]
     assert "時間改成 9 點" in prompt and "六月讀書會《原子習慣》" in prompt
@@ -453,13 +458,14 @@ def test_zoom_failure_reports_and_keeps_flow(ext):
     assert "post" not in ext.calls
 
 
-def test_space_not_configured_refuses(ext, monkeypatch):
-    monkeypatch.delenv("SANJI_EVENTS_SPACE")
-    monkeypatch.delenv("SANJI_EVENTS_SPACE_LABEL")
+def test_space_removed_from_list_refuses_on_confirm(ext, monkeypatch, tmp_path):
+    """確認卡出了之後，討論區清單把那個 space 拿掉 → 確認時不建，改問討論區。"""
     resp, _ = _start([_llm_json()])
-    assert "未設定" in resp.text
+    spaces = tmp_path / "spaces.yaml"
+    spaces.write_text("spaces:\n  - slug: book-club\n    label: 船長讀書會\n", encoding="utf-8")
+    monkeypatch.setattr(sanji_event, "SPACES_PATH", spaces)
     resp2, _ = _cont(resp.continuation.state, "確認")
-    assert "SANJI_EVENTS_SPACE" in resp2.text
+    assert "發在哪個討論區" in resp2.text and "船長讀書會" in resp2.text
     assert ext.calls == ["cover"]
     assert resp2.continuation is not None
 
@@ -679,3 +685,170 @@ def test_author_not_changed_is_reported(ext, monkeypatch):
     resp, _ = _start([_llm_json()])
     resp2, _ = _cont(resp.continuation.state, "確認")
     assert "發文者：這次還是 Sanji" in resp2.text and "not an active member" in resp2.text
+
+
+# ── 必填：討論區／實體線上／結束時間／地點／報名方式（2026-12-02 方案 A）──────────
+
+
+def test_trigger_only_replies_template_without_llm(ext):
+    resp, m_ask = _start([], text="建活動")
+    m_ask.assert_not_called()
+    assert "發在：" in resp.text and "形式：線上／實體" in resp.text
+    assert "船長讀書會" in resp.text and "共創船長討論區" in resp.text
+    assert ext.calls == []
+    assert resp.continuation is not None
+    _assert_json_safe(resp.continuation.state)
+
+
+def test_filled_template_in_thread_is_parsed_as_new_event(ext):
+    resp, _ = _start([], text="建活動")
+    resp2, m_ask = _cont(resp.continuation.state, RAW, [_llm_json()])
+    assert "（無）" in m_ask.call_args.kwargs["prompt"]  # 第一次整理，不是修改
+    assert "發在：測試船塢" in resp2.text and "「確認」" in resp2.text
+    assert resp2.continuation.state["event"]["description"] == COPY
+
+
+def test_prompt_lists_spaces(ext):
+    _, m_ask = _start([_llm_json()])
+    prompt = m_ask.call_args.kwargs["prompt"]
+    assert "- book-club：船長讀書會" in prompt and "- test-dock：測試船塢" in prompt
+
+
+def test_missing_space_asks_with_choices(ext):
+    resp, _ = _start([_llm_json(space="")])
+    assert "發在哪個討論區" in resp.text
+    assert "船長讀書會" in resp.text and "每月主題討論區" in resp.text
+    assert ext.calls == []
+
+    resp2, _ = _cont(resp.continuation.state, "發在船長讀書會", [_llm_json(space="book-club")])
+    assert "發在：船長讀書會" in resp2.text
+    resp3, _ = _cont(resp2.continuation.state, "確認")
+    assert ext.payloads["post"]["space"] == "book-club"
+
+
+@pytest.mark.parametrize("value", ["", "no-such-space", "讀書"])
+def test_space_not_in_list_is_missing(ext, value):
+    resp, _ = _start([_llm_json(space=value)])
+    assert resp.continuation.state["event"]["space"] == ""
+    assert "發在哪個討論區" in resp.text
+
+
+def test_space_label_is_accepted(ext):
+    text = RAW.replace("發在：測試船塢", "發在：共創船長討論區")
+    resp, _ = _start([_llm_json(space="共創船長討論區")], text=text)
+    assert resp.continuation.state["event"]["space"] == "captain-cocreate"
+
+
+def test_space_guessed_from_title_is_rejected(ext):
+    """真模型實測：活動名稱有「讀書會」、沒講發在哪，模型自己挑 book-club → 不採用、追問。"""
+    text = (
+        "幫我建活動\n活動名稱：十二月讀書會\n時間：12/20 晚上八點到十點\n"
+        "形式：線上\n文案：\n一起讀書。"
+    )
+    resp, _ = _start([_llm_json(title="十二月讀書會", space="book-club")], text=text)
+    assert resp.continuation.state["event"]["space"] == ""
+    assert "發在哪個討論區" in resp.text
+
+
+@pytest.mark.parametrize("reply", ["讀書會", "發在讀書會", "放在船長讀書會", "book-club"])
+def test_space_partial_answer_after_question_is_accepted(ext, reply):
+    resp, _ = _start([_llm_json(space="")])
+    resp2, _ = _cont(resp.continuation.state, reply, [_llm_json(space="book-club")])
+    assert resp2.continuation.state["event"]["space"] == "book-club"
+
+
+def test_space_chunk_in_long_description_without_cue_is_rejected(ext):
+    text = (
+        "幫我建活動\n活動名稱：年度回顧\n時間：12/20 晚上八點到十點\n形式：線上\n文案：\n"
+        "這是一場很長的年度回顧直播，我們會回顧今年讀書會讀過的每一本書，也聊聊明年的計畫。"
+    )
+    resp, _ = _start([_llm_json(title="年度回顧", space="book-club")], text=text)
+    assert resp.continuation.state["event"]["space"] == ""
+
+
+def test_venue_not_stated_asks_online_or_offline(ext):
+    resp, _ = _start([_llm_json(is_online=None)])
+    assert "實體還是線上" in resp.text
+    assert ext.calls == []
+
+
+def test_offline_without_location_asks_for_it(ext):
+    resp, _ = _start([_llm_json(kind="meetup", is_online=False, location="")])
+    assert "實體活動的地點" in resp.text and "實體還是線上" not in resp.text
+    resp2, _ = _cont(
+        resp.continuation.state,
+        "地點在測試咖啡館",
+        [_llm_json(kind="meetup", is_online=False, location="測試咖啡館")],
+    )
+    assert "形式：實體・測試咖啡館" in resp2.text
+
+
+def test_missing_end_asks_instead_of_defaulting(ext):
+    resp, _ = _start([_llm_json(end=None, duration_min=None)])
+    assert "結束時間" in resp.text and "「確認」" not in resp.text
+    resp2, _ = _cont(resp.continuation.state, "兩小時", [_llm_json(end=None, duration_min=120)])
+    assert "20:00–22:00" in resp2.text
+
+
+def test_revision_keeps_space_and_venue_when_llm_drops_them(ext):
+    resp, _ = _start([_llm_json()])
+    resp2, _ = _cont(resp.continuation.state, "要寄公告信", [_llm_json(space="", is_online=None)])
+    event = resp2.continuation.state["event"]
+    assert event["space"] == "test-dock" and event["is_online"] is True
+
+
+def test_entry_type_default_rsvp_sent(ext):
+    resp, _ = _start([_llm_json()])
+    _cont(resp.continuation.state, "確認")
+    assert ext.payloads["post"]["event"]["entry_type"] == "rsvp"
+
+
+def test_entry_type_none_shown_and_sent(ext):
+    resp, _ = _start([_llm_json(entry_type="none")])
+    assert "報名：不用報名，所有人都看得到會議連結" in resp.text
+    _cont(resp.continuation.state, "確認")
+    assert ext.payloads["post"]["event"]["entry_type"] == "none"
+
+
+def test_offline_payload_has_venue_and_entry_type(ext):
+    resp, _ = _start(
+        [
+            _llm_json(
+                kind="meetup",
+                is_online=False,
+                location="測試咖啡館",
+                address="台北市測試路 1 號",
+                entry_type="open",
+            )
+        ]
+    )
+    assert "報名：填資料報名（姓名＋email）（" in resp.text
+    _cont(resp.continuation.state, "確認")
+    fe = ext.payloads["post"]["event"]
+    assert fe["venue_type"] == "offline" and fe["venue"] == "測試咖啡館"
+    assert fe["entry_type"] == "open"
+    assert "zoom" not in ext.calls
+
+
+def test_old_v2_state_without_space_asks_before_posting(ext):
+    """部署前就開了、還在等確認的舊流程（state 沒有 space）→ 確認時先問討論區，不會亂發。"""
+    resp, _ = _start([_llm_json()])
+    state = resp.continuation.state
+    state["version"] = 2
+    del state["event"]["space"]
+    del state["event"]["entry_type"]
+    resp2, _ = _cont(state, "確認")
+    assert "發在哪個討論區" in resp2.text
+    assert "post" not in ext.calls
+
+
+def test_load_spaces_missing_file_returns_empty(tmp_path):
+    assert sanji_event.load_spaces(tmp_path / "nope.yaml") == []
+
+
+def test_spaces_config_is_valid():
+    spaces = sanji_event.load_spaces()
+    slugs = [row["slug"] for row in spaces]
+    assert len(slugs) == len(set(slugs))
+    assert {"book-club", "topic-discussion", "captain-cocreate", "test-dock"} <= set(slugs)
+    assert "livestream" not in slugs  # 課程 space 不能發活動
