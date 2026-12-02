@@ -44,7 +44,6 @@
   "duration_min": "整數分鐘；使用者講了「兩小時」之類就填，沒講就 null（end 有值時也填 null）",
   "kind": "book_club | live | meetup 三選一",
   "is_online": "true＝線上、false＝實體；使用者沒明講就 null",
-  "entry_type": "rsvp | open | none；使用者沒講就空字串",
   "location": "實體活動的場地名稱，照使用者原文（例如「某某咖啡館」）；線上活動填空字串",
   "address": "實體活動的地址，照使用者原文；沒給或線上活動填空字串",
   "cover_location_label": "封面日期列用的短地點，例如「台北場」「台中場」；只能用使用者訊息裡出現的地名，線上活動填空字串",
@@ -67,7 +66,6 @@
   - 寫「實體」「現場」「面對面」，或給了場地／地址 → false
   - 都沒有 → null
   - 修改模式下沒提到就原樣保留。
-- `entry_type`（報名方式）：使用者講「RSVP」「按會去」→ `rsvp`；講「填資料報名」「填姓名 email」「開放報名」→ `open`；講「不用報名」「不需報名」「直接參加」→ `none`；沒講 → 空字串（程式會用 rsvp）。修改模式下沒提到就原樣保留。
 - `cover_eyebrow`：
   - book_club → `Captain's Book Club`
   - live → `Live Room`；使用者有給主題標籤（例如「五月主題」）時寫成 `Live Room・五月主題`

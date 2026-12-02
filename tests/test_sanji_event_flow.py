@@ -46,7 +46,6 @@ def _llm_json(**overrides) -> str:
         "duration_min": None,
         "kind": "book_club",
         "is_online": True,
-        "entry_type": "",
         "location": "",
         "address": "",
         "cover_location_label": "",
@@ -185,7 +184,7 @@ def test_trigger_starts_flow_with_card_and_cover_preview(ext):
     assert "2026/11/28（六） 20:00–22:00" in card
     assert "Zoom" in card
     assert "發在：測試船塢" in card
-    assert "報名：RSVP（會員按「會去」），報名後才看得到會議連結" in card
+    assert "報名：RSVP（會員按「會去」），按了才看得到會議連結" in card
     assert "公告信：不寄" in card
     assert f"預覽：{COVER_URL}" in card
     assert COPY in card
@@ -799,17 +798,17 @@ def test_revision_keeps_space_and_venue_when_llm_drops_them(ext):
     assert event["space"] == "test-dock" and event["is_online"] is True
 
 
-def test_entry_type_default_rsvp_sent(ext):
-    resp, _ = _start([_llm_json()])
+def test_entry_type_always_rsvp(ext):
+    """修修 2026-12-02：報名一律 RSVP，不讓發起人選；模型就算吐了別的也不採用。"""
+    resp, _ = _start([_llm_json(entry_type="none")])
+    assert "報名：RSVP（會員按「會去」），按了才看得到會議連結" in resp.text
+    assert "填資料報名" not in resp.text and "不用報名" not in resp.text
     _cont(resp.continuation.state, "確認")
     assert ext.payloads["post"]["event"]["entry_type"] == "rsvp"
 
 
-def test_entry_type_none_shown_and_sent(ext):
-    resp, _ = _start([_llm_json(entry_type="none")])
-    assert "報名：不用報名，所有人都看得到會議連結" in resp.text
-    _cont(resp.continuation.state, "確認")
-    assert ext.payloads["post"]["event"]["entry_type"] == "none"
+def test_template_has_no_entry_type_choice():
+    assert "報名" not in sanji_event.EVENT_TEMPLATE
 
 
 def test_offline_payload_has_venue_and_entry_type(ext):
@@ -820,15 +819,14 @@ def test_offline_payload_has_venue_and_entry_type(ext):
                 is_online=False,
                 location="測試咖啡館",
                 address="台北市測試路 1 號",
-                entry_type="open",
             )
         ]
     )
-    assert "報名：填資料報名（姓名＋email）（" in resp.text
+    assert "報名：RSVP（會員按「會去」）\n" in resp.text
     _cont(resp.continuation.state, "確認")
     fe = ext.payloads["post"]["event"]
     assert fe["venue_type"] == "offline" and fe["venue"] == "測試咖啡館"
-    assert fe["entry_type"] == "open"
+    assert fe["entry_type"] == "rsvp"
     assert "zoom" not in ext.calls
 
 
@@ -838,7 +836,6 @@ def test_old_v2_state_without_space_asks_before_posting(ext):
     state = resp.continuation.state
     state["version"] = 2
     del state["event"]["space"]
-    del state["event"]["entry_type"]
     resp2, _ = _cont(state, "確認")
     assert "發在哪個討論區" in resp2.text
     assert "post" not in ext.calls

@@ -59,13 +59,9 @@ _IMAGE_DOWNLOAD_TIMEOUT_S = 30
 _STATE_VERSION = 4
 # 可以發活動的討論區（2026-12-02 修修：每場活動都要指定 space，不再用單一 env 寫死）
 SPACES_PATH = Path(__file__).resolve().parents[2] / "config" / "sanji-event-spaces.yaml"
-# FluentEvent 的報名方式（EventRequest::RULES entry_type 必填：rsvp / open / none）
-DEFAULT_ENTRY_TYPE = "rsvp"
-_ENTRY_LABELS = {
-    "rsvp": "RSVP（會員按「會去」）",
-    "open": "填資料報名（姓名＋email）",
-    "none": "不用報名",
-}
+# FluentEvent 的報名方式（EventRequest::RULES entry_type 必填：rsvp / open / none）。
+# 修修 2026-12-02：一律 RSVP（會員按「會去」），不讓發起人選。
+ENTRY_TYPE = "rsvp"
 # 誰請 Sanji 建活動，社群上就掛誰的名字（2026-11-17：曉宣建的活動作者都顯示 Sanji）。
 # 格式「Slack user ID:網站 user id」，逗號分隔，例：U0CFJS8A8K1:92。對不到的人照舊由 Sanji 發。
 ENV_AUTHORS = "SANJI_EVENT_AUTHORS"
@@ -124,7 +120,6 @@ EVENT_TEMPLATE = """建活動
 時間：（例：12/20（六）20:00–22:00）
 形式：（線上或實體）
 地點：（實體才填，場地＋地址）
-報名：RSVP（或：填資料報名／不用報名；沒寫就用 RSVP）
 公告信：（要或不要，一定要選一個）
 文案：
 （整段貼上，我會一字不改照用）"""
@@ -500,7 +495,7 @@ def normalize_event(
         fallback=fallback_description,
     )
 
-    # 討論區、實體／線上、報名方式：使用者沒明講就不猜（2026-12-02）。
+    # 討論區、實體／線上：使用者沒明講就不猜（2026-12-02）。
     # 修改模式下 LLM 把已定的值弄丟時，沿用上一版（確認卡會再給使用者看一次）。
     spaces = load_spaces()
     prev_space = str(previous.get("space") or "")
@@ -538,12 +533,6 @@ def normalize_event(
     kind = data.get("kind") if data.get("kind") in _KINDS else None
     if kind is None:
         kind = "meetup" if is_online is False else "live"
-
-    entry_type = str(data.get("entry_type") or "").strip()
-    if entry_type not in _ENTRY_LABELS:
-        entry_type = str(previous.get("entry_type") or "") or DEFAULT_ENTRY_TYPE
-        if entry_type not in _ENTRY_LABELS:
-            entry_type = DEFAULT_ENTRY_TYPE
 
     start = _parse_dt(data.get("start"))
     end = _parse_dt(data.get("end"))
@@ -585,7 +574,6 @@ def normalize_event(
         "duration_min": duration,
         "kind": kind,
         "is_online": is_online,
-        "entry_type": entry_type,
         "location": "" if is_online else str(data.get("location") or "").strip(),
         "address": "" if is_online else str(data.get("address") or "").strip(),
         "cover_location_label": ""
@@ -728,11 +716,9 @@ def build_card(state: dict) -> str:
         if event.get("address"):
             where += f"（{event['address']}）"
 
-    entry_type = event.get("entry_type") or DEFAULT_ENTRY_TYPE
-    entry = _ENTRY_LABELS.get(entry_type, entry_type)
+    entry = "RSVP（會員按「會去」）"
     if event.get("is_online"):
-        entry += "，所有人都看得到會議連結" if entry_type == "none" else "，報名後才看得到會議連結"
-    entry += "（要改就說「改成 RSVP／填資料報名／不用報名」）"
+        entry += "，按了才看得到會議連結"
 
     space_name = space_label(event.get("space") or "") or event.get("space") or ""
     announce = (
@@ -859,7 +845,6 @@ def continue_flow(state: dict, text: str, user_id: str) -> HandlerResponse:
     state.setdefault("sources", [])
     # 必填每次重算：舊版 state（v2 沒有 space／實體線上可能是猜的）也要被追問
     state["event"].setdefault("space", "")
-    state["event"].setdefault("entry_type", DEFAULT_ENTRY_TYPE)
     old_state = int(state.get("version") or 0) < 4
     if old_state and state["event"].get("send_announcement_email") is not True:
         # v4 前沒講公告信會被當成「不寄」；舊進度一律重問一次（講了要寄的才會是 True）
@@ -1053,7 +1038,7 @@ def _post_payload(state: dict, space: str, user_id: str = "") -> dict:
         "end_at": _local(end),
         "timezone": "Asia/Taipei",
         "cover_url": progress["cover"]["url"],
-        "entry_type": event.get("entry_type") or DEFAULT_ENTRY_TYPE,
+        "entry_type": ENTRY_TYPE,
         "show_guest_count": "yes",
     }
     if event.get("is_online"):
