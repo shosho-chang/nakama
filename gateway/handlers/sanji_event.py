@@ -56,7 +56,7 @@ TZ = ZoneInfo("Asia/Taipei")
 DEFAULT_DURATION_MIN = 120
 PARSE_MAX_TOKENS = 2048
 _IMAGE_DOWNLOAD_TIMEOUT_S = 30
-_STATE_VERSION = 3
+_STATE_VERSION = 4
 # 可以發活動的討論區（2026-12-02 修修：每場活動都要指定 space，不再用單一 env 寫死）
 SPACES_PATH = Path(__file__).resolve().parents[2] / "config" / "sanji-event-spaces.yaml"
 # FluentEvent 的報名方式（EventRequest::RULES entry_type 必填：rsvp / open / none）
@@ -104,7 +104,7 @@ _SLUG_MAX = 80
 # 必填（2026-12-02 修修選「方案 A：範本＋缺了就追問」）。順序＝追問時列出的順序。
 # FluentEvent 本身必填 title / start_at / end_at / venue_type / entry_type 與討論區；
 # 「實體要有地點」是我們自己加的（FluentEvent 不擋）。
-_REQUIRED = ("title", "space", "start", "end", "venue", "location", "description")
+_REQUIRED = ("title", "space", "start", "end", "venue", "location", "announce", "description")
 _MISSING_LABELS = {
     "title": "活動名稱",
     "space": "發在哪個討論區",
@@ -112,19 +112,37 @@ _MISSING_LABELS = {
     "end": "結束時間（或活動長度，例如「兩小時」）",
     "venue": "實體還是線上",
     "location": "實體活動的地點（場地名稱，有地址一起給）",
+    "announce": "要不要寄公告信給這個討論區的全部成員（回「要」或「不要」）",
     "description": "活動文案（要放在活動頁上的介紹文字）",
 }
-# 給曉宣的範本：只講「建活動」或內容幾乎是空的時，Sanji 直接回這份
+# 給曉宣的範本：只講「建活動」或內容幾乎是空的時，Sanji 直接回這份。
+# 括號提示（_TEMPLATE_HINTS）沒改掉就貼回來時會先被拿掉，免得模型把「線上或實體」「要或不要」
+# 這種提示當成她選的答案。
 EVENT_TEMPLATE = """建活動
 名稱：
 發在：（討論區名稱）
-時間：12/20（六）20:00–22:00
-形式：線上／實體
+時間：（例：12/20（六）20:00–22:00）
+形式：（線上或實體）
 地點：（實體才填，場地＋地址）
 報名：RSVP（或：填資料報名／不用報名；沒寫就用 RSVP）
-公告信：要／不要（沒寫就不寄）
+公告信：（要或不要，一定要選一個）
 文案：
 （整段貼上，我會一字不改照用）"""
+_TEMPLATE_HINTS = (
+    "（討論區名稱）",
+    "（例：12/20（六）20:00–22:00）",
+    "（線上或實體）",
+    "（實體才填，場地＋地址）",
+    "（要或不要，一定要選一個）",
+    "（整段貼上，我會一字不改照用）",
+)
+# 公告信（FluentCommunity 原生 send_announcement_email）一定要她選（2026-12-02 修修）。
+# 只剩這一項沒填時，回一個字「要」「不要」就算答了，不用再叫模型。
+ANNOUNCE_YES_WORDS = {"要", "要寄", "寄", "要寄公告信", "寄公告信", "要寄信"}
+ANNOUNCE_NO_WORDS = {"不要", "不寄", "不用", "不要寄", "不用寄", "不寄公告信", "不要寄公告信"}
+_ANNOUNCE_CUE_RE = re.compile(r"公告|寄|通知信|mail", re.IGNORECASE)
+# 範本裡「公告信：」後面沒填（提示被拿掉後只剩欄名）不算有講
+_EMPTY_ANNOUNCE_LINE_RE = re.compile(r"^\s*公告信\s*[:：]\s*$", re.MULTILINE)
 _WEEKDAYS = "一二三四五六日"
 
 
@@ -180,6 +198,13 @@ def extract_image_lines(text: str) -> tuple[str, dict | None]:
 
 def _normalize_reply(text: str) -> str:
     return (text or "").strip(_REPLY_STRIP).lower()
+
+
+def strip_template_hints(text: str) -> str:
+    """拿掉範本裡沒改掉的括號提示（她直接把範本貼回來、有幾格沒填時）。"""
+    for hint in _TEMPLATE_HINTS:
+        text = text.replace(hint, "")
+    return text
 
 
 def _strip_trigger_line(text: str) -> str:
@@ -487,6 +512,21 @@ def normalize_event(
             space = ""
     space = space or prev_space
 
+    # 公告信：她沒明講就是 None（追問），不採用模型預設的 false。
+    # 模型給的值跟上一版不同時，這次訊息裡要真的提到公告信／寄信才算數。
+    prev_announce = previous.get("send_announcement_email")
+    prev_announce = prev_announce if isinstance(prev_announce, bool) else None
+    raw_announce = data.get("send_announcement_email")
+    announce: bool | None = prev_announce
+    if isinstance(raw_announce, bool) and raw_announce != prev_announce:
+        latest = _EMPTY_ANNOUNCE_LINE_RE.sub("", sources[-1] if sources else "")
+        if description:  # 文案裡的「寄」「mail」不算在講公告信
+            latest = latest.replace(description, "")
+        if _ANNOUNCE_CUE_RE.search(latest):
+            announce = raw_announce
+        else:
+            logger.warning(f"event_parse: 使用者沒講公告信，模型自己填了 {raw_announce!r}，不採用")
+
     raw_online = data.get("is_online")
     if isinstance(raw_online, bool):
         is_online: bool | None = raw_online
@@ -556,7 +596,7 @@ def normalize_event(
         "illustration_topic": ""
         if kind == "book_club"
         else str(data.get("illustration_topic") or "").strip(),
-        "send_announcement_email": data.get("send_announcement_email") is True,
+        "send_announcement_email": announce,
         # 只存使用者「明確指定」的網址；空字串＝用預設（日期＋類型，改日期會跟著變）
         "slug": clean_slug(data.get("slug")),
         "description_fallback": desc_fallback,
@@ -583,6 +623,8 @@ def compute_missing(event: dict) -> list[str]:
         missing.add("venue")
     elif event["is_online"] is False and not str(event.get("location") or "").strip():
         missing.add("location")
+    if not isinstance(event.get("send_announcement_email"), bool):
+        missing.add("announce")
     if not str(event.get("description") or "").strip():
         missing.add("description")
     return [m for m in _REQUIRED if m in missing]
@@ -694,9 +736,9 @@ def build_card(state: dict) -> str:
 
     space_name = space_label(event.get("space") or "") or event.get("space") or ""
     announce = (
-        "寄給這個 space 的全部成員（社群上核准後約 5 分鐘寄出）"
+        "要寄，寄給這個 space 的全部成員（社群上核准後約 5 分鐘寄出；要改就說「不寄公告信」）"
         if event.get("send_announcement_email")
-        else "不寄（要寄就說「要寄公告信」）"
+        else "不寄（要改就說「要寄公告信」）"
     )
     headline = " / ".join(event.get("cover_headline_lines") or []) or "（無）"
     image = state.get("image")
@@ -783,7 +825,7 @@ def _event_span(event: dict) -> tuple[datetime, datetime] | None:
 def start_flow(text: str, user_id: str) -> HandlerResponse:
     """handle() 偵測到建活動請求時呼叫。"""
     body, image = extract_image_lines(text)
-    body = strip_ai_footer(body)
+    body = strip_template_hints(strip_ai_footer(body))
     if not _strip_trigger_line(body):
         # 只講「建活動」：不用叫模型，直接給範本；她填好貼回這串就接著整理
         event = normalize_event({}, sources=[body])
@@ -818,9 +860,14 @@ def continue_flow(state: dict, text: str, user_id: str) -> HandlerResponse:
     # 必填每次重算：舊版 state（v2 沒有 space／實體線上可能是猜的）也要被追問
     state["event"].setdefault("space", "")
     state["event"].setdefault("entry_type", DEFAULT_ENTRY_TYPE)
+    old_state = int(state.get("version") or 0) < 4
+    if old_state and state["event"].get("send_announcement_email") is not True:
+        # v4 前沒講公告信會被當成「不寄」；舊進度一律重問一次（講了要寄的才會是 True）
+        state["event"]["send_announcement_email"] = None
+    state["version"] = _STATE_VERSION
     state["event"]["missing"] = compute_missing(state["event"])
     body, new_image = extract_image_lines(text)
-    body = strip_ai_footer(body)
+    body = strip_template_hints(strip_ai_footer(body))
     if new_image:
         state["image"] = new_image
 
@@ -861,6 +908,15 @@ def continue_flow(state: dict, text: str, user_id: str) -> HandlerResponse:
                 + "\n".join(cal.card_lines(state["calendar"], False)),
             )
         return execute(state, user_id)
+
+    if state["event"]["missing"] == ["announce"] and reply in (
+        ANNOUNCE_YES_WORDS | ANNOUNCE_NO_WORDS
+    ):
+        # 只差公告信、回一個「要／不要」：直接記下，不叫模型
+        state["sources"].append(body)
+        state["event"]["send_announcement_email"] = reply in ANNOUNCE_YES_WORDS
+        state["event"]["missing"] = compute_missing(state["event"])
+        return _card_response(state, user_id)
 
     state["sources"].append(body)
     try:

@@ -25,7 +25,7 @@ FIXED_NOW = datetime(2026, 11, 13, 10, 0, tzinfo=TZ)  # 星期五
 COPY = "這個月我們一起讀《原子習慣》。\n\n一起聊聊怎麼讓好習慣自動發生！"
 RAW = (
     "幫我建活動\n活動名稱：六月讀書會《原子習慣》\n發在：測試船塢\n"
-    f"時間：11/28 晚上八點到十點\n形式：線上\n文案：\n{COPY}"
+    f"時間：11/28 晚上八點到十點\n形式：線上\n公告信：不要\n文案：\n{COPY}"
 )
 IMAGE_LINE = (
     "[附件圖片] atomic habits.jpg https://files.slack.com/files-pri/T1-F1/atomic.jpg image/jpeg"
@@ -376,8 +376,9 @@ def test_in_person_meetup_skips_zoom(ext):
 
 
 def test_announcement_email_on(ext):
-    resp, _ = _start([_llm_json(send_announcement_email=True)])
-    assert "公告信：寄給這個 space 的全部成員" in resp.text
+    text = RAW.replace("公告信：不要", "公告信：要")
+    resp, _ = _start([_llm_json(send_announcement_email=True)], text=text)
+    assert "公告信：要寄，寄給這個 space 的全部成員" in resp.text
     resp2, _ = _cont(resp.continuation.state, "確認")
     assert ext.payloads["post"]["send_announcement_email"] is True
     assert "公告信會在核准後約 5 分鐘" in resp2.text
@@ -693,7 +694,8 @@ def test_author_not_changed_is_reported(ext, monkeypatch):
 def test_trigger_only_replies_template_without_llm(ext):
     resp, m_ask = _start([], text="建活動")
     m_ask.assert_not_called()
-    assert "發在：" in resp.text and "形式：線上／實體" in resp.text
+    assert "發在：" in resp.text and "形式：（線上或實體）" in resp.text
+    assert "公告信：（要或不要，一定要選一個）" in resp.text
     assert "船長讀書會" in resp.text and "共創船長討論區" in resp.text
     assert ext.calls == []
     assert resp.continuation is not None
@@ -852,3 +854,95 @@ def test_spaces_config_is_valid():
     assert len(slugs) == len(set(slugs))
     assert {"book-club", "topic-discussion", "captain-cocreate", "test-dock"} <= set(slugs)
     assert "livestream" not in slugs  # 課程 space 不能發活動
+
+
+# ── 公告信必填（2026-12-02 修修：一定要曉宣選要或不要）──────────────────────
+
+RAW_NO_ANNOUNCE = RAW.replace("公告信：不要\n", "")
+
+
+def test_announce_not_stated_is_asked_and_model_default_rejected(ext):
+    resp, _ = _start([_llm_json(send_announcement_email=False)], text=RAW_NO_ANNOUNCE)
+    event = resp.continuation.state["event"]
+    assert event["send_announcement_email"] is None
+    assert event["missing"] == ["announce"]
+    assert "要不要寄公告信" in resp.text
+    assert ext.calls == []  # 還沒齊，不做封面預覽
+
+
+def test_confirm_blocked_until_announce_answered(ext):
+    resp, _ = _start([_llm_json()], text=RAW_NO_ANNOUNCE)
+    resp2, _ = _cont(resp.continuation.state, "確認")
+    assert "要不要寄公告信" in resp2.text
+    assert "post" not in ext.calls
+
+
+@pytest.mark.parametrize(
+    "reply,expected", [("要", True), ("要寄", True), ("不要", False), ("不寄。", False)]
+)
+def test_bare_announce_reply_when_only_it_missing(ext, reply, expected):
+    resp, _ = _start([_llm_json()], text=RAW_NO_ANNOUNCE)
+    resp2, m_ask = _cont(resp.continuation.state, reply)
+    m_ask.assert_not_called()
+    assert resp2.continuation.state["event"]["send_announcement_email"] is expected
+    assert "「確認」" in resp2.text
+    _cont(resp2.continuation.state, "確認")
+    assert ext.payloads["post"]["send_announcement_email"] is expected
+
+
+def test_announce_answer_in_sentence_goes_through_model(ext):
+    resp, _ = _start([_llm_json()], text=RAW_NO_ANNOUNCE)
+    resp2, m_ask = _cont(
+        resp.continuation.state, "公告信要寄喔", [_llm_json(send_announcement_email=True)]
+    )
+    m_ask.assert_called_once()
+    assert resp2.continuation.state["event"]["send_announcement_email"] is True
+
+
+def test_unfilled_template_hints_are_stripped_and_not_taken_as_answers(ext):
+    """範本整份貼回來、形式和公告信都沒改：提示字不能被當成答案。"""
+    pasted = sanji_event.EVENT_TEMPLATE.replace("名稱：", "名稱：十二月讀書會").replace(
+        "（整段貼上，我會一字不改照用）", COPY
+    )
+    resp, m_ask = _start(
+        [_llm_json(title="十二月讀書會", is_online=None, send_announcement_email=False)],
+        text=pasted,
+    )
+    prompt = m_ask.call_args.kwargs["prompt"]
+    message = prompt.split("<<<訊息開始>>>")[1].split("<<<訊息結束>>>")[0]
+    assert "十二月讀書會" in message
+    assert "線上或實體" not in message and "要或不要" not in message
+    missing = resp.continuation.state["event"]["missing"]
+    assert "announce" in missing and "venue" in missing
+
+
+def test_mail_word_in_description_does_not_count_as_announce(ext):
+    copy = "有問題歡迎寄信給我們。"
+    text = RAW_NO_ANNOUNCE.replace(COPY, copy)
+    resp, _ = _start([_llm_json(description=copy, send_announcement_email=False)], text=text)
+    assert resp.continuation.state["event"]["send_announcement_email"] is None
+
+
+def test_revision_cannot_flip_announce_without_mention(ext):
+    resp, _ = _start([_llm_json()])
+    resp2, _ = _cont(
+        resp.continuation.state,
+        "時間改成九點開始",
+        [_llm_json(start="2026-11-28T21:00:00+08:00", end=None, send_announcement_email=True)],
+    )
+    assert resp2.continuation.state["event"]["send_announcement_email"] is False
+
+
+@pytest.mark.parametrize("old_value,asked", [(False, True), (True, False)])
+def test_old_v3_state_reasks_announce_unless_true(ext, old_value, asked):
+    """v4 前沒講公告信會被存成 False（不寄）；舊進度確認時要重問。講了要寄的照舊。"""
+    resp, _ = _start([_llm_json()])
+    state = resp.continuation.state
+    state["version"] = 3
+    state["event"]["send_announcement_email"] = old_value
+    resp2, _ = _cont(state, "確認")
+    if asked:
+        assert "要不要寄公告信" in resp2.text
+        assert "post" not in ext.calls
+    else:
+        assert ext.payloads["post"]["send_announcement_email"] is True
