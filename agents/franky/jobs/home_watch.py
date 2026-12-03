@@ -591,11 +591,28 @@ def parse_housefun_buy_page(html: str) -> tuple[int, list[HomeListing]]:
     return total, out
 
 
+class BotChallengeError(RuntimeError):
+    """網站丟 bot 驗證頁（不是真的沒物件）——要讓 source_health 記成失敗、連續失敗發警報。"""
+
+
+def _raise_if_bot_challenge(resp: httpx.Response, site: str) -> None:
+    # 2026-12-03 實測：好房網（CloudFront + AWS WAF）對 VPS 機房 IP 回 202 空 body、
+    # header ``x-amzn-waf-action: challenge``；桌機住宅 IP 同一個網址是 200。
+    # 不去破解驗證，只是不要把它當成「0 筆」默默吞掉。
+    if resp.status_code == 202 or "x-amzn-waf-action" in resp.headers:
+        raise BotChallengeError(
+            f"{site}回 bot 驗證頁（HTTP {resp.status_code}，AWS WAF），"
+            "這台機器的 IP 被擋、抓不到物件"
+        )
+
+
 def fetch_housefun_buy(http: Http, criteria: HomeCriteria) -> list[HomeListing]:
     out: dict[str, HomeListing] = {}
     for district in criteria.districts:
         for page in range(1, _HF_MAX_PAGES + 1):
-            html = http.request("GET", housefun_buy_url(criteria, district, page)).text
+            resp = http.request("GET", housefun_buy_url(criteria, district, page))
+            _raise_if_bot_challenge(resp, "好房網")
+            html = resp.text
             total, items = parse_housefun_buy_page(html)
             fresh = [i for i in items if i.key not in out]
             out.update((i.key, i) for i in fresh)
