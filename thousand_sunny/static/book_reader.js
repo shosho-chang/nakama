@@ -373,8 +373,10 @@ function nowIso() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-function showToast(message, ms = 3500) {
+function showToast(message, ms = 3500, tone = 'error') {
   toast.textContent = message;
+  // 預設是錯誤（紅底）；tone='ok' 給成功訊息用（例如補英文原檔成功）。
+  toast.classList.toggle('is-ok', tone === 'ok');
   toast.classList.add('show');
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => toast.classList.remove('show'), ms);
@@ -1151,6 +1153,67 @@ if (deleteBookBtn) {
       alert('刪除失敗：' + err.message);
       deleteBookBtn.disabled = false;
       deleteBookBtn.textContent = prevText;
+    }
+  });
+}
+
+// ── 補英文原檔 ──────────────────────────────────────────────────────────────
+//
+// 只在 has_original=false 的書出現（book_reader.html 由伺服器端判斷要不要渲染按鈕）。
+// 點按鈕 → 開檔案選擇 → POST multipart 到 /robin/api/books/{id}/original。後端只寫
+// original.epub 並把 has_original 改成 true，對照本 / 劃線 / 進度都不動；成功就 reload，
+// 讓頁面以「已有原檔」狀態重新渲染（按鈕消失）。失敗把後端 detail 原樣顯示出來。
+
+const addOriginalBtn = document.getElementById('addOriginalBtn');
+const originalFileInput = document.getElementById('originalFileInput');
+
+async function readErrorDetail(r) {
+  try {
+    const body = await r.json();
+    if (typeof body.detail === 'string') return body.detail;
+    if (body.detail) return JSON.stringify(body.detail);
+  } catch (_err) {
+    // 非 JSON 回應（例如 proxy 錯誤頁）——退回狀態碼
+  }
+  return `HTTP ${r.status}`;
+}
+
+if (addOriginalBtn && originalFileInput) {
+  const label = addOriginalBtn.querySelector('.btn-label');
+  const idleLabel = label ? label.textContent : '';
+
+  function setUploading(on) {
+    addOriginalBtn.disabled = on;
+    addOriginalBtn.setAttribute('aria-busy', on ? 'true' : 'false');
+    if (label) label.textContent = on ? '上傳中⋯' : idleLabel;
+  }
+
+  addOriginalBtn.addEventListener('click', () => {
+    addOriginalBtn.classList.remove('is-error');
+    originalFileInput.click();
+  });
+
+  originalFileInput.addEventListener('change', async () => {
+    const file = originalFileInput.files && originalFileInput.files[0];
+    // 清掉 value，同一個檔案失敗後再選一次也會觸發 change
+    originalFileInput.value = '';
+    if (!file) return;
+
+    const form = new FormData();
+    form.append('original', file, file.name);
+    setUploading(true);
+    try {
+      const r = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/original`, {
+        method: 'POST',
+        body: form,
+      });
+      if (!r.ok) throw new Error(await readErrorDetail(r));
+      showToast('英文原檔已補上，重新載入中⋯', 3500, 'ok');
+      setTimeout(() => window.location.reload(), 900);
+    } catch (err) {
+      setUploading(false);
+      addOriginalBtn.classList.add('is-error');
+      showToast(`補英文原檔失敗：${String(err.message || err)}`, 6000);
     }
   });
 }
