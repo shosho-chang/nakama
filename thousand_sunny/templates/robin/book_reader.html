@@ -34,6 +34,15 @@
       <input type="hidden" name="book_id" value="{{ book.book_id }}">
       <button type="submit" class="icon-btn" id="ingestBtn" aria-label="Ingest 整本書（約 3–5 分鐘）">📥 <span class="btn-label">Ingest 整本書</span></button>
     </form>
+    {# 當初上傳忘了附英文原檔的書：補一份 original.epub（POST /robin/api/books/{id}/original）。
+       只補原檔，對照本、劃線、進度、book_version_hash 都不動；補上後 ingest 改讀英文原文。
+       行為全在 book_reader.js（CSP script-src 'self'，不可 inline / onclick）。 #}
+    {% if not book.has_original %}
+    <span class="original-wrap desktop-only">
+      <input type="file" id="originalFileInput" accept=".epub,application/epub+zip" hidden>
+      <button type="button" class="icon-btn" id="addOriginalBtn" aria-label="補上英文原檔 EPUB" title="這本書還沒有英文原檔。補上後 ingest 會改讀英文原文；對照本、劃線與閱讀進度都不會動">📎 <span class="btn-label">補英文原檔</span></button>
+    </span>
+    {% endif %}
     <a href="/robin/literature/{{ book.book_id }}" target="_blank" rel="noopener" class="icon-btn desktop-only" title="觀看這本書的文獻筆記（由你的劃線整理）">📖 <span class="btn-label">觀看筆記</span></a>
     {# 修修 2026-08-29: 排版控制 — 字級 ±（套進 foliate iframe 的 setStyles）與字體切換。
        字體清單見 book_reader.js FONTS；Taipei Sans TC 走本機系統字型解析（CSP
