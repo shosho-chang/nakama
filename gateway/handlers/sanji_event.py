@@ -54,6 +54,8 @@ logger = get_logger("nakama.gateway.sanji_event")
 FLOW_NAME = "event_draft"
 TZ = ZoneInfo("Asia/Taipei")
 DEFAULT_DURATION_MIN = 120
+# 線上活動沒講結束時間／長度 → 預設 1.5 小時（2026-12-03 修修）；實體活動照舊追問
+ONLINE_DEFAULT_DURATION_MIN = 90
 PARSE_MAX_TOKENS = 2048
 _IMAGE_DOWNLOAD_TIMEOUT_S = 30
 _STATE_VERSION = 5
@@ -120,7 +122,7 @@ _MISSING_LABELS = {
     "post_message": "【社群貼文】貼文內文",
     "title": "【活動】活動名稱",
     "start": "【活動】日期和開始時間",
-    "end": "【活動】結束時間（或活動長度，例如「兩小時」）",
+    "end": "【活動】結束時間（或活動長度，例如「兩小時」；線上活動沒講就算 1.5 小時）",
     "venue": "【活動】實體還是線上",
     "location": "【活動】實體活動的地點（場地名稱，有地址一起給）",
     "description": "【活動】活動介紹（放在活動頁上的文字）",
@@ -140,7 +142,7 @@ EVENT_TEMPLATE = """建活動
 
 【活動】
 活動名稱：
-時間：（例：12/20（六）20:00–22:00）
+時間：（例：12/20（六）20:00–22:00；線上沒寫結束就算 1.5 小時）
 形式：（線上或實體）
 地點：（實體才填，場地＋地址）
 活動介紹：
@@ -148,7 +150,8 @@ EVENT_TEMPLATE = """建活動
 _TEMPLATE_HINTS = (
     "（討論區名稱）",
     "（也是公告信的主旨）",
-    "（例：12/20（六）20:00–22:00）",
+    "（例：12/20（六）20:00–22:00；線上沒寫結束就算 1.5 小時）",
+    "（例：12/20（六）20:00–22:00）",  # 舊版範本
     "（線上或實體）",
     "（實體才填，場地＋地址）",
     "（要或不要，一定要選一個）",
@@ -608,6 +611,17 @@ def normalize_event(
         if start is None:
             duration = None
 
+    # 線上活動沒講長度 → 預設 1.5 小時。記住「這是預設的」：之後改成實體（或形式還沒定）
+    # 就收回、照樣追問結束時間；模型在修改模式把同一個長度抄回來不算她講的。
+    prev_duration = _to_int(previous.get("duration_min"))
+    duration_defaulted = bool(previous.get("duration_defaulted")) and duration == prev_duration
+    if duration_defaulted and is_online is not True:
+        end, duration, duration_defaulted = None, None, False
+    if start is not None and end is None and is_online is True:
+        duration = ONLINE_DEFAULT_DURATION_MIN
+        end = start + timedelta(minutes=duration)
+        duration_defaulted = True
+
     eyebrow_llm = str(data.get("cover_eyebrow") or "").strip()
     if kind == "book_club":
         eyebrow = "Captain's Book Club"
@@ -631,6 +645,7 @@ def normalize_event(
         "start": start.isoformat() if start else None,
         "end": end.isoformat() if end else None,
         "duration_min": duration,
+        "duration_defaulted": duration_defaulted,
         "kind": kind,
         "is_online": is_online,
         "location": "" if is_online else str(data.get("location") or "").strip(),
@@ -696,7 +711,7 @@ def revise_event(current: dict, instruction: str, sources: list[str]) -> dict:
     文案守門：新文案必須出自任一則使用者訊息；不是 → 保留舊文案。舊文案是空的、而且兩段文字
     （活動介紹、貼文內文）只缺這一段時，才把這則回覆的全文當成它（她就是在回答這一項）。
     """
-    hidden = {"missing", "description_fallback", "post_message_fallback"}
+    hidden = {"missing", "description_fallback", "post_message_fallback", "duration_defaulted"}
     llm_view = {k: v for k, v in current.items() if k not in hidden}
     data = _ask_json(_build_prompt(instruction, llm_view))
     missing = set(current.get("missing") or compute_missing(current))
@@ -822,7 +837,12 @@ def build_card(state: dict) -> str:
         "",
         "【活動】",
         f"活動名稱：{event.get('title')}",
-        f"時間：{when}",
+        f"時間：{when}"
+        + (
+            "（線上沒講結束時間，先抓 1.5 小時；不對就說幾點結束）"
+            if event.get("duration_defaulted")
+            else ""
+        ),
         f"形式：{where}",
         f"報名：{entry}",
         f"網址：{event_slug(event)}（要改就說「網址改成 xxx」，只能用英數和 -）",
