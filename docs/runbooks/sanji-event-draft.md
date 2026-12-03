@@ -9,7 +9,7 @@
 | 功能 | 觸發詞 | 做什麼 | 程式 |
 | --- | --- | --- | --- |
 | 建社群活動 | 建活動／建立活動／新增活動／開活動／活動草稿／幫我開一場 | 確認卡（含封面預覽）→ 確認後開 Zoom（線上）→ 在社群發**待審核**活動 | `gateway/handlers/sanji_event.py` |
-| 開內部會議 | 內部會議／開會議／約會議／開個會／排個會／開一場會 | 確認卡 → 確認後只開 Zoom，開會前 15 分鐘在 #freedom-fleet 排提醒 | `gateway/handlers/sanji_meeting.py` |
+| 開內部會議 | 內部會議／開會議／約會議／開個會／排個會／開一場會 | 確認卡（含與會者）→ 確認後只開 Zoom、寄行事曆邀請，開會前 15 分鐘私訊每位與會者 | `gateway/handlers/sanji_meeting.py` |
 
 兩個都有「建活動」字樣時走建活動。
 
@@ -22,6 +22,32 @@
 「確認」會被擋下，要改時間或回「照排」；確認建立後把活動／會議寫進行事曆（idempotency key
 `sanji-event-<feed_id>` / `sanji-meeting-<zoom_id>`，重試不會重複）。行事曆讀不到或寫不進去都不擋流程，只在訊息裡提醒。
 只看得到修修的行事曆。程式：`gateway/handlers/sanji_calendar.py`。
+
+## 開內部會議（2026-12-03 修修裁決）
+
+- **誰都可以請 Sanji 開**：私訊 Sanji 或在頻道 @Sanji 說「開個會…」都行。請 Sanji 開會的人就是**發起人**。
+  （前提是這個人本來就能叫 Sanji：gateway 只放行修修＋ `config.yaml` 的
+  `gateway.slack.extra_allowed_users.sanji` 白名單，見 `gateway/access.py`。要讓新同事能開會，先把他的
+  Slack user ID 加進白名單，再加進團隊名冊。）
+- **開會時講與會者名字**：例如「明天 10 點開個會，內部週會，跟曉宣、修修」。名字逐一對**團隊名冊**
+  （`SANJI_TEAM_ROSTER`，名字或別名要完全相符）：
+  - 沒講任何與會者 → Sanji 追問「與會者（直接打名字…）」。「我」「我們」不算名字。
+  - 講了但名冊對不到 → 列出對不到的名字和名冊上的名字，請她改。
+  - 確認卡上可以說「加上小明」「拿掉修修」改名單。
+  - 第一則訊息裡用 Slack 的 @ 標人會被 gateway 濾掉（`gateway/bot.py` 對 Sanji 拿掉所有 `<@…>`），
+    請直接打名字；在討論串回覆裡 @ 標人可以，會用 Slack ID 對名冊。
+- **發起人一定算與會者**：用 Slack ID 對名冊；不在名冊上也照樣記他的 Slack ID、照樣私訊提醒，只是沒有
+  email、收不到行事曆邀請（確認卡會註明）。
+- **行事曆**：一律寫在修修的 Google 行事曆（Sanji 只有修修的權杖），邀請寄給所有有 email 的與會者。
+- **Obsidian Task**：只有修修（`SLACK_USER_ID_SHOSHO`）在與會者名單裡才建（「會議邀請誰，就寫進那個人的
+  行事曆與 Obsidian」）。
+- **提醒**：開會前 15 分鐘，對每位與會者各自開私訊（`conversations.open`）排一則
+  `chat.scheduleMessage`，**不再發 #freedom-fleet 頻道**。離開會不到 15 分鐘就不排。
+  有人沒排成時流程保留，回「確認」只補沒排成的人，已排的不重複。提醒是最後一步，排失敗不會擋行事曆與 Task。
+- **交給 freedom-fleet**：開 Zoom 時 payload 多帶 `creator`（發起人 Slack ID）與 `attendees`
+  （與會者 Slack ID 陣列，含發起人），讓 freedom-fleet 記錄、之後會議紀錄審核給開會的人。舊版
+  freedom-fleet 會忽略多的欄位。
+- 舊對話（2026-12-03 前開的確認卡，state version 1）回「確認」時會先被追問與會者，不會照舊名單直接開。
 
 ## 建社群活動：誰在哪一關審
 
@@ -87,7 +113,8 @@
 | env（nakama `.env`） | 說明 |
 | --- | --- |
 | `SANJI_EVENT_AUTHORS` | 誰請 Sanji 建活動，社群上就掛誰的名字。格式 `Slack user ID:網站 user id`，逗號分隔（例 `U0CFJS8A8K1:92`＝曉宣）。對不到的人照舊由 sanji 發 |
-| `SANJI_MEETING_CHANNEL` | 內部會議提醒頻道（選填，預設 #freedom-fleet `C0CG3UDSTGU`） |
+| `SANJI_TEAM_ROSTER` | 團隊名冊（開內部會議對與會者用）。格式 `名字/別名/別名\|email\|Slack user ID`，多人用 `;` 分隔，別名可省略（例 `曉宣/小宣\|xs@…\|U0CFJS8A8K1`）。含 email，只放 VPS `.env`。沒設時退回讀舊的 `SANJI_MEETING_ATTENDEES`（同格式、沒有別名） |
+| `SLACK_USER_ID_SHOSHO` | 修修的 Slack ID（gateway 本來就要）；內部會議用它判斷修修有沒有參加、要不要建 Obsidian Task。沒設就不建 Task |
 | `FREEDOM_FLEET_DIR` / `FREEDOM_FLEET_PYTHON` | freedom-fleet 位置（預設 `/home/freedom-fleet`、`<dir>/.venv/bin/python`）；本機開發要自己設 |
 | `SANJI_SLACK_BOT_TOKEN` | 下載附圖、排提醒 |
 
@@ -95,11 +122,13 @@
 改了不用重啟）。站上新增或改名討論區時改這份。只能放 type=community 的 space（FluentEvent 不接受課程 space）。
 舊的 `SANJI_EVENTS_SPACE` / `SANJI_EVENTS_SPACE_LABEL`（2026-12-02 前每場活動寫死發同一個 space）已不再讀取，
 VPS `.env` 裡留著也沒影響，可以刪。
+`SANJI_MEETING_CHANNEL`（2026-12-03 前內部會議提醒發的頻道）已不再讀取（提醒改成私訊），留著沒影響，可以刪。
+`SANJI_MEETING_ATTENDEES` 在 `SANJI_TEAM_ROSTER` 設好之後也不再讀取。
 
 Zoom／OpenAI／WP（sanji 帳號）金鑰都在 **freedom-fleet 的 `.env`**，nakama 不再需要；子行程只拿最小環境變數，
 nakama 的金鑰不會流過去。
 
-Slack 前提：Sanji app 要有 `files:read`（下載附圖）與 `chat:write`（排提醒），而且要在 #freedom-fleet 頻道裡。
+Slack 前提：Sanji app 要有 `files:read`（下載附圖）、`chat:write`（排提醒）與 `im:write`（`conversations.open`，開會前私訊與會者）。
 
 ## 在 VPS 手動自測（不經 Slack）
 
@@ -126,5 +155,7 @@ Sanji 在 gateway 裡的 Claude 呼叫走**訂閱額度**（Agent SDK）：`gate
 | 封面沒有 AI 插畫 | freedom-fleet `.env` 沒有 `OPENAI_API_KEY`（2026-11-16 已補上並實測生圖成功）；錯誤訊息會寫「缺 OpenAI API key」。HTTP 400 `does not exist`＝模型被 OpenAI 下架，改 `fleet/events/cover/illustration.py` 的 `MODEL`（2026-12-03 起 `gpt-image-2.6-sunburst`；要支援透明背景）。 |
 | 「找不到 freedom-fleet 目錄」「無法啟動 freedom-fleet」 | `FREEDOM_FLEET_DIR` / `FREEDOM_FLEET_PYTHON` 錯。 |
 | 卡在「發待審核活動」，HTTP 403 | sanji 帳號缺 `fleet_community_events` 權限，或不是該 space 成員。 |
-| 內部會議卡在「排 Slack 提醒」，`not_in_channel` | Sanji bot 沒被加進提醒頻道。 |
+| 內部會議卡在「排私訊提醒」，`missing_scope` | Sanji app 缺 `im:write`，到 Slack app 設定加 scope 後重新安裝。 |
+| 內部會議卡在「排私訊提醒」，某人 `user_not_found` | 團隊名冊上那個人的 Slack ID 打錯。改 `SANJI_TEAM_ROSTER` 後回「確認」只補那個人。 |
+| 內部會議一直問「名冊上找不到」 | 名字沒有完全相符；把常用叫法加成別名（`名字/別名`）。 |
 | 卡在「開 Zoom 會議」 | Zoom S2S 憑證錯誤或過期（freedom-fleet `.env`）。 |
