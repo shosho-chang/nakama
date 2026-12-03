@@ -88,6 +88,23 @@ BOOK_COVER_PROMPT = (
     "這場是讀書會，封面還沒有書封（目前右邊會是空的）。\n"
     "把書封圖直接貼在這串，我換好封面再給你看一次；不放書封就回「不用書封」。"
 )
+# AI 插圖（直播、實體聚會）可以叫 Sanji 重畫（2026-12-03 修修）：
+# 「插圖改成 ……」換主題重畫（走模型，見 _resolve_illustration_topic）；
+# 回這些詞＝同主題再畫一張（不叫模型）
+REDRAW_WORDS = {
+    "重畫",
+    "重畫插圖",
+    "插圖重畫",
+    "重畫一張",
+    "再畫一張",
+    "插圖再畫一張",
+    "換一張插圖",
+    "插圖換一張",
+}
+# 修改時模型給了新的插圖主題，這次訊息裡要真的提到插圖／畫才採用
+# （沒提就沿用，免得改別的東西時封面被重畫）
+_ILLUSTRATION_CUE_RE = re.compile(r"插圖|插畫|主圖|畫")
+REDRAW_BOOK_CLUB_REPLY = "讀書會的封面放書封，沒有 AI 插圖。要換書封，直接在這裡貼新的圖。"
 _REPLY_STRIP = " \t\r\n。．.！!～~，,、？?…"
 
 # ── 附件圖片（gateway/slack_files.image_attachment_lines 產生的行）──────────
@@ -655,9 +672,11 @@ def normalize_event(
         else str(data.get("cover_location_label") or "").strip(),
         "cover_eyebrow": eyebrow,
         "cover_headline_lines": lines,
-        "illustration_topic": ""
-        if kind == "book_club"
-        else str(data.get("illustration_topic") or "").strip(),
+        "illustration_topic": _resolve_illustration_topic(
+            data, previous, kind, sources, [title, post_title, description, post_message]
+        ),
+        # 「重畫插圖」的次數：進封面快取鍵，同主題也會重畫
+        "illustration_round": _to_int(previous.get("illustration_round")) or 0,
         "send_announcement_email": announce,
         # 只存使用者「明確指定」的網址；空字串＝用預設（日期＋類型，改日期會跟著變）
         "slug": clean_slug(data.get("slug")),
@@ -668,6 +687,29 @@ def normalize_event(
     }
     event["missing"] = compute_missing(event)
     return event
+
+
+def _resolve_illustration_topic(
+    data: dict, previous: dict, kind: str, sources: list[str], copy: list[str]
+) -> str:
+    """AI 插圖主題（英文場景）。讀書會沒有插圖。
+
+    已經有主題時，模型給的新主題要這次訊息真的提到插圖／畫才採用（文案裡的字不算）；
+    否則沿用上一版——改時間、改討論區時，模型重寫一句意思差不多的英文也不會害封面重畫。
+    """
+    if kind == "book_club":
+        return ""
+    topic = str(data.get("illustration_topic") or "").strip()
+    prev = str(previous.get("illustration_topic") or "").strip()
+    if not prev or topic == prev:
+        return topic or prev
+    latest = sources[-1] if sources else ""
+    for text in copy:
+        latest = latest.replace(text, "") if text else latest
+    if topic and _ILLUSTRATION_CUE_RE.search(latest):
+        return topic
+    logger.warning(f"event_parse: 使用者沒講要換插圖，模型改了插圖主題 {topic!r}，不採用")
+    return prev
 
 
 def compute_missing(event: dict) -> list[str]:
@@ -756,7 +798,10 @@ def _cover_image_plan(event: dict, image: dict | None, no_book_cover: bool = Fal
         return f"用你附的{what}（{image.get('name') or 'image'}）"
     if event.get("kind") != "book_club":
         topic = event.get("illustration_topic") or "依活動主題"
-        return f"AI 生成插畫（場景：{topic}）"
+        return (
+            f"AI 生成插畫（場景：{topic}）"
+            "；想換主題就說「插圖改成 ……」，同主題再畫一張回「重畫插圖」"
+        )
     if no_book_cover:
         return "不放書封（你說不用）"
     return "⚠️ 還沒有書封：把書封圖直接貼在這串；不放書封就回「不用書封」"
@@ -984,6 +1029,16 @@ def continue_flow(state: dict, text: str, user_id: str) -> HandlerResponse:
         state["no_book_cover"] = True
         return _card_response(state, user_id)
 
+    if reply in REDRAW_WORDS:
+        if state["event"].get("kind") == "book_club":
+            return _respond(state, REDRAW_BOOK_CLUB_REPLY)
+        # 同主題再畫一張：次數 +1 讓封面快取失效；要 AI 插圖就不用她附的圖
+        state["event"]["illustration_round"] = (
+            _to_int(state["event"].get("illustration_round")) or 0
+        ) + 1
+        state.pop("image", None)
+        return _card_response(state, user_id)
+
     if reply in cal.FORCE_WORDS and not state["event"].get("missing"):
         state["force_calendar"] = True
         if _needs_book_cover(state):
@@ -1022,7 +1077,12 @@ def continue_flow(state: dict, text: str, user_id: str) -> HandlerResponse:
                 previous=state["event"],
             )
         else:
+            old_topic = state["event"].get("illustration_topic")
             state["event"] = revise_event(state["event"], body, state["sources"])
+            new_topic = state["event"].get("illustration_topic")
+            if old_topic and new_topic and new_topic != old_topic:
+                # 她叫 Sanji 換插圖主題 → 封面改用 AI 插圖，不再用她之前附的圖
+                state.pop("image", None)
     except EventParseError as e:
         logger.error(f"event_draft revise failed user={user_id}: {e}")
         return _respond(
@@ -1052,6 +1112,7 @@ def _cover_key(event: dict, image: dict | None) -> str:
             event.get("cover_headline_lines"),
             cover_date_label(event),
             event.get("illustration_topic"),
+            event.get("illustration_round") or 0,  # 「重畫插圖」：同主題也要重畫
             (image or {}).get("url"),
         ],
         ensure_ascii=False,
