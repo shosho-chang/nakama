@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bridge · 買新家</title>
+<script src="/static/shosho/theme.js?v={{ asset_version }}"></script>
+<link rel="stylesheet" href="/static/shosho/tokens.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge-rental.css?v={{ asset_version }}">
+<script src="/static/shosho/bridge-rental.js?v={{ asset_version }}" defer></script>
+</head>
+<body class="sho bridge-page bridge-page--scroll">
+  {% from "_chassis_nav.html" import chassis_nav %}
+  {% from "_rental_tabs.html" import rental_tabs %}
+  {{ chassis_nav(nav_active='franky') }}
+
+{#- after = 這筆被標記移走後補上它位置的那一筆（或所在區塊），標記完回到那裡 -#}
+{% macro row(v, after) -%}
+<li class="rt-row rt-row--{{ v.tier }}" id="{{ v.anchor }}">
+  {% if v.thumb %}
+  <a class="rt-thumb" href="{{ v.url }}" target="_blank" rel="noopener noreferrer"
+     data-gallery='{{ v.gallery | tojson }}' data-title="{{ v.title }}"
+     aria-label="看照片（{{ v.gallery | length }} 張）：{{ v.title }}">
+    <img src="{{ v.thumb }}" alt="" width="160" height="120" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+    {% if v.gallery | length > 1 %}<span class="rt-thumb-n" aria-hidden="true">{{ v.gallery | length }} 張</span>{% endif %}
+  </a>
+  {% else %}
+  <div class="rt-thumb rt-thumb--none"><span>沒有照片</span></div>
+  {% endif %}
+  <div class="rt-row-main">
+    <h3 class="rt-row-title">
+      <a class="sho-lk" href="{{ v.url }}" target="_blank" rel="noopener noreferrer">{{ v.title }}</a>
+      {% if v.is_new %}<span class="sho-tag sho-tag--accent rt-new">新</span>{% endif %}
+    </h3>
+    <p class="rt-facts">{% for f in v.facts %}<span>{{ f }}</span>{% endfor %}</p>
+    {% if v.chips %}
+    <ul class="rt-chips" aria-label="判斷理由">
+      {% for c in v.chips %}<li class="rt-chip rt-chip--{{ c.tone }}">{{ c.text }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if v.dups %}
+    <details class="rt-dups">
+      <summary>其他房仲也有刊登 {{ v.dups | length }} 筆<span class="rt-dups-why">（位置 80m 內、建坪差 3% 內、總價差 10% 內；標記會一起套用）</span></summary>
+      <ul>
+        {% for d in v.dups %}
+        <li><a class="sho-lk" href="{{ d.url }}" target="_blank" rel="noopener noreferrer">{{ d.title }}</a><span class="rt-dups-facts">{{ d.facts | join(' · ') }}</span></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+    {% if v.reason %}<p class="rt-note"><span class="rt-note-k">你的備註</span>{{ v.reason }}</p>{% endif %}
+  </div>
+  <div class="rt-row-price">
+    <p class="rt-price">
+      {% if v.prev_price %}<s class="rt-prev" aria-label="原價">{{ "{:,}".format(v.prev_price) }}</s>{% endif %}
+      <span class="rt-price-n">{{ "{:,}".format(v.price) }}</span><span class="rt-price-u">萬</span>
+    </p>
+    {% if v.unit_price %}<p class="rt-ppp">每坪 {{ v.unit_price }} 萬<span class="rt-vs">房地合計</span></p>{% endif %}
+    <p class="rt-seen">首次看到 {{ v.first_seen }}</p>
+  </div>
+  <form class="rt-fb" method="post" action="/bridge/rental/home/feedback">
+    <input type="hidden" name="key" value="{{ v.key }}">
+    <input type="hidden" name="return_to" value="{{ after }}">
+    <label class="rt-fb-label" for="reason-{{ v.anchor }}">原因</label>
+    <input class="rt-fb-reason" id="reason-{{ v.anchor }}" name="reason" type="text" maxlength="500"
+           value="{{ v.reason }}" placeholder="原因（選填）：坡太陡、想去看、屋況要修…">
+    <div class="rt-fb-actions">
+      <button class="rt-fb-btn rt-fb-btn--yes{% if v.verdict == 'interested' %} is-on{% endif %}" type="submit"
+              name="verdict" value="interested" aria-pressed="{{ 'true' if v.verdict == 'interested' else 'false' }}">有興趣</button>
+      <button class="rt-fb-btn rt-fb-btn--no{% if v.verdict == 'pass' %} is-on{% endif %}" type="submit"
+              name="verdict" value="pass" aria-pressed="{{ 'true' if v.verdict == 'pass' else 'false' }}">不考慮</button>
+      {% if v.verdict %}<button class="rt-fb-clear" type="submit" name="verdict" value="clear">取消標記</button>{% endif %}
+    </div>
+  </form>
+</li>
+{%- endmacro %}
+
+{% macro section(id, n, title, note, items) -%}
+{% if items %}
+<section class="rt-sec rt-sec--{{ id }}" id="sec-{{ id }}" aria-labelledby="h-{{ id }}">
+  <header class="rt-sec-head">
+    <h2 class="rt-sec-title" id="h-{{ id }}"><span class="sho-kicker-n">{{ n }}</span>{{ title }}<span class="rt-count">{{ items | length }}</span></h2>
+    <p class="rt-sec-note">{{ note }}</p>
+  </header>
+  <ol class="rt-list">{% for v in items %}{{ row(v, loop.nextitem.anchor if loop.nextitem else 'sec-' ~ id) }}{% endfor %}</ol>
+</section>
+{% endif %}
+{%- endmacro %}
+
+{% macro fold(id, title, note, items) -%}
+{% if items %}
+<details class="rt-sec rt-sec--fold" id="sec-{{ id }}">
+  <summary class="rt-fold-sum">{{ title }}<span class="rt-count">{{ items | length }}</span><span class="rt-fold-note">{{ note }}</span></summary>
+  <ol class="rt-list">{% for v in items %}{{ row(v, loop.nextitem.anchor if loop.nextitem else 'sec-' ~ id) }}{% endfor %}</ol>
+</details>
+{% endif %}
+{%- endmacro %}
+
+  <main class="rt-main">
+    <header class="rt-head">
+      {{ rental_tabs('home') }}
+      <p class="sho-kicker"><span class="sho-kicker-n">BUY</span>明年／後年</p>
+      <h1 class="rt-title">買新家</h1>
+      <p class="rt-criteria">
+        <span>{{ criteria.districts | join('・') }}（木柵一帶）</span>
+        <span>{{ criteria.shapes | join('・') }}</span>
+        <span>{{ "{:,}".format(criteria.price_min) }}–{{ "{:,}".format(criteria.price_max) }} 萬</span>
+        <span class="rt-must">捷運直線 {{ criteria.mrt_walk_m }}m 內</span>
+        <span class="rt-must">離河 {{ criteria.river_near_m }}m 內</span>
+        {% if criteria.watch_communities %}<span>關注：{{ criteria.watch_communities | join('・') }}（超預算到 {{ "{:,}".format(criteria.watch_price_max) }} 萬也列）</span>{% endif %}
+      </p>
+      <p class="rt-status" role="status">
+        <span class="rt-status-k">上次掃描</span><span class="rt-status-v">{{ last_scan }}</span>
+        {% for s in sources %}
+          {% if s.ok %}
+          <span class="sho-chip sho-chip--online" title="最後成功 {{ s.last_success_at or '—' }}">{{ s.label }}</span>
+          {% elif s.consecutive_failures %}
+          <span class="sho-chip sho-chip--hold" title="{{ s.last_error or '' }}">{{ s.label }} · 失敗 {{ s.consecutive_failures }} 次</span>
+          {% else %}
+          <span class="sho-chip sho-chip--offline">{{ s.label }} · 未掃描</span>
+          {% endif %}
+        {% endfor %}
+      </p>
+    </header>
+
+    {% if saved_msg %}<div class="rt-toast" role="status">{{ saved_msg }}</div>{% endif %}
+
+    {% if not groups %}
+    <div class="sho-panel rt-empty">
+      <p class="rt-empty-t">還沒有掃描資料</p>
+      <p class="rt-empty-d">Franky 的 <code>home-watch</code> 排程每天 08:35、20:35 各跑一次；第一輪跑完，這裡就會出現物件。</p>
+    </div>
+    {% elif total == 0 %}
+    <div class="sho-panel rt-empty">
+      <p class="rt-empty-t">目前沒有符合條件的物件</p>
+      <p class="rt-empty-d">條件在 <code>config/home-watch.yaml</code>。有新物件上架時會 Slack 通知你。</p>
+    </div>
+    {% else %}
+    <nav class="rt-summary" aria-label="分區">
+      {% set links = [
+        ('interested', '有興趣', groups.interested),
+        ('watch', '關注社區', groups.watch),
+        ('match', '捷運＋河濱', groups.match),
+        ('partial', '只符合一項', groups.partial),
+        ('check', '沒有位置', groups.check),
+        ('far', '都不符合', groups.far),
+        ('pass', '不考慮', groups['pass']),
+      ] %}
+      {% for id, label, items in links %}{% if items %}
+      <a class="rt-sum rt-sum--{{ id }}" href="#sec-{{ id }}"><span class="rt-sum-n">{{ items | length }}</span><span class="rt-sum-l">{{ label }}</span></a>
+      {% endif %}{% endfor %}
+    </nav>
+
+    {{ section('interested', '★', '有興趣', '你標記的，排最前面', groups.interested) }}
+    {{ section('watch', '01', '關注社區', criteria.watch_communities | join('、') ~ '：社區名或標題有寫的，加上沒寫但位置緊貼同社區其他刊登的', groups.watch) }}
+    {{ section('match', '02', '捷運走得到＋靠河濱', '到最近捷運站直線 ' ~ criteria.mrt_walk_m ~ 'm 內、到景美溪／新店溪 ' ~ criteria.river_near_m ~ 'm 內', groups.match) }}
+    {{ section('partial', '03', '只符合一項', '捷運走得到、或靠河濱，其中一項', groups.partial) }}
+    {{ section('check', '04', '沒有位置', '591 的座標要另抓詳細頁，下一輪補；東森沒有座標——點進去看地址', groups.check) }}
+    {{ fold('far', '離捷運、離河都遠', '兩項都不符合', groups.far) }}
+    {{ fold('pass', '不考慮', '你標記不考慮的', groups['pass']) }}
+    {% endif %}
+
+    <footer class="rt-foot">
+      <p><b>距離怎麼算</b>：全是直線距離。物件座標來自各房仲網站（591 詳細頁、信義／住商／好房網／中信列表）；捷運站、景美溪與新店溪河道、河濱公園的位置來自 OpenStreetMap。步行時間＝直線 × 1.3 ÷ 每分鐘 80 公尺，只是估計——信義頁面上敦南山林到木柵站標步行 756m，直線約 650m。刊登座標離同社區其他刊登超過 1 公里的，視為仲介定位錯、改用社區位置。</p>
+      <p><b>排序</b>：關注社區 +3（位置推測的 +2）；捷運直線在門檻 60% 內 +2、門檻內 +1；離河在門檻一半內 +2、門檻內 +1；最近的站是{{ criteria.focus_stations | join('、') }}（木柵一帶）+1。同分的總價低的在前。</p>
+      <p><b>資料來源</b>：591 售屋、信義、住商、好房網（物件幾乎都是永慶房屋與有巢氏）、中信、東森。永慶自己的網站是瀏覽器端用加密資料載入，不破解；樂屋網整站在機器人驗證後面；台灣房屋這個條件目前沒有物件、21 世紀連不上，都還沒接。同一間在不同房仲刊登的，合成一筆、其他收在「其他房仲也有刊登」。</p>
+      <p>每坪單價是總價 ÷ 建坪，透天與別墅是房地一起賣，只適合同類互比。</p>
+    </footer>
+  </main>
+
+  <dialog class="rt-gallery" id="rt-gallery" aria-labelledby="rt-gallery-title">
+    <div class="rt-gallery-head">
+      <p class="rt-gallery-title" id="rt-gallery-title"></p>
+      <span class="rt-gallery-count" aria-live="polite"></span>
+      <a class="rt-gallery-src sho-lk" href="#" target="_blank" rel="noopener noreferrer">原網頁</a>
+      <button class="rt-gallery-btn" type="button" data-act="close" aria-label="關閉">✕</button>
+    </div>
+    <div class="rt-gallery-stage">
+      <button class="rt-gallery-btn rt-gallery-nav" type="button" data-act="prev" aria-label="上一張">‹</button>
+      <img class="rt-gallery-img" alt="" referrerpolicy="no-referrer">
+      <button class="rt-gallery-btn rt-gallery-nav" type="button" data-act="next" aria-label="下一張">›</button>
+    </div>
+  </dialog>
+</body>
+</html>
