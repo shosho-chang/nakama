@@ -810,11 +810,58 @@ def test_offline_without_location_asks_for_it(ext):
     assert "形式：實體・測試咖啡館" in resp2.text
 
 
-def test_missing_end_asks_instead_of_defaulting(ext):
-    resp, _ = _start([_llm_json(end=None, duration_min=None)])
+_OFFLINE = {
+    "is_online": False,
+    "kind": "meetup",
+    "location": "台北艦隊基地",
+    "cover_location_label": "台北場",
+}
+
+
+def test_offline_missing_end_asks_instead_of_defaulting(ext):
+    resp, _ = _start([_llm_json(end=None, duration_min=None, **_OFFLINE)])
     assert "結束時間" in resp.text and "「確認」" not in resp.text
-    resp2, _ = _cont(resp.continuation.state, "兩小時", [_llm_json(end=None, duration_min=120)])
+    resp2, _ = _cont(
+        resp.continuation.state, "兩小時", [_llm_json(end=None, duration_min=120, **_OFFLINE)]
+    )
     assert "20:00–22:00" in resp2.text
+
+
+def test_online_missing_end_defaults_to_90_minutes(ext):
+    """修修 2026-12-03：線上活動沒講長度就是 1.5 小時，不追問；卡上註明是預設的。"""
+    resp, _ = _start([_llm_json(end=None, duration_min=None)])
+    assert "20:00–21:30" in resp.text and "先抓 1.5 小時" in resp.text
+    assert "「確認」" in resp.text
+    _cont(resp.continuation.state, "確認")
+    assert ext.payloads["post"]["event"]["end_at"] == "2026-11-28 21:30:00"
+
+
+def test_online_stated_end_is_not_marked_default(ext):
+    resp, _ = _start([_llm_json()])
+    assert "20:00–22:00" in resp.text and "先抓 1.5 小時" not in resp.text
+
+
+def test_default_duration_withdrawn_when_switched_to_offline(ext):
+    resp, _ = _start([_llm_json(end=None, duration_min=None)])
+    # 修改模式：模型把目前的結束時間（預設的 21:30）原樣抄回來
+    resp2, _ = _cont(
+        resp.continuation.state,
+        "改成實體，在台北艦隊基地",
+        [_llm_json(end="2026-11-28T21:30:00+08:00", **_OFFLINE)],
+    )
+    assert "結束時間" in resp2.text and "「確認」" not in resp2.text
+    assert resp2.continuation.state["event"]["end"] is None
+
+
+def test_explicit_end_replaces_default(ext):
+    resp, _ = _start([_llm_json(end=None, duration_min=None)])
+    resp2, _ = _cont(resp.continuation.state, "到十點", [_llm_json()])
+    assert "20:00–22:00" in resp2.text and "先抓 1.5 小時" not in resp2.text
+    assert resp2.continuation.state["event"]["duration_defaulted"] is False
+
+
+def test_template_mentions_online_default():
+    assert "線上沒寫結束就算 1.5 小時" in sanji_event.EVENT_TEMPLATE
 
 
 def test_revision_keeps_space_and_venue_when_llm_drops_them(ext):
