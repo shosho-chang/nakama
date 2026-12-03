@@ -410,6 +410,43 @@ def test_fetch_housefun_buy_ok_page():
     assert [i.listing_id for i in got] == ["5953299"]
 
 
+def test_run_once_routes_housefun_through_proxy(tmp_path, monkeypatch):
+    """設了 HOME_WATCH_HOUSEFUN_PROXY → 只有好房網拿到走代理的連線，其他站照直連。"""
+    monkeypatch.setenv("HOME_WATCH_HOUSEFUN_PROXY", "socks5://127.0.0.1:1080")
+    made: list[object] = []
+
+    class _Rec:
+        def __init__(self, proxy):
+            self.proxy = proxy
+            made.append(self)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(hw, "_make_http", lambda proxy=None: _Rec(proxy))
+    got: dict[str, object] = {}
+
+    def grab(name):
+        def _f(http, crit):
+            got[name] = http.proxy
+            return []
+
+        return _f
+
+    hw.run_once(
+        db_path=tmp_path / "h.db",
+        fetchers={"sinyi": grab("sinyi"), "housefun": grab("housefun")},
+        now=NOW,
+    )
+    assert got == {"sinyi": None, "housefun": "socks5://127.0.0.1:1080"}
+
+
+def test_source_proxy_unset_means_direct(monkeypatch):
+    monkeypatch.delenv("HOME_WATCH_HOUSEFUN_PROXY", raising=False)
+    assert hw.source_proxy("housefun") is None
+    assert hw.source_proxy("sinyi") is None
+
+
 def test_parse_cthouse():
     payload = {
         "total": 4,
