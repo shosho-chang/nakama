@@ -316,6 +316,105 @@ def test_new_image_replaces_stored_image_and_redoes_cover(ext):
     assert ext.calls == ["cover", "cover"]
 
 
+# ── AI 插圖重畫（2026-12-03）─────────────────────────────────────────────
+
+LIVE_TOPIC = "a cozy bedroom at night"
+
+
+def _live(**overrides):
+    return _llm_json(**{"kind": "live", "illustration_topic": LIVE_TOPIC, **overrides})
+
+
+def test_illustration_topic_change_redraws_cover(ext):
+    resp, _ = _start([_live()])
+    resp2, _ = _cont(
+        resp.continuation.state,
+        "插圖改成一隻貓在看書",
+        [_live(illustration_topic="a cat reading a book")],
+    )
+    assert resp2.continuation.state["event"]["illustration_topic"] == "a cat reading a book"
+    assert ext.calls == ["cover", "cover"]
+    assert ext.payloads["cover"]["illustration_topic"] == "a cat reading a book"
+    assert "插圖改成" in resp2.text and "重畫插圖" in resp2.text  # 確認卡教她怎麼換
+    _assert_json_safe(resp2.continuation.state)
+
+
+def test_unrelated_revision_keeps_illustration_topic(ext):
+    resp, _ = _start([_live()])
+    # 改公告信時模型順手重寫了插圖英文 → 不採用、封面不重做
+    resp2, _ = _cont(
+        resp.continuation.state,
+        "要寄公告信",
+        [_live(send_announcement_email=True, illustration_topic="a calm bedroom at night")],
+    )
+    assert resp2.continuation.state["event"]["illustration_topic"] == LIVE_TOPIC
+    assert ext.calls == ["cover"]
+
+
+def test_copy_mentioning_draw_does_not_unlock_topic_change(ext):
+    resp, _ = _start([_live()])
+    resp2, _ = _cont(
+        resp.continuation.state,
+        "活動介紹改成：\n一起來畫畫",
+        [_live(description="一起來畫畫", illustration_topic="people painting")],
+    )
+    assert resp2.continuation.state["event"]["illustration_topic"] == LIVE_TOPIC
+
+
+@pytest.mark.parametrize("word", ["重畫插圖", "重畫", "再畫一張。"])
+def test_redraw_word_redraws_same_topic_without_llm(ext, word):
+    resp, _ = _start([_live()])
+    resp2, m_ask = _cont(resp.continuation.state, word)
+    m_ask.assert_not_called()
+    assert ext.calls == ["cover", "cover"]
+    assert ext.payloads["cover"]["illustration_topic"] == LIVE_TOPIC
+    assert resp2.continuation.state["event"]["illustration_round"] == 1
+    # 再回一次又重畫
+    _cont(resp2.continuation.state, word)
+    assert ext.calls == ["cover", "cover", "cover"]
+
+
+def test_redraw_round_survives_later_revision(ext):
+    resp, _ = _start([_live()])
+    resp2, _ = _cont(resp.continuation.state, "重畫插圖")
+    resp3, _ = _cont(resp2.continuation.state, "要寄公告信", [_live(send_announcement_email=True)])
+    assert resp3.continuation.state["event"]["illustration_round"] == 1
+    assert ext.calls == ["cover", "cover"]  # 改公告信不會再重畫
+
+
+def test_redraw_on_book_club_explains_and_keeps_cover(ext):
+    resp, _ = _start([_llm_json()])
+    resp2, m_ask = _cont(resp.continuation.state, "重畫插圖")
+    m_ask.assert_not_called()
+    assert "讀書會的封面放書封" in resp2.text
+    assert ext.calls == ["cover"]
+
+
+def test_topic_change_replaces_attached_image_with_ai_illustration(ext):
+    with patch.object(sanji_event.httpx, "get", return_value=_http_ok()):
+        resp, _ = _start([_live()], text=RAW + "\n" + IMAGE_LINE)
+    assert ext.payloads["cover"]["main_kind"] == "illustration"
+    assert "main_image_b64" in ext.payloads["cover"]
+    resp2, _ = _cont(
+        resp.continuation.state,
+        "插圖改成一隻貓在看書",
+        [_live(illustration_topic="a cat reading a book")],
+    )
+    assert "image" not in resp2.continuation.state
+    cover_in = ext.payloads["cover"]
+    assert "main_image_b64" not in cover_in
+    assert cover_in["illustration_topic"] == "a cat reading a book"
+
+
+def test_redraw_word_replaces_attached_image(ext):
+    with patch.object(sanji_event.httpx, "get", return_value=_http_ok()):
+        resp, _ = _start([_live()], text=RAW + "\n" + IMAGE_LINE)
+    resp2, _ = _cont(resp.continuation.state, "重畫插圖")
+    assert "image" not in resp2.continuation.state
+    assert "main_image_b64" not in ext.payloads["cover"]
+    assert ext.payloads["cover"]["illustration_topic"] == LIVE_TOPIC
+
+
 # ── 執行 ────────────────────────────────────────────────────────────────
 
 
