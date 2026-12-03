@@ -1027,6 +1027,7 @@ def _cover_key(event: dict, image: dict | None) -> str:
     payload = json.dumps(
         [
             event.get("kind"),
+            event.get("is_online"),  # 膠囊 icon（攝影機／地圖針）
             event.get("cover_eyebrow"),
             event.get("cover_headline_lines"),
             cover_date_label(event),
@@ -1072,6 +1073,10 @@ def _cover_payload(event: dict, image: dict | None) -> tuple[dict, str]:
         "date_label": cover_date_label(event),
         "filename": f"sanji-cover-{start.strftime('%Y%m%d') if start else 'event'}.jpg",
         "main_kind": "none",
+        # 封面配色（讀書會米色／直播天空＋綠點／實體聚會深藍）與膠囊 icon（線上／實體）；
+        # 舊版 freedom-fleet 不認得這兩欄會直接忽略，照原本天空樣式出圖
+        "kind": event.get("kind"),
+        "is_online": event.get("is_online"),
     }
     note = ""
     is_book = event.get("kind") == "book_club"

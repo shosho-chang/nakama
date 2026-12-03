@@ -183,6 +183,7 @@ def test_trigger_starts_flow_with_card_and_cover_preview(ext):
     assert cover_in["date_label"] == "11/28（六）20:00・線上"
     assert cover_in["main_kind"] == "none"  # 讀書會沒附書封
     assert cover_in["filename"] == "sanji-cover-20261128.jpg"
+    assert cover_in["kind"] == "book_club" and cover_in["is_online"] is True  # 米色底＋攝影機
 
     assert resp.continuation is not None and resp.continuation.flow_name == "event_draft"
     card = resp.text
@@ -337,6 +338,7 @@ def test_confirm_online_live_runs_in_order(ext):
     assert cover_in["main_kind"] == "illustration"
     assert cover_in["illustration_topic"] == "a cozy bedroom at night"
     assert cover_in["date_label"] == "11/28（六）20:00・線上直播"
+    assert cover_in["kind"] == "live" and cover_in["is_online"] is True
 
     resp2, _ = _cont(resp.continuation.state, "確認")
 
@@ -1042,3 +1044,30 @@ def test_old_v4_state_keeps_post_fields_from_event(ext):
     post = ext.payloads["post"]
     assert post["post_title"] == "六月讀書會《原子習慣》"
     assert post["message"] == COPY
+
+
+# ── 封面類型配色（2026-12-03）──
+
+
+def test_cover_payload_sends_kind_and_format_for_meetup():
+    event = {
+        "kind": "meetup",
+        "is_online": False,
+        "start": "2026-12-27T14:00:00+08:00",
+        "cover_eyebrow": "Fleet Meetup",
+        "cover_headline_lines": ["交流夜"],
+        "cover_location_label": "台北場",
+        "illustration_topic": "a toolbox",
+    }
+    payload, _note = sanji_event._cover_payload(event, None)
+    assert payload["kind"] == "meetup" and payload["is_online"] is False
+    assert payload["date_label"] == "台北場・12/27（日）14:00"
+
+
+def test_cover_key_changes_when_only_online_flag_changes(monkeypatch):
+    # 日期列平常就會隨線上／實體變；這裡固定日期列，確認 icon 這一項本身也算進快取 key
+    monkeypatch.setattr(sanji_event, "cover_date_label", lambda event: "12/20（日）20:00")
+    base = {"kind": "book_club", "cover_eyebrow": "Captain's Book Club"}
+    online = sanji_event._cover_key({**base, "is_online": True}, None)
+    offline = sanji_event._cover_key({**base, "is_online": False}, None)
+    assert online != offline
