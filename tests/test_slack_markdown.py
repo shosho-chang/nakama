@@ -48,6 +48,8 @@ def test_event_post_payload_is_converted():
         "event": {
             "title": ":ship: AI Agent",
             "description": ":ship: *重點*：<https://a.tw/f|a.tw/f>",
+            "post_title": ":ship: 開船囉",
+            "post_message": ":ship: *重點*：<https://a.tw/f|a.tw/f>",
             "start": "2026-11-19T19:00:00+08:00",
             "end": "2026-11-19T21:00:00+08:00",
             "is_online": True,
@@ -60,3 +62,4 @@ def test_event_post_payload_is_converted():
     assert payload["message"] == md
     assert payload["event"]["description_md"] == md
     assert payload["event"]["title"] == "🚢 AI Agent"
+    assert payload["post_title"] == "🚢 開船囉"
