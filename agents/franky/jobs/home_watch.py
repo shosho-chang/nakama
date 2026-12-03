@@ -44,9 +44,11 @@ from bs4 import BeautifulSoup
 from agents.franky.jobs.rental_watch import (
     _591_SECTION_IDS,
     _SINYI_ZIPS,
+    _UA,
     Http,
     _clean_photos,
     _lookup_codes,
+    _ssl_context,
 )
 from shared.log import get_logger
 
@@ -1468,6 +1470,30 @@ def _update_source_health(
     )
 
 
+# 個別網站走代理（修修 2026-12-03）：好房網的 AWS WAF 擋 VPS 機房 IP，改從家裡 NAS 的
+# 反向 SOCKS 通道（住宅 IP，YouTube 字幕也走這條）出去。只在 cron 那行設環境變數，
+# 本機開發不設＝直連。通道斷了 → 連線錯誤記成來源失敗，連續 2 輪 Slack 警報。
+_PROXY_ENV = {"housefun": "HOME_WATCH_HOUSEFUN_PROXY"}
+
+
+def source_proxy(source: str) -> Optional[str]:
+    env = _PROXY_ENV.get(source)
+    return (os.environ.get(env, "").strip() or None) if env else None
+
+
+def _make_http(proxy: Optional[str] = None) -> Http:
+    if not proxy:
+        return Http()
+    client = httpx.Client(
+        headers={"User-Agent": _UA, "Accept-Language": "zh-TW,zh;q=0.9"},
+        timeout=30.0,
+        verify=_ssl_context(),
+        follow_redirects=True,
+        proxy=proxy,
+    )
+    return Http(client=client)
+
+
 def run_once(
     *,
     dry_run: bool = False,
@@ -1486,7 +1512,14 @@ def run_once(
     fetchers = fetchers if fetchers is not None else DEFAULT_FETCHERS
     now_iso = (now or datetime.now(timezone.utc)).isoformat()
     own_http = http is None
-    http = http or Http()
+    http = http or _make_http()
+    # 只有自己建的連線才換代理；測試注入的 http 一律照用
+    proxied: dict[str, Http] = {}
+    if own_http:
+        for source in fetchers:
+            proxy = source_proxy(source)
+            if proxy:
+                proxied[source] = _make_http(proxy)
 
     found: dict[str, HomeListing] = {}
     source_counts: dict[str, int] = {}
@@ -1494,7 +1527,8 @@ def run_once(
     try:
         for source, fetch in fetchers.items():
             try:
-                kept = [it for it in fetch(http, criteria) if passes(it, criteria)]
+                src_http = proxied.get(source, http)
+                kept = [it for it in fetch(src_http, criteria) if passes(it, criteria)]
             except Exception as exc:  # noqa: BLE001 — 一站壞掉不影響其他站
                 source_errors[source] = f"{type(exc).__name__}: {exc}"
                 logger.warning("home_watch %s fetch failed: %s", source, exc)
@@ -1518,6 +1552,8 @@ def run_once(
     finally:
         if own_http:
             http.close()
+        for h in proxied.values():
+            h.close()
 
     conn = _connect(db_path)
     try:
