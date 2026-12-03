@@ -395,6 +395,21 @@ def test_parse_housefun_buy_page():
     assert hw.listing_facts(it)[0] == "好房網（永慶房屋）"
 
 
+def test_fetch_housefun_buy_raises_on_waf_challenge():
+    """VPS 機房 IP 被 AWS WAF 擋時回 202 空 body——要報錯，不是默默當 0 筆。"""
+    crit = hw.load_criteria()
+    url = hw.housefun_buy_url(crit, crit.districts[0], 1)
+    with pytest.raises(hw.BotChallengeError, match="好房網"):
+        hw.fetch_housefun_buy(_FakeHttp({url: (202, "")}), crit)
+
+
+def test_fetch_housefun_buy_ok_page():
+    crit = hw.load_criteria()
+    url = hw.housefun_buy_url(crit, crit.districts[0], 1)
+    got = hw.fetch_housefun_buy(_FakeHttp({url: (200, HOUSEFUN_CARD)}), crit)
+    assert [i.listing_id for i in got] == ["5953299"]
+
+
 def test_parse_cthouse():
     payload = {
         "total": 4,
