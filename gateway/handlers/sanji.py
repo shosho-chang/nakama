@@ -9,7 +9,7 @@ facade 依 MODEL_SANJI env 自動把 Sanji 路到 Grok（見 shared/llm_router.p
 - 建社群活動：含建活動關鍵字（``sanji_event.TRIGGER_KEYWORDS``）→ ``sanji_event``
   （flow_name = ``event_draft``，發「待審核」活動）
 - 開內部會議：含開會關鍵字（``sanji_meeting.TRIGGER_KEYWORDS``）→ ``sanji_meeting``
-  （flow_name = ``internal_meeting``，只開 Zoom＋Slack 提醒）
+  （flow_name = ``internal_meeting``，只開 Zoom＋開會前私訊提醒與會者；誰叫 Sanji 開會誰就是發起人）
 其他訊息照舊走聊天。
 
 私訊另外先問 freedom-fleet（``preempt_dm``）：會議紀錄送審中，核准人（曉宣）回「核准」或說要改哪裡；

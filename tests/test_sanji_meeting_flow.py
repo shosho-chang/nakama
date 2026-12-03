@@ -19,6 +19,14 @@ TZ = sanji_event.TZ
 FIXED_NOW = datetime(2026, 11, 16, 9, 0, tzinfo=TZ)  # 星期一
 ZOOM_URL = "https://zoom.us/j/222?pwd=y"
 
+SHOSHO, XS, MING, OUTSIDER = "USHO", "UXS", "UMING", "UOUT"
+ROSTER = (
+    f"修修/Shosho|shosho@example.com|{SHOSHO};"
+    f"曉宣/小宣|xs@example.com|{XS};"
+    f"小明|m@example.com|{MING}"
+)
+REMIND_AT = int(datetime(2026, 11, 17, 9, 45, tzinfo=TZ).timestamp())
+
 
 def _llm(**over) -> str:
     data = {
@@ -26,6 +34,7 @@ def _llm(**over) -> str:
         "start": "2026-11-17T10:00:00+08:00",
         "end": None,
         "duration_min": 60,
+        "attendees": ["修修"],
         "missing": [],
     }
     data.update(over)
@@ -44,7 +53,11 @@ def ext(monkeypatch):
         return {"ok": True, "id": 222, "join_url": ZOOM_URL}
 
     client = MagicMock()
-    client.chat_scheduleMessage.return_value = {"ok": True, "scheduled_message_id": "Q1"}
+    client.conversations_open.side_effect = lambda users: {"channel": {"id": f"D-{users}"}}
+    client.chat_scheduleMessage.side_effect = lambda channel, post_at, text: {
+        "ok": True,
+        "scheduled_message_id": f"Q-{channel}",
+    }
     slack_sdk = types.ModuleType("slack_sdk")
     slack_sdk.WebClient = MagicMock(return_value=client)
 
@@ -52,7 +65,9 @@ def ext(monkeypatch):
     monkeypatch.setattr(sanji_event, "_now", lambda: FIXED_NOW)
     monkeypatch.setitem(sys.modules, "slack_sdk", slack_sdk)
     monkeypatch.setenv("SANJI_SLACK_BOT_TOKEN", "xoxb-sanji")
-    monkeypatch.delenv("SANJI_MEETING_CHANNEL", raising=False)
+    monkeypatch.setenv("SANJI_TEAM_ROSTER", ROSTER)
+    monkeypatch.delenv("SANJI_MEETING_ATTENDEES", raising=False)
+    monkeypatch.setenv("SLACK_USER_ID_SHOSHO", SHOSHO)
     gcal = sanji_fake_calendar.install(monkeypatch)
 
     tasks: list[dict] = []
@@ -71,14 +86,19 @@ def ext(monkeypatch):
     )
 
 
-def _start(replies, text="@Sanji 開內部會議 明天早上 10 點 內部週會 1 小時"):
+def _start(replies, text="@Sanji 開內部會議 明天早上 10 點 內部週會 1 小時", user=XS):
     with patch.object(sanji_event, "ask", side_effect=list(replies)):
-        return SanjiHandler().handle("general", text, "U1")
+        return SanjiHandler().handle("general", text, user)
 
 
-def _cont(state, text, replies=()):
+def _cont(state, text, replies=(), user=XS):
     with patch.object(sanji_event, "ask", side_effect=list(replies)) as m:
-        return SanjiHandler().continue_flow("internal_meeting", state, text, "U1"), m
+        return SanjiHandler().continue_flow("internal_meeting", state, text, user), m
+
+
+def _scheduled(client) -> dict[str, dict]:
+    """排程私訊：IM channel → kwargs。"""
+    return {c.kwargs["channel"]: c.kwargs for c in client.chat_scheduleMessage.call_args_list}
 
 
 @pytest.mark.parametrize("text", ["開內部會議", "幫我開個會", "約會議討論", "排個會"])
@@ -102,33 +122,147 @@ def test_event_keyword_wins_over_meeting():
     mt_start.assert_not_called()
 
 
-def test_card_then_confirm_creates_zoom_and_schedules_reminder(ext):
-    resp = _start([_llm()])
+# ── 團隊名冊 ─────────────────────────────────────────────────────────────
+
+
+def test_roster_parses_aliases_and_skips_bad_entries(monkeypatch):
+    monkeypatch.setenv(
+        "SANJI_TEAM_ROSTER",
+        "修修/Shosho/修|s@example.com|USHO; 壞的|no-email|U9 ;; 小明|m@x.com|UMING; 沒ID|a@b.c|",
+    )
+    got = sanji_meeting.roster()
+    assert [a["name"] for a in got] == ["修修", "小明"]
+    assert got[0] == {
+        "name": "修修",
+        "aliases": ["Shosho", "修"],
+        "email": "s@example.com",
+        "slack": "USHO",
+    }
+    assert got[1]["aliases"] == []
+
+
+def test_roster_falls_back_to_legacy_attendees_env(monkeypatch):
+    monkeypatch.delenv("SANJI_TEAM_ROSTER", raising=False)
+    monkeypatch.setenv("SANJI_MEETING_ATTENDEES", "曉宣|xs@example.com|UXS")
+    assert sanji_meeting.roster() == [
+        {"name": "曉宣", "aliases": [], "email": "xs@example.com", "slack": "UXS"}
+    ]
+
+
+def test_roster_prefers_new_env_over_legacy(monkeypatch):
+    monkeypatch.setenv("SANJI_TEAM_ROSTER", "小明|m@x.com|UMING")
+    monkeypatch.setenv("SANJI_MEETING_ATTENDEES", "曉宣|xs@example.com|UXS")
+    assert [a["name"] for a in sanji_meeting.roster()] == ["小明"]
+
+
+def test_resolve_people_by_name_alias_and_slack_tag(monkeypatch):
+    monkeypatch.setenv("SANJI_TEAM_ROSTER", ROSTER)
+    people, unknown = sanji_meeting.resolve_people(["Shosho", "小宣", f"<@{MING}>", "阿貓"], XS)
+    assert [p["slack"] for p in people] == [XS, SHOSHO, MING]  # 發起人排第一、依 Slack ID 去重
+    assert people[0]["creator"] and not people[1]["creator"]
+    assert unknown == ["阿貓"]
+
+
+# ── 確認卡與追問 ─────────────────────────────────────────────────────────
+
+
+def test_card_then_confirm_creates_zoom_calendar_and_dm_reminders(ext):
+    resp = _start([_llm(attendees=["修修"])])
     assert resp.continuation.flow_name == "internal_meeting"
+    assert resp.continuation.state["creator"] == XS
     assert "主題：內部週會" in resp.text
     assert "2026/11/17（二） 10:00–11:00" in resp.text
     assert "不會發到社群" in resp.text
-    assert "09:45" in resp.text and "<#C0CG3UDSTGU>" in resp.text
+    assert "與會者：曉宣（發起人）、修修" in resp.text
+    assert "提醒：開會前 15 分鐘（09:45）私訊每位與會者" in resp.text
+    assert "<#" not in resp.text  # 不再發頻道
     assert ext.calls == []  # 確認前什麼都不做
 
     resp2, _ = _cont(resp.continuation.state, "確認")
     assert ext.calls == [
-        ("zoom", {"title": "內部週會", "start": "2026-11-17T10:00:00+08:00", "duration_min": 60})
+        (
+            "zoom",
+            {
+                "title": "內部週會",
+                "start": "2026-11-17T10:00:00+08:00",
+                "duration_min": 60,
+                "creator": XS,
+                "attendees": [XS, SHOSHO],
+            },
+        )
     ]
     ext.slack.WebClient.assert_called_once_with(token="xoxb-sanji")
-    kw = ext.client.chat_scheduleMessage.call_args.kwargs
-    assert kw["channel"] == "C0CG3UDSTGU"
-    assert kw["post_at"] == int(datetime(2026, 11, 17, 9, 45, tzinfo=TZ).timestamp())
-    assert "內部週會" in kw["text"] and ZOOM_URL in kw["text"]
+    assert [c.kwargs["users"] for c in ext.client.conversations_open.call_args_list] == [
+        XS,
+        SHOSHO,
+    ]
+    sched = _scheduled(ext.client)
+    assert set(sched) == {f"D-{XS}", f"D-{SHOSHO}"}  # 每人一則私訊，沒有頻道
+    for kw in sched.values():
+        assert kw["post_at"] == REMIND_AT
+        assert "內部週會" in kw["text"] and ZOOM_URL in kw["text"]
     assert resp2.continuation is None
-    assert ZOOM_URL in resp2.text and "09:45" in resp2.text
+    assert ZOOM_URL in resp2.text
+    assert "提醒：09:45 會私訊 曉宣、修修。" in resp2.text
 
 
-def test_channel_override(ext, monkeypatch):
-    monkeypatch.setenv("SANJI_MEETING_CHANNEL", "CTEST")
-    resp = _start([_llm()])
-    _cont(resp.continuation.state, "確認")
-    assert ext.client.chat_scheduleMessage.call_args.kwargs["channel"] == "CTEST"
+def test_no_attendees_asks(ext):
+    resp = _start([_llm(attendees=[])])
+    assert "還缺" in resp.text and "與會者（直接打名字" in resp.text
+    resp2, _ = _cont(resp.continuation.state, "確認")
+    assert ext.calls == [] and resp2.continuation is not None
+    assert "與會者（直接打名字" in resp2.text
+
+
+def test_self_reference_alone_counts_as_no_attendees(ext):
+    """「我」不是名字：發起人本來就會加進去，但使用者沒講其他與會者還是要問。"""
+    resp = _start([_llm(attendees=["我"])])
+    assert "與會者（直接打名字" in resp.text
+
+
+def test_unknown_name_asks_with_roster(ext):
+    resp = _start([_llm(attendees=["修修", "阿貓"])])
+    assert "這幾位我在團隊名冊上找不到：阿貓" in resp.text
+    assert "名冊上有：修修（Shosho）、曉宣（小宣）、小明" in resp.text
+    resp2, _ = _cont(resp.continuation.state, "確認")
+    assert ext.calls == [] and "阿貓" in resp2.text
+
+
+def test_unknown_name_fixed_by_revision(ext):
+    resp = _start([_llm(attendees=["阿貓"])])
+    resp2, m = _cont(resp.continuation.state, "是小明", [_llm(attendees=["小明"])])
+    assert "與會者：曉宣（發起人）、小明" in resp2.text
+    assert '"attendees": [\n    "阿貓"\n  ]' in m.call_args.kwargs["prompt"]  # 修改時帶目前名單
+
+
+def test_add_and_remove_attendee_by_revision(ext):
+    resp = _start([_llm(attendees=["修修"])])
+    resp2, _ = _cont(resp.continuation.state, "加上小明", [_llm(attendees=["修修", "小明"])])
+    assert "與會者：曉宣（發起人）、修修、小明" in resp2.text
+    resp3, _ = _cont(resp2.continuation.state, "拿掉修修", [_llm(attendees=["小明"])])
+    assert "與會者：曉宣（發起人）、小明" in resp3.text
+    assert "修修沒有參加，不建 Obsidian Task" in resp3.text
+
+
+def test_creator_added_even_if_not_named(ext):
+    resp = _start([_llm(attendees=["小明"])], user=SHOSHO)
+    assert "與會者：修修（發起人）、小明" in resp.text
+    _cont(resp.continuation.state, "確認", user=SHOSHO)
+    assert ext.calls[0][1]["creator"] == SHOSHO
+    assert ext.calls[0][1]["attendees"] == [SHOSHO, MING]
+    assert ext.gcal.created[0]["attendees"] == ["shosho@example.com", "m@example.com"]
+
+
+def test_creator_outside_roster_still_recorded_without_email(ext):
+    resp = _start([_llm(attendees=["曉宣"])], user=OUTSIDER)
+    assert f"與會者：<@{OUTSIDER}>（發起人）、曉宣" in resp.text
+    assert f"<@{OUTSIDER}> 不在團隊名冊上，收不到邀請" in resp.text
+    resp2, _ = _cont(resp.continuation.state, "確認", user=OUTSIDER)
+    assert ext.calls[0][1]["creator"] == OUTSIDER
+    assert ext.calls[0][1]["attendees"] == [OUTSIDER, XS]
+    assert ext.gcal.created[0]["attendees"] == ["xs@example.com"]  # 沒 email 的不寄
+    assert set(_scheduled(ext.client)) == {f"D-{OUTSIDER}", f"D-{XS}"}  # 但私訊提醒照發
+    assert resp2.continuation is None
 
 
 def test_too_close_skips_reminder(ext):
@@ -136,6 +270,7 @@ def test_too_close_skips_reminder(ext):
     assert "不另外排提醒" in resp.text
     resp2, _ = _cont(resp.continuation.state, "確認")
     ext.client.chat_scheduleMessage.assert_not_called()
+    ext.client.conversations_open.assert_not_called()
     assert "沒有另外排提醒" in resp2.text and resp2.continuation is None
 
 
@@ -151,17 +286,38 @@ def test_missing_start_asks(ext):
     assert ext.calls == [] and resp2.continuation is not None
 
 
-def test_schedule_failure_keeps_flow_and_retry_skips_zoom(ext):
-    ext.client.chat_scheduleMessage.side_effect = RuntimeError("not_in_channel")
+def test_one_dm_failure_keeps_flow_and_retry_only_fills_failed(ext):
+    def flaky(channel, post_at, text):
+        if channel == f"D-{SHOSHO}":
+            raise RuntimeError("user_not_found")
+        return {"ok": True, "scheduled_message_id": f"Q-{channel}"}
+
+    ext.client.chat_scheduleMessage.side_effect = flaky
     resp = _start([_llm()])
     resp2, _ = _cont(resp.continuation.state, "確認")
-    assert "排 Slack 提醒" in resp2.text and "not_in_channel" in resp2.text
+    assert "排私訊提醒" in resp2.text and "修修（user_not_found）" in resp2.text
     assert ZOOM_URL in resp2.text and resp2.continuation is not None
+    assert resp2.continuation.state["progress"]["reminders"] == {XS: f"Q-D-{XS}"}
+    assert len(ext.gcal.created) == 1  # 提醒排在最後，行事曆不被擋
 
     ext.client.chat_scheduleMessage.side_effect = None
+    ext.client.chat_scheduleMessage.return_value = {"ok": True, "scheduled_message_id": "Q2"}
+    ext.client.chat_scheduleMessage.reset_mock()
     resp3, _ = _cont(resp2.continuation.state, "確認")
     assert len(ext.calls) == 1  # 沒有重開 Zoom
+    assert len(ext.gcal.created) == 1  # 沒有重寫行事曆
+    assert [c.kwargs["channel"] for c in ext.client.chat_scheduleMessage.call_args_list] == [
+        f"D-{SHOSHO}"
+    ]  # 只補沒排成的
     assert resp3.continuation is None
+    assert "提醒：09:45 會私訊 曉宣、修修。" in resp3.text
+
+
+def test_missing_token_keeps_flow(ext, monkeypatch):
+    monkeypatch.delenv("SANJI_SLACK_BOT_TOKEN")
+    resp = _start([_llm()])
+    resp2, _ = _cont(resp.continuation.state, "確認")
+    assert "SANJI_SLACK_BOT_TOKEN" in resp2.text and resp2.continuation is not None
 
 
 def test_zoom_maybe_done_warns(ext):
@@ -183,13 +339,16 @@ def test_revision_and_cancel(ext):
 
 
 def test_meeting_written_to_calendar(ext):
-    resp = _start([_llm()])
+    resp = _start([_llm(attendees=["修修", "小明"])])
     assert "行事曆：修修這個時段沒有其他行程" in resp.text
-    _cont(resp.continuation.state, "確認")
+    assert "邀請：確認後從修修的 Google 行事曆寄邀請給 曉宣、修修、小明" in resp.text
+    resp2, _ = _cont(resp.continuation.state, "確認")
     created = ext.gcal.created[0]
     assert created["title"] == "內部週會"
     assert created["idempotency_key"] == "sanji-meeting-222@2026-11-17"
     assert ZOOM_URL in created["description"]
+    assert created["attendees"] == ["xs@example.com", "shosho@example.com", "m@example.com"]
+    assert "寄邀請給 曉宣、修修、小明" in resp2.text
 
 
 def test_meeting_conflict_blocks_then_force(ext):
@@ -206,38 +365,51 @@ def test_meeting_conflict_blocks_then_force(ext):
     assert len(ext.calls) == 1 and resp3.continuation is None
 
 
-# ── 與會者（2026-11-16：行事曆邀請＋提醒 @）──────────────────────────────
+def test_force_word_does_not_bypass_missing_attendees(ext):
+    resp = _start([_llm(attendees=[])])
+    resp2, _ = _cont(resp.continuation.state, "照排", [_llm(attendees=[])])
+    assert ext.calls == [] and resp2.continuation is not None
 
 
-def test_attendees_parsing_skips_bad_entries(monkeypatch):
-    monkeypatch.setenv(
-        "SANJI_MEETING_ATTENDEES", "曉宣|xs@example.com|U123; 壞的|no-email|U9 ;; 小明|m@x.com|U456"
-    )
-    got = sanji_meeting.attendees()
-    assert [a["name"] for a in got] == ["曉宣", "小明"]
-    assert got[0] == {"name": "曉宣", "email": "xs@example.com", "slack": "U123"}
+# ── 舊版 state 相容 ──────────────────────────────────────────────────────
 
 
-def test_attendees_invited_and_mentioned(ext, monkeypatch):
-    monkeypatch.setenv("SANJI_MEETING_ATTENDEES", "曉宣|xs@example.com|U123")
-    resp = _start([_llm()])
-    assert "與會者：曉宣" in resp.text and "寄 Google 行事曆邀請" in resp.text
-    resp2, _ = _cont(resp.continuation.state, "確認")
-    assert ext.gcal.created[0]["attendees"] == ["xs@example.com"]
-    assert ext.client.chat_scheduleMessage.call_args.kwargs["text"].startswith("<@U123> ⏰")
-    assert "寄邀請給 曉宣" in resp2.text
+def _legacy_state() -> dict:
+    """2026-12-03 前的 state：沒有 attendees／creator。"""
+    return {
+        "version": 1,
+        "meeting": {
+            "title": "內部週會",
+            "start": "2026-11-17T10:00:00+08:00",
+            "end": "2026-11-17T11:00:00+08:00",
+            "duration_min": 60,
+            "duration_defaulted": False,
+            "missing": [],
+        },
+        "progress": {},
+        "calendar": {"ok": True, "conflicts": [], "free": [], "error": ""},
+    }
 
 
-def test_no_attendees_configured(ext, monkeypatch):
-    monkeypatch.delenv("SANJI_MEETING_ATTENDEES", raising=False)
-    resp = _start([_llm()])
-    assert "與會者：（沒設定" in resp.text
-    _cont(resp.continuation.state, "確認")
-    assert ext.gcal.created[0]["attendees"] is None
-    assert ext.client.chat_scheduleMessage.call_args.kwargs["text"].startswith("⏰")
+def test_legacy_state_confirm_asks_for_attendees(ext):
+    resp, _ = _cont(_legacy_state(), "確認")
+    assert ext.calls == []
+    assert "與會者（直接打名字" in resp.text
+    state = resp.continuation.state
+    assert state["version"] == 2 and state["creator"] == XS
+    assert state["meeting"]["attendees"] == []
 
 
-# ── Obsidian Task（2026-11-23：行事曆寫好後，在修修的 Obsidian 建連動 Task）──────────
+def test_legacy_state_then_attendees_given_proceeds(ext):
+    resp, _ = _cont(_legacy_state(), "確認")
+    resp2, m = _cont(resp.continuation.state, "修修", [_llm(attendees=["修修"])])
+    assert "與會者：曉宣（發起人）、修修" in resp2.text
+    resp3, _ = _cont(resp2.continuation.state, "確認")
+    assert ext.calls[0][1]["attendees"] == [XS, SHOSHO]
+    assert resp3.continuation is None
+
+
+# ── Obsidian Task（只有修修參加才建）─────────────────────────────────────
 
 
 def test_card_mentions_obsidian_task(ext):
@@ -261,6 +433,24 @@ def test_confirm_creates_obsidian_task_linked_to_calendar_event(ext):
     assert resp2.continuation is None
 
 
+def test_no_task_when_shosho_not_attending(ext):
+    resp = _start([_llm(attendees=["小明"])])
+    assert "Task：修修沒有參加，不建 Obsidian Task" in resp.text
+    assert "和 Obsidian" not in resp.text
+    resp2, _ = _cont(resp.continuation.state, "確認")
+    assert ext.tasks == []
+    assert len(ext.gcal.created) == 1  # 行事曆仍寫在修修的行事曆（Sanji 只有她的權杖）
+    assert "Task" not in resp2.text and resp2.continuation is None
+
+
+def test_no_task_when_owner_env_missing(ext, monkeypatch):
+    monkeypatch.delenv("SLACK_USER_ID_SHOSHO")
+    resp = _start([_llm()])
+    assert "沒設定修修的 Slack ID" in resp.text
+    _cont(resp.continuation.state, "確認")
+    assert ext.tasks == []
+
+
 def test_task_failure_does_not_undo_zoom_or_calendar(ext):
     ext.fail["task"] = RuntimeError("vault 掛了")
     resp = _start([_llm()])
@@ -280,10 +470,9 @@ def test_no_task_when_calendar_write_failed(ext):
     assert "Task：沒建成（行事曆沒寫進去，沒有事件可以連動）" in resp2.text
 
 
-def test_attendees_do_not_get_their_own_task(ext, monkeypatch):
-    """目前只有修修需要行事曆＋Obsidian；曉宣等與會者只收邀請信，不會多建 Task。"""
-    monkeypatch.setenv("SANJI_MEETING_ATTENDEES", "曉宣|xs@example.com|U123;小明|m@x.com|U456")
-    resp = _start([_llm()])
+def test_other_attendees_do_not_get_their_own_task(ext):
+    """只有修修有 Obsidian；其他與會者只收邀請信與私訊提醒，不會多建 Task。"""
+    resp = _start([_llm(attendees=["修修", "小明"])])
     _cont(resp.continuation.state, "確認")
     assert len(ext.tasks) == 1
 
