@@ -141,11 +141,13 @@ def _mock_full_pipeline(monkeypatch, mod, *, summary="fake summary", plan=None, 
     write_page = MagicMock()
     monkeypatch.setattr(ow, "write_page", write_page)
 
-    async def _fake_propose(slug):  # noqa: ANN001
+    async def _fake_propose(slug, source_type=""):  # noqa: ANN001
         _fake_propose.calls.append(slug)
+        _fake_propose.source_types.append(source_type)
         return proposed
 
     _fake_propose.calls = []
+    _fake_propose.source_types = []
     monkeypatch.setattr(mod, "_propose_source_cards", _fake_propose)
 
     # summarizing 階段現在會算預估時長（estimate_ingest_seconds → is_server_available
@@ -285,6 +287,8 @@ def test_events_propose_receives_annotation_slug(client, vault, monkeypatch):
     r = tc.get(f"/robin/events/{sid}")
     assert r.status_code == 200
     assert mocks["propose"].calls == ["youtube_vid123"]
+    # source_type 一併帶入 → 整本提案 prompt 用「整支影片」範圍文字
+    assert mocks["propose"].source_types == ["video"]
     # keep_raw / 無 Inbox 來源檔 → 不回收原檔
     mocks["recycle"].assert_not_called()
     mocks["mark_processed"].assert_not_called()
@@ -555,7 +559,7 @@ def test_propose_source_cards_no_annotation_file_returns_false(client, vault):
 
 
 def test_propose_source_cards_upserts_candidates_and_returns_true(client, vault, monkeypatch):
-    """有劃線 → build_candidates 出候選 → 寫進收件匣 → True。"""
+    """有劃線 → build_source_candidates 出候選 → 寫進收件匣 → True。"""
     _, mod = client
     import agents.robin.daily_review as dr
     from shared import candidate_inbox
@@ -587,15 +591,106 @@ def test_propose_source_cards_upserts_candidates_and_returns_true(client, vault,
         priority=0,
         strong_signal=True,
     )
-    monkeypatch.setattr(dr, "build_candidates", lambda items, idx: ([card], []))
+    seen = {}
 
-    ok = asyncio.run(mod._propose_source_cards("vid1"))
+    def _build(items, idx, *, scope_label):  # noqa: ANN001
+        seen["scope_label"] = scope_label
+        return [card], ["某批 P-1 回空"]
+
+    monkeypatch.setattr(dr, "build_source_candidates", _build)
+
+    ok = asyncio.run(mod._propose_source_cards("vid1", "video"))
     assert ok is True
+    assert seen["scope_label"] == "整支影片"
     assert "cid-x" in {c.candidate_id for c in candidate_inbox.list_open()}
 
 
+def test_propose_source_cards_whole_book_not_capped_at_seven(client, vault, monkeypatch):
+    """整本書 71 條劃線 → 分 4 批 P-1（整本範圍文字）→ 收件匣候選遠超每日流的 7 張，
+    跨批同一條劃線只進一次。"""
+    import re
+
+    _, mod = client
+    import agents.robin.daily_review as dr
+    from shared import candidate_inbox
+
+    items = [
+        {
+            "slug": "bk-art",
+            "anchor": f"^cfi-{i}",
+            "quote": f"引文{i}",
+            "note": f"延伸思考{i}",
+            "type": "annotation",
+            "literature_path": "KB/Literature/bk-art",
+        }
+        for i in range(71)
+    ]
+    monkeypatch.setattr(dr, "collect_source_items", lambda v, *, slug: items)
+    monkeypatch.setattr(dr, "_read_index_text", lambda v: "idx")
+    prompts: list[str] = []
+
+    def _fake_p1(prompt):  # noqa: ANN001
+        prompts.append(prompt)
+        anchors = re.findall(r"\[錨點=([^\]]+)\]", prompt)
+        if len(prompts) > 1:
+            anchors.append("^cfi-0")  # 後續批又提第 1 批的劃線 → 跨批去重
+        return [
+            {
+                "suggested_title": f"主張 {a}",
+                "why": "延伸思考",
+                "anchors": [a],
+                "source_quote": "",
+                "user_note": "",
+                "strong_signal": False,
+            }
+            for a in anchors
+        ]
+
+    monkeypatch.setattr(dr, "_ask_p1_llm", _fake_p1)
+
+    ok = asyncio.run(mod._propose_source_cards("bk-art", "book"))
+    assert ok is True
+    assert len(prompts) == 4
+    assert all("從這個來源（整本書）的全部閱讀痕跡" in p for p in prompts)
+    assert all("昨天" not in p for p in prompts)
+    open_cards = candidate_inbox.list_open()
+    assert len(open_cards) == 71 > dr.MAX_CANDIDATES
+    primaries = [c.source_refs[0].anchor for c in open_cards]
+    assert len(primaries) == len(set(primaries))
+
+
+def test_propose_source_cards_unknown_source_type_uses_generic_scope(client, vault, monkeypatch):
+    _, mod = client
+    import agents.robin.daily_review as dr
+
+    monkeypatch.setattr(
+        dr,
+        "collect_source_items",
+        lambda v, *, slug: [
+            {
+                "slug": slug,
+                "anchor": "a1",
+                "quote": "q",
+                "note": "n",
+                "type": "annotation",
+                "literature_path": f"KB/Literature/{slug}",
+            }
+        ],
+    )
+    monkeypatch.setattr(dr, "_read_index_text", lambda v: "idx")
+    seen = {}
+
+    def _build(items, idx, *, scope_label):  # noqa: ANN001
+        seen["scope_label"] = scope_label
+        return [], []
+
+    monkeypatch.setattr(dr, "build_source_candidates", _build)
+    assert asyncio.run(mod._propose_source_cards("src1")) is False
+    assert seen["scope_label"] == "整個來源"
+
+
 def test_propose_source_cards_no_items_skips_build(client, vault, monkeypatch):
-    """collect 回空清單 → 不呼叫 P-1（build_candidates）→ False。"""
+    """collect 回空清單 → 不呼叫 P-1（build_source_candidates）→ False。"""
     _, mod = client
     import agents.robin.daily_review as dr
 
@@ -606,7 +701,7 @@ def test_propose_source_cards_no_items_skips_build(client, vault, monkeypatch):
         called["build"] = True
         return [], []
 
-    monkeypatch.setattr(dr, "build_candidates", _build)
+    monkeypatch.setattr(dr, "build_source_candidates", _build)
     ok = asyncio.run(mod._propose_source_cards("vid1"))
     assert ok is False
     assert called["build"] is False
