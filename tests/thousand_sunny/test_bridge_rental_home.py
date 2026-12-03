@@ -133,17 +133,15 @@ def test_feedback_rejects_unknown_verdict(client, db_path):
     assert resp.headers["location"] == "/bridge/rental/home"
 
 
-def test_requires_login(db_path, monkeypatch):
-    monkeypatch.delenv("NAKAMA_DEV_AUTH_BYPASS", raising=False)
-    monkeypatch.setenv("WEB_SECRET", "s3cret")
-    import thousand_sunny.auth as auth
-
-    importlib.reload(auth)
-    import thousand_sunny.routers.bridge_rental as br
-
-    importlib.reload(br)
-    app = FastAPI()
-    app.include_router(br.page_router)
-    resp = TestClient(app).get("/bridge/rental/home", follow_redirects=False)
+def test_requires_login(client, monkeypatch):
+    c, br = client
+    monkeypatch.setattr(br, "check_auth", lambda cookie: False)
+    resp = c.get("/bridge/rental/home", follow_redirects=False)
     assert resp.status_code == 302
     assert resp.headers["location"] == "/login?next=/bridge/rental/home"
+    resp = c.post(
+        "/bridge/rental/home/feedback",
+        data={"key": "sinyi:A1", "verdict": "interested"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
