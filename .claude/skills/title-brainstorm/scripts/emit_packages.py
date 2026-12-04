@@ -57,6 +57,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from shared.ai_slop import slop_hits  # noqa: E402
 from shared.thumbnail_playbook import load_playbook_index  # noqa: E402
+from shared.title_shape import full_title_problems  # noqa: E402
 
 try:
     from pydantic import ValidationError  # noqa: E402
@@ -272,6 +273,20 @@ def emit(
     if slop:
         detail = "；".join(f"{text!r} → {'、'.join(hits)}" for text, hits in slop)
         raise ValueError(f"標題命中 AI 腔禁用清單（shared/ai_slop.py），重寫後再 emit：{detail}")
+
+    # 完整節目的形狀規則（修修 2026-11-27／12-04）：寫在記憶裡的那一次沒進流程，下一集照樣
+    # 交出過長的標題，所以在 emit 這一關 deterministic 擋。長精華不套。
+    if cut_id == "full":
+        shape = [
+            (raw.get("text", ""), problems)
+            for raw in accepted_raw
+            if (problems := full_title_problems(str(raw.get("text", ""))))
+        ]
+        if shape:
+            detail = "；".join(f"{text!r} → {'、'.join(p)}" for text, p in shape)
+            raise ValueError(
+                f"完整節目標題形狀不合（shared/title_shape.py），重寫後再 emit：{detail}"
+            )
 
     # Validate each TitleV1 — pydantic raises ValidationError on bad shape
     titles: list[TitleV1] = []
