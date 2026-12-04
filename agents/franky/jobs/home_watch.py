@@ -82,6 +82,16 @@ _WALK_M_PER_MIN = 80
 
 
 @dataclass(frozen=True)
+class WatchArea:
+    """關注區域：中心點半徑內、或地址／標題含關鍵字的物件，跟關注社區一樣優先追蹤。"""
+
+    name: str
+    center: tuple[float, float]
+    radius_m: int
+    keywords: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class HomeCriteria:
     districts: tuple[str, ...]
     shapes: tuple[str, ...]
@@ -89,6 +99,7 @@ class HomeCriteria:
     price_max: int
     watch_communities: tuple[str, ...]
     watch_price_max: int
+    watch_areas: tuple[WatchArea, ...]
     mrt_walk_m: int
     river_near_m: int
     focus_stations: tuple[str, ...]
@@ -96,8 +107,9 @@ class HomeCriteria:
 
     @property
     def fetch_price_max(self) -> int:
-        """抓資料時的價格上限：有關注社區就抓到 watch_price_max，回來再篩。"""
-        return max(self.price_max, self.watch_price_max if self.watch_communities else 0)
+        """抓資料時的價格上限：有關注社區／區域就抓到 watch_price_max，回來再篩。"""
+        has_watch = self.watch_communities or self.watch_areas
+        return max(self.price_max, self.watch_price_max if has_watch else 0)
 
 
 def load_criteria(path: Path = DEFAULT_CONFIG_PATH) -> HomeCriteria:
@@ -110,6 +122,15 @@ def load_criteria(path: Path = DEFAULT_CONFIG_PATH) -> HomeCriteria:
         price_max=int(price.get("max", 999999)),
         watch_communities=tuple(raw.get("watch_communities") or ()),
         watch_price_max=int(raw.get("watch_price_max") or price.get("max", 999999)),
+        watch_areas=tuple(
+            WatchArea(
+                name=str(a["name"]),
+                center=(float(a["center"][0]), float(a["center"][1])),
+                radius_m=int(a.get("radius_m", 500)),
+                keywords=tuple(a.get("keywords") or ()),
+            )
+            for a in raw.get("watch_areas") or ()
+        ),
         mrt_walk_m=int(raw.get("mrt_walk_m", 800)),
         river_near_m=int(raw.get("river_near_m", 600)),
         focus_stations=tuple(raw.get("focus_stations") or ()),
@@ -774,10 +795,26 @@ DEFAULT_FETCHERS: dict[str, Callable[[Http, HomeCriteria], list[HomeListing]]] =
 # ---------------------------------------------------------------------------
 
 
-def is_watched(listing: HomeListing, criteria: HomeCriteria) -> Optional[str]:
+def watched_community(listing: HomeListing, criteria: HomeCriteria) -> Optional[str]:
     """命中的關注社區名稱（社區名或標題含關鍵字）。"""
     text = f"{listing.community} {listing.title}"
     return next((w for w in criteria.watch_communities if w in text), None)
+
+
+def watched_area(listing: HomeListing, criteria: HomeCriteria) -> Optional[str]:
+    """命中的關注區域：座標在半徑內；沒座標才看地址／標題關鍵字。"""
+    for area in criteria.watch_areas:
+        if listing.coords is not None:
+            if distance_m(listing.coords, area.center) <= area.radius_m:
+                return area.name
+        elif any(k in f"{listing.address} {listing.title}" for k in area.keywords):
+            return area.name
+    return None
+
+
+def is_watched(listing: HomeListing, criteria: HomeCriteria) -> Optional[str]:
+    """優先追蹤：關注社區或關注區域，回傳名稱。"""
+    return watched_community(listing, criteria) or watched_area(listing, criteria)
 
 
 def passes(listing: HomeListing, criteria: HomeCriteria) -> bool:
@@ -876,7 +913,7 @@ def watch_centers(
     """關注社區的中心：明確寫了社區名、有座標的刊登取中位數（至少 2 筆）。"""
     pts: dict[str, list[tuple[float, float]]] = {}
     for it in listings:
-        w = is_watched(it, criteria)
+        w = watched_community(it, criteria)
         if w and it.coords:
             pts.setdefault(w, []).append(it.coords)
     out = {}
@@ -921,7 +958,8 @@ def assess(
     watched = is_watched(listing, criteria)
     over = max(0, listing.price - criteria.price_max)
     if watched:
-        chips.append(Chip(f"關注社區：{watched}", "good"))
+        kind = "關注社區" if watched in criteria.watch_communities else "關注區域"
+        chips.append(Chip(f"{kind}：{watched}", "good"))
         score += 3
     elif watch_guess is not None:
         watched = watch_guess[0]
@@ -1353,7 +1391,7 @@ def format_baseline_message(
     if not top:
         return f"{head}\n<{BRIDGE_URL}|到 Bridge 看全部>"
     return _message(
-        f"{head}\n關注社區與「捷運走得到＋靠河濱」的：",
+        f"{head}\n優先追蹤與「捷運走得到＋靠河濱」的：",
         [format_listing(it, assessments[it.key]) for it in top],
         0,
     )

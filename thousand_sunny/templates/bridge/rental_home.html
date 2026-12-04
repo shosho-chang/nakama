@@ -109,7 +109,8 @@
         <span>{{ "{:,}".format(criteria.price_min) }}–{{ "{:,}".format(criteria.price_max) }} 萬</span>
         <span class="rt-must">捷運直線 {{ criteria.mrt_walk_m }}m 內</span>
         <span class="rt-must">離河 {{ criteria.river_near_m }}m 內</span>
-        {% if criteria.watch_communities %}<span>關注：{{ criteria.watch_communities | join('・') }}（超預算到 {{ "{:,}".format(criteria.watch_price_max) }} 萬也列）</span>{% endif %}
+        {% set watch_names = criteria.watch_communities | list + criteria.watch_areas | map(attribute='name') | list %}
+        {% if watch_names %}<span>優先追蹤：{{ watch_names | join('・') }}（超預算到 {{ "{:,}".format(criteria.watch_price_max) }} 萬也列）</span>{% endif %}
       </p>
       <p class="rt-status" role="status">
         <span class="rt-status-k">上次掃描</span><span class="rt-status-v">{{ last_scan }}</span>
@@ -141,7 +142,7 @@
     <nav class="rt-summary" aria-label="分區">
       {% set links = [
         ('interested', '有興趣', groups.interested),
-        ('watch', '關注社區', groups.watch),
+        ('watch', '優先追蹤', groups.watch),
         ('match', '捷運＋河濱', groups.match),
         ('partial', '只符合一項', groups.partial),
         ('check', '沒有位置', groups.check),
@@ -154,7 +155,10 @@
     </nav>
 
     {{ section('interested', '★', '有興趣', '你標記的，排最前面', groups.interested) }}
-    {{ section('watch', '01', '關注社區', criteria.watch_communities | join('、') ~ '：社區名或標題有寫的，加上沒寫但位置緊貼同社區其他刊登的', groups.watch) }}
+    {% set watch_desc = [] %}
+    {% if criteria.watch_communities %}{% set _ = watch_desc.append(criteria.watch_communities | join('、') ~ '：社區名或標題有寫的，加上沒寫但位置緊貼同社區其他刊登的') %}{% endif %}
+    {% for a in criteria.watch_areas %}{% set _ = watch_desc.append(a.name ~ '：離中心 ' ~ a.radius_m ~ 'm 內的獨棟、別墅') %}{% endfor %}
+    {{ section('watch', '01', '優先追蹤', watch_desc | join('；'), groups.watch) }}
     {{ section('match', '02', '捷運走得到＋靠河濱', '到最近捷運站直線 ' ~ criteria.mrt_walk_m ~ 'm 內、到景美溪／新店溪 ' ~ criteria.river_near_m ~ 'm 內', groups.match) }}
     {{ section('partial', '03', '只符合一項', '捷運走得到、或靠河濱，其中一項', groups.partial) }}
     {{ section('check', '04', '沒有位置', '591 的座標要另抓詳細頁，下一輪補；東森沒有座標——點進去看地址', groups.check) }}
@@ -164,7 +168,7 @@
 
     <footer class="rt-foot">
       <p><b>距離怎麼算</b>：全是直線距離。物件座標來自各房仲網站（591 詳細頁、信義／住商／好房網／中信列表）；捷運站、景美溪與新店溪河道、河濱公園的位置來自 OpenStreetMap。步行時間＝直線 × 1.3 ÷ 每分鐘 80 公尺，只是估計——信義頁面上敦南山林到木柵站標步行 756m，直線約 650m。刊登座標離同社區其他刊登超過 1 公里的，視為仲介定位錯、改用社區位置。</p>
-      <p><b>排序</b>：關注社區 +3（位置推測的 +2）；捷運直線在門檻 60% 內 +2、門檻內 +1；離河在門檻一半內 +2、門檻內 +1；最近的站是{{ criteria.focus_stations | join('、') }}（木柵一帶）+1。同分的總價低的在前。</p>
+      <p><b>排序</b>：關注社區、關注區域 +3（社區位置推測的 +2）；捷運直線在門檻 60% 內 +2、門檻內 +1；離河在門檻一半內 +2、門檻內 +1；最近的站是{{ criteria.focus_stations | join('、') }}（木柵一帶）+1。同分的總價低的在前。</p>
       <p><b>資料來源</b>：591 售屋、信義、住商、好房網（物件幾乎都是永慶房屋與有巢氏）、中信、東森。永慶自己的網站是瀏覽器端用加密資料載入，不破解；樂屋網整站在機器人驗證後面；台灣房屋這個條件目前沒有物件、21 世紀連不上，都還沒接。同一間在不同房仲刊登的，合成一筆、其他收在「其他房仲也有刊登」。</p>
       <p>每坪單價是總價 ÷ 建坪，透天與別墅是房地一起賣，只適合同類互比。</p>
     </footer>
