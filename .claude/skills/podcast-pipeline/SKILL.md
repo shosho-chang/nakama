@@ -8,6 +8,7 @@ description: >
   **也用在他說「定稿了」「完整版定稿」「這集可以了」「這集 OK 了」的時候**——
   那句話是派工令（見 S8F），不是閒聊：完整版剪定之後他不按按鈕，直接講一句，
   就要開始平行派工（三長三短＋carousel），不要回問「要開始了嗎」。
+  也用在「幫我寫這集的 intro／outro（草稿）」——規則在 references/intro-outro-draft.md。
   The default subtitle contract follows ADR-063.
 ---
 
@@ -487,6 +488,13 @@ Actual build exit 0 只代表 base timeline 建立成功；agent 必須把 base 
 已完成，而使用者可放入自己錄好的 Intro／Outro，完整觀看並移除咳嗽、道歉、卡頓、中斷與不要的段落。
 使用者明確核准並鎖定後，才可建立 `podcast-editorial-master-v1` receipt 並開始任何 repurpose。
 
+### Intro／Outro 講稿草稿（修修錄片頭片尾之前）
+
+修修看完字幕後，常會請我「依照訪談內容寫 intro／outro 草稿」，寫進本集「後製與上架」TaskNote。
+動筆前必讀 [`references/intro-outro-draft.md`](references/intro-outro-draft.md)，內容包括：
+檔案位置、專案還沒建時怎麼用樣板建、先做事實表再寫、結構，以及從他改稿歸納出的寫法規則。
+他改完之後，要比對差異，把新規則補回那份文件。
+
 ### S7E Intro／Outro 字幕上軌
 
 > 2026-10-02（20260722 李海碩）第一次做，當時全靠臨時腳本；本節與
@@ -501,7 +509,7 @@ S3–S6 的 release 只涵蓋訪談本體，片頭片尾沒有字幕；這一步
 - Intro／Outro 是**另一支機位檔**，幀率可能和 timeline 不同（2026-10-02：`C5497.MP4` 29.97fps，
   timeline 30fps），而且被剪成好幾段（NG take 剪掉）。
 - 講稿在本集 TaskNote
-  `E:\Shosho LifeOS\TaskNotes\Tasks\【Pod】<guest> - 【Pod】<guest>－後製與上架.md`（唯讀）。
+  `E:\Shosho LifeOS\TaskNotes\Tasks\【Pod】<guest> - 後製與上架.md`（唯讀）。
   講稿**只是參考**：修修錄音時會即興，以口說為準；專有名詞照講稿。
 
 **步驟**（Resolve scripting 是單執行緒：碰 Resolve 的步驟一次一個，不要和其他上軌工作並行）
