@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Podcast 流程 · Bridge</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ asset_version }}">
+<script src="/static/shosho/theme.js?v={{ asset_version }}"></script>
+<link rel="stylesheet" href="/static/shosho/tokens.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/progress/progress.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge-podcast-pipeline.css?v={{ asset_version }}">
+</head>
+<body class="sho">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="sho-bolt-shape" viewBox="0 0 26 20">
+    <polyline points="2,16 6,10 9,14 13,8 16,12 20,6 24,10"
+              fill="none" stroke="currentColor"
+              stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+  </symbol>
+</svg>
+
+{% from "_chassis_nav.html" import chassis_nav %}
+{{ chassis_nav(nav_active='podcast-pipeline') }}
+
+<main class="page pp-page">
+
+  <header class="page-header">
+    <div class="header-body">
+      <div class="sho-kicker">
+        <span class="sho-kicker-n">000</span>
+        <span>podcast pipeline</span>
+      </div>
+      <h1 class="page-title">
+        一集訪談，<br>
+        <span class="page-title-2">從錄音到發布</span>
+      </h1>
+      <p class="page-subtitle">
+        錄音進來到字幕定版全自動。修修說「定稿了」之後，整條線只停三次——挑選段、看成品、看包裝——上傳前再單獨核准一次。
+      </p>
+    </div>
+    <dl class="pp-meta">
+      <div><dt>截至</dt><dd class="sho-mono">{{ as_of }}</dd></div>
+      <div><dt>流程依據</dt><dd>podcast-pipeline SKILL.md（S0–S11、S8F 派工圖）與各製作 skill</dd></div>
+      <div><dt>進度依據</dt><dd>G:\footages 各集資料夾、本機 state.db、Vault 選段報告與核准紀錄、PR 紀錄</dd></div>
+    </dl>
+  </header>
+
+  <section aria-labelledby="progress-heading">
+    <div class="section-head">
+      <div class="sho-kicker">
+        <span class="sho-kicker-n">01</span>
+        <span>development status</span>
+      </div>
+      <h2 class="section-title" id="progress-heading">開發進度</h2>
+    </div>
+
+    <ul class="pp-tally">
+      {% for g in progress %}
+      <li><a href="#pp-{{ g.key }}"><span class="marker {{ g.marker }}" aria-hidden="true">{{ g.glyph }}</span>{{ g.label }}<b>{{ g['items']|length }}</b></a></li>
+      {% endfor %}
+    </ul>
+
+    <div class="pp-groups">
+      {% for g in progress %}
+      <div>
+        <h3 class="pp-grp-h" id="pp-{{ g.key }}">
+          <span class="marker {{ g.marker }}" aria-hidden="true">{{ g.glyph }}</span>{{ g.label }}
+          <span class="pp-n">{{ g['items']|length }}</span>
+        </h3>
+        {% if g.note %}<p class="pp-grp-note">{{ g.note }}</p>{% endif %}
+        <ul class="pp-rows">
+          {% for it in g['items'] %}
+          <li class="pp-row">
+            <span class="pp-stage">{{ it.stage }}</span>
+            <div>
+              <h4>{{ it.name }}</h4>
+              <p>{{ it.evidence }}</p>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section aria-labelledby="flow-heading">
+    <div class="section-head">
+      <div class="sho-kicker">
+        <span class="sho-kicker-n">02</span>
+        <span>activity diagram</span>
+      </div>
+      <h2 class="section-title" id="flow-heading">全流程圖</h2>
+    </div>
+
+    <div class="pp-legend" aria-label="圖例">
+      <span><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="pp-bx" x="1" y="2" width="28" height="14" rx="4"/></svg>agent 自動步驟</span>
+      <span><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="pp-bx pp-r" x="1" y="2" width="28" height="14" rx="4"/></svg>碰 Resolve，一次只跑一支</span>
+      <span><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="pp-bx pp-h" x="1" y="2" width="28" height="14" rx="4"/></svg>修修動手</span>
+      <span><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="pp-bx pp-g" x="1" y="2" width="28" height="14" rx="4"/><polygon class="pp-dia" points="1,4 6,9 1,14 -4,9"/></svg>停點，等修修核准</span>
+      <span><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="pp-bar" x="1" y="7" width="28" height="4" rx="1"/></svg>分頭平行／全部完成才往下</span>
+      <span><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="pp-bx pp-d" x="1" y="2" width="28" height="14" rx="4"/></svg>沒接進派工</span>
+      <span><b class="pp-w">黃字</b>程式有、沒真的跑過</span>
+      <span><b class="pp-x">紅字</b>沒有程式</span>
+    </div>
+
+    <figure class="pp-fig" id="pp-fig">
+      {{ diagram_svg|safe }}
+    </figure>
+    <p class="pp-cap">每支 cut 的語意工作（企劃、選素材、寫文案）全部平行，碰 Resolve 的步驟一支一支來；packages.json 也是一支一支寫。</p>
+  </section>
+
+  <section aria-labelledby="rules-heading">
+    <div class="section-head">
+      <div class="sho-kicker">
+        <span class="sho-kicker-n">03</span>
+        <span>concurrency limits</span>
+      </div>
+      <h2 class="section-title" id="rules-heading">三條併發紅線</h2>
+    </div>
+    <ul class="pp-rules">
+      <li><span class="pp-lb">紅線</span><h4>Resolve scripting 是單執行緒</h4>
+        <p>兩支同時上軌會互搶 current timeline，不會報錯，只會靜靜壞掉。</p></li>
+      <li><span class="pp-lb">紅線</span><h4>packages.json 是讀改寫</h4>
+        <p>subagent 只回 payload，由主 agent 一支一支 emit；同時寫會讓後寫的蓋掉先寫的。</p></li>
+      <li><span class="pp-lb">紅線</span><h4>一個 subagent 顧一支 cut</h4>
+        <p>不讓兩個 agent 同時動同一支 cut 的檔案。</p></li>
+    </ul>
+    <p class="pp-src">流程來源：<code>.claude/skills/podcast-pipeline/SKILL.md</code>、<code>.claude/skills/highlight-cut/SKILL.md</code>、<code>.claude/skills/longform-cut/SKILL.md</code>、<code>.claude/skills/shortform-cut/SKILL.md</code>、<code>skills/ig-cards/SKILL.md</code>、<code>.claude/skills/social-brief/SKILL.md</code>、<code>.claude/skills/social-post/SKILL.md</code>、<code>docs/decisions/ADR-055-video-release-architecture.md</code>、<code>scripts/episode_fanout_status.py</code>。內容在 <code>thousand_sunny/podcast_pipeline_map.py</code> 維護。</p>
+  </section>
+
+  <footer class="page-footer">
+    <span class="sho-mono">
+      <span class="sho-bolt footer-bolt" aria-hidden="true">
+        <svg><use href="#sho-bolt-shape"/></svg>
+      </span>
+      nakama · podcast pipeline · {{ as_of }}
+    </span>
+  </footer>
+
+</main>
+<script>
+(function(){var f=document.getElementById("pp-fig");
+  if(f&&f.scrollWidth>f.clientWidth)f.scrollLeft=(f.scrollWidth-f.clientWidth)/2;})();
+</script>
+</body>
+</html>
