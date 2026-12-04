@@ -1,8 +1,8 @@
 """Podcast pipeline 全流程圖＋開發進度頁（`/bridge/podcast-pipeline`，Ops 下拉）。
 
-內容在 ``thousand_sunny/podcast_pipeline_map.py``（手工維護、進 git，跟
-`/progress`、`/bridge/inventory` 同一個精神），這裡只管登入、模板與 CSS 版本號。
-Render pattern（auth + Jinja + asset-versioned CSS）照 ``inventory.py``。
+內容在 ``docs/pages/podcast_pipeline.yaml``、頁面在 ``docs/pages/podcast_pipeline.html``
+（手工維護、走 docs 快速通道，見 ``thousand_sunny/doc_pages.py``）；讀檔、檢查與排版在
+``thousand_sunny/podcast_pipeline_map.py``。這裡只管登入、錯誤頁與 CSS 版本號。
 """
 
 from __future__ import annotations
@@ -12,16 +12,14 @@ from pathlib import Path
 
 from fastapi import APIRouter, Cookie, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
+from thousand_sunny import doc_pages
 from thousand_sunny import podcast_pipeline_map as pmap
 from thousand_sunny.auth import check_auth
 
 page_router = APIRouter(prefix="/bridge", tags=["podcast-pipeline"])
 
-_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates" / "bridge"
 _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
-_templates = Jinja2Templates(directory=str(_TEMPLATE_DIR))
 
 
 def _asset_version() -> str:
@@ -48,13 +46,17 @@ _ASSET_VERSION = _asset_version()
 def podcast_pipeline_page(request: Request, nakama_auth: str | None = Cookie(None)):
     if not check_auth(nakama_auth):
         return RedirectResponse("/login?next=/bridge/podcast-pipeline", status_code=302)
-    return _templates.TemplateResponse(
+    try:
+        doc = pmap.load()
+    except pmap.PipelineDocError as exc:
+        return doc_pages.error_response(pmap.DATA_PATH.name, str(exc))
+    return doc_pages.render(
         request,
         "podcast_pipeline.html",
         {
             "asset_version": _ASSET_VERSION,
-            "as_of": pmap.AS_OF,
-            "progress": pmap.PROGRESS,
-            "diagram_svg": pmap.render_svg(),
+            "as_of": doc.as_of,
+            "progress": doc.progress,
+            "diagram_svg": doc.svg,
         },
     )

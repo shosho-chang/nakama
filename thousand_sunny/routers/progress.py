@@ -1,8 +1,10 @@
 """Internal partner-readiness progress page (`/progress`).
 
 Summarises Nakama's Lines × Stages, Agents × Stages, and Channels × Stages
-readiness. Readiness is hand-curated in ``templates/bridge/progress.html`` and
-committed to git as the single source of truth (no DB).
+readiness. Readiness is hand-curated in ``docs/pages/progress.html`` and
+committed to git as the single source of truth (no DB). It lives under docs/ so a
+content-only edit takes the CI fast lane and needs no restart — see
+``thousand_sunny/doc_pages.py`` and ``docs/pages/README.md``.
 
 Formerly a public static page; now cookie-authed and rendered through the
 shared chassis nav so it lives inside the Bridge instead of carrying its own
@@ -15,15 +17,13 @@ from pathlib import Path
 
 from fastapi import APIRouter, Cookie, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
+from thousand_sunny import doc_pages
 from thousand_sunny.auth import check_auth
 
 router = APIRouter()
 
-_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates" / "bridge"
 _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
-_templates = Jinja2Templates(directory=str(_TEMPLATE_DIR))
 
 
 def _asset_version() -> str:
@@ -49,4 +49,4 @@ _ASSET_VERSION = _asset_version()
 def progress_page(request: Request, nakama_auth: str | None = Cookie(None)):
     if not check_auth(nakama_auth):
         return RedirectResponse("/login?next=/progress", status_code=302)
-    return _templates.TemplateResponse(request, "progress.html", {"asset_version": _ASSET_VERSION})
+    return doc_pages.render(request, "progress.html", {"asset_version": _ASSET_VERSION})

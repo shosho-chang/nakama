@@ -1,0 +1,458 @@
+# /bridge/podcast-pipeline 的內容：Podcast 全流程圖（UML 活動圖）＋開發進度。
+# 這個檔在 docs/，改它走快速通道（CI 只跑 skip-pass，不用重啟 Bridge）——規則見 docs/pages/README.md。
+# 版面（框的大小、箭頭、粗條）由 thousand_sunny/podcast_pipeline_map.py 算，這裡只放內容。
+#
+# 流程依據：.claude/skills/podcast-pipeline/SKILL.md（S0–S11、S8F 派工圖）與各 production skill。
+#
+# phases[].rows 每一列是一個節點：
+#   t   標題（必填）            s   程式／skill 名（mono 小字）
+#   k   step（預設）| res（碰 Resolve，一次一支）| hum（修修動手）| gate（停點）
+#   lane  分支第一格的眉標      st／sc  狀態小字與色（w＝程式有、沒真的跑過；r＝沒有程式；m＝灰）
+# 主軸上的分頭平行：{par: true, label, branches: [{items: [...], dashed, join, weight}]}
+#   dashed＝沒接進派工；join: false＝不收回主軸；weight＝寬度比例（預設 1）
+# 分支裡的小平行：{sub: true, label, items: [字串或節點]}
+#
+# progress：三類 live（上線、持續使用）／rough（做了、還沒跑順）／planned（計劃中、還沒做）。
+# 每條 evidence 都要能回溯到實際檔案、state.db 或 PR——沒有證據的不要寫進來。
+
+as_of: '2026-12-04'
+start: 修修請 Nami 排訪談錄音
+phases:
+- code: 錄音前
+  name: 排錄音
+  sub: Nami 一次建好專案與任務
+  rows:
+  - t: 建【Pod】來賓專案＋三個樣板任務：訪綱撰寫／節目錄製／後製與上架
+    s: Nami schedule_podcast_recording
+    st: 沒真的跑過：12/04 才合併（#1462）
+    sc: w
+  - t: 錄音：Live-Mix＋兩支 Combo
+    k: hum
+- code: S0–S6
+  name: 字幕定版
+  sub: 全自動，沒有人工停點
+  rows:
+  - t: S0 素材檢查：三軌解碼、時鐘、hash
+    s: ffprobe
+  - t: S1 參考資料封存（訪綱、前期報告）
+  - t: S2 音量正規化 → normalized.wav
+    s: run_audio_prep.py（Auphonic）
+  - t: S3 Memo large-v2 辨識
+    s: run-memo-bundled
+  - par: true
+    label: 平行 ×2・互不讀對方
+    colw: 160
+    gap: 24
+    jlabel: accept-recognition
+    branches:
+    - items:
+      - t: 辨識審查 A
+    - items:
+      - t: 辨識審查 B
+  - par: true
+    label: 平行 ×2
+    colw: 160
+    gap: 24
+    jlabel: accept-cues
+    branches:
+    - items:
+      - t: 句段審查 A
+    - items:
+      - t: 句段審查 B
+  - par: true
+    label: 平行 ×2・S4 全文校對
+    colw: 160
+    gap: 24
+    jlabel: merge-official
+    branches:
+    - items:
+      - t: 校對 A
+    - items:
+      - t: 校對 B
+  - t: 仲裁 C（第三個 worker）
+  - t: S5 待確認句聽音：Faster-Whisper → Qwen3-ASR（依序）→ 換字／標待確認／保留
+    s: run-major-asr・build-audio-decisions
+  - t: Reader C 聽讀判斷（v3）
+  - t: S6 字幕定版：release.srt＋STAGE5-HANDOFF
+    s: podcast_subtitle_release.py finalize
+- code: S7–S7E
+  name: 完整節目
+  sub: 修修剪正片；片頭片尾也可交給 agent
+  rows:
+  - t: S7 建專案：主影片＋字幕軌＋「字幕待確認」marker
+    s: build_resolve_project.py
+    k: res
+  - par: true
+    label: 同一輪・平行
+    branches:
+    - weight: 0.8
+      items:
+      - t: 看完整版、處理待確認 marker
+        k: hum
+    - weight: 1.2
+      items:
+      - t: S7I 訪談簡介：subagent 讀完整逐字稿、抽查 ≥10 個時間碼
+        s: Vault NN-訪談簡介.md
+        lane: 不碰 Resolve
+        st: 沒真的跑過：12/04 才合併（#1435）
+        sc: w
+      - t: Intro／Outro 講稿草稿（出處表逐筆核對）
+        s: TaskNote＋Vault NN-intro講稿.md
+  - t: 改講稿、錄 Intro／Outro
+    k: hum
+  - t: 剪片頭片尾、配音樂，接到正片前後（修修丟 raw 時由 agent 做）
+    s: claps.py 挑拍手・另存「含片頭片尾」timeline
+    k: res
+    st: 片頭音樂的淡出點仍由修修手拉
+    sc: m
+  - t: 剪完整節目（咳嗽、卡頓、不要的段落）
+    k: hum
+  - par: true
+    label: 修修說「完整版剪完」・同一輪平行
+    branches:
+    - join: false
+      items:
+      - t: 完整節目標題（不擋封存）
+        s: title-brainstorm --cut-id full → emit
+        lane: 不碰 Resolve
+        st: 只引保留的段落（cite＝release.srt）
+        sc: m
+    - items:
+      - t: S7E 片頭片尾字幕上 ST1
+        s: resolve_subtitle_rebuild.py
+        k: res
+      - t: 封存前清理：長句、書名號、標點、中英空格
+        s: rebuild --split-file
+        k: res
+  - t: Editorial Master 核准：修修說「定稿了」
+    s: seal → verify --live
+    k: gate
+- code: S7P＋S8
+  name: 定稿後派工
+  sub: 一句「定稿了」就開工
+  rows:
+  - t: 派工盤點（唯讀）
+    s: episode_fanout_status.py
+  - par: true
+    label: 平行 ×3 條線・封存後同一輪開工，不問
+    branches:
+    - weight: 2
+      items:
+      - sub: true
+        label: 完整版第一批・podcast 平台要的三樣
+        items:
+        - t: MP3
+          s: 從 master.mp4 直接抽
+        - t: 節目敘述
+          s: Intro 講稿＋章節＋固定段
+        - t: 標題（封存前沒出才做）
+          s: title-brainstorm --cut-id full → emit
+      - sub: true
+        label: 第二批・平行 ×3
+        items:
+        - t: 上架 Podcast 平台
+          s: Apple／Spotify
+          k: hum
+          st: 沒有程式
+          sc: r
+        - t: 上傳版 mp4＋CC srt、登錄 draft Release
+          s: publish_prep.py --cut full
+          k: res
+        - t: 去背抽格 → 封面 3 張
+          s: thumbnail-brainstorm（吃已寫入的標題）
+      - t: Packaging gate（發布前要核，不擋選段）
+        s: /bridge/packaging
+        k: gate
+    - weight: 1.15
+      items:
+      - t: 開採輸入
+        s: --mining-input
+        lane: 選段 S8
+      - sub: true
+        label: miner ×3
+        items:
+        - story
+        - punch
+        - value
+      - t: 合併候選
+        s: --merge-miners
+      - sub: true
+        label: 盲審 ×4
+        items:
+        - 阿哲
+        - 凱文
+        - 淑芬
+        - Renee
+      - t: 長＋短 shortlist → Vault 選段報告
+        s: run_cut_shortlist.py
+    - dashed: true
+      join: false
+      weight: 0.85
+      items:
+      - t: 人讀逐字稿（圖卡也只吃這份）
+        s: run_transcript_prose.py
+        lane: 社群文字線
+      - t: 社群企劃三輪討論
+        s: /social-brief
+        k: hum
+      - t: FB 宣傳貼文 → fb.md
+        s: /social-post
+        st: 沒接進派工：盤點清單沒有這條線
+        sc: m
+  - t: 停點 1：挑選段（長短各幾支都行）
+    s: run_cut_shortlist.py --pick
+    k: gate
+- code: S9
+  name: 精華製作
+  sub: 準備平行，上 Resolve 一次一支
+  rows:
+  - t: 邊界打磨
+    s: run_line_polish.py
+  - t: 物化 timeline（長 16:9、短 9:16）
+    s: run_highlight_cut.py --materialize
+    k: res
+  - par: true
+    label: 平行 ×3 線・每支 cut 一個 subagent
+    branches:
+    - items:
+      - t: 緊湊化
+        s: run_short_tighten.py
+        k: res
+        lane: 長片 ×N・8–12 分
+      - sub: true
+        label: 名牌 ×2
+        items:
+        - worker A
+        - worker B
+      - t: 機位導播
+        s: run_short_director.py
+        k: res
+      - t: ADR-066 登錄
+        s: run_finished_cut_production.py
+      - t: Director → DP
+      - t: 建置 → 視覺審查（逐格看）
+      - t: 物化 preview.mp4
+        k: res
+      - t: 音效 → QC 包（不配 BGM）
+        s: run_short_sfx.py・run_short_review.py
+        k: res
+    - items:
+      - t: 緊湊化
+        s: run_short_tighten.py
+        k: res
+        lane: 短片 ×N・60–120 秒
+      - t: 導播（重跑會洗掉上層軌）
+        s: run_shortform_director.py
+        k: res
+      - t: 字卡企劃 → 字卡
+        s: author_shortform_titles.py
+      - t: 素材：直式 B-roll＋開場 LOGO
+        s: shortform-director → shortform-dp
+      - t: 音效 → 音樂
+        s: run_short_sfx.py・run_short_bgm.py
+        k: res
+      - t: 自檢 loop
+        s: run_short_review.py
+        k: res
+    - items:
+      - t: Copy Spec（吃人讀逐字稿＋去背圖）
+        lane: 社群圖卡
+      - sub: true
+        label: 盲審 ×3
+        items:
+        - IG 受眾
+        - 單集編輯
+        - 證據
+      - t: render 1080×1080
+        s: run_podcast_carousel.py
+      - t: Review Gate（核准≠發布）
+        s: /bridge/ig-cards
+        k: gate
+  - t: 停點 2：在 Resolve 看每一支，口頭講要改什麼
+    k: gate
+  - t: 說第二次「定稿」＝出成品
+    k: hum
+- code: S10
+  name: 成品與包裝
+  sub: 標題平行想，寫檔一支一支
+  rows:
+  - t: 成品 render＋登錄（每支精華）
+    s: publish_prep.py --cut <每一支>
+    k: res
+  - par: true
+    label: 平行 ×2
+    branches:
+    - items:
+      - t: 長片標題
+        s: title-brainstorm（5 步・主張優先）
+        lane: 長片
+      - sub: true
+        label: ×N
+        items:
+        - 長片 1
+        - 長片 2
+        - …
+      - t: 寫入 packages.json（一支一支）
+        s: emit_packages
+      - t: 封面（一支一支）
+        s: thumbnail-brainstorm
+    - items:
+      - t: 標題 1 條（LLM 直出）
+        lane: 短片
+      - t: 不做封面
+  - t: 停點 3：包裝審查
+    s: /bridge/packaging
+    k: gate
+  - t: 章節＋描述（每支精華；完整版在封存後就寫好）
+    s: author_chapters.py・publish_description.py
+- code: S11
+  name: 發布
+  sub: 四個通路各走各的
+  rows:
+  - par: true
+    label: 平行 ×4・共用一個發布時間（Campaign Anchor）
+    branches:
+    - items:
+      - t: 明確核准上傳
+        k: gate
+        lane: YouTube 完整版＋長片
+      - t: 上傳：影片、縮圖、zh-TW CC
+        s: publish_upload.py
+      - t: 對帳回寫
+        s: youtube_publish_reconcile.py
+    - items:
+      - t: 排定時間並核准
+        s: Campaign Anchor
+        k: gate
+        lane: 短片 YT＋IG＋FB
+      - sub: true
+        label: 原生排程
+        items:
+        - YouTube
+        - FB Reels
+      - t: IG Reels 到點投遞
+        s: publish_due.py
+      - t: 確認公開
+        s: publish_reconcile.py
+        st: 沒真的跑過：自家短片還沒發，只實測過合作夥伴短片
+        sc: w
+    - items:
+      - t: 發布頁：caption、選平台
+        lane: 社群圖卡
+      - t: 發布工作單
+        s: podcast_carousel_publish_job.py
+      - sub: true
+        label: 平台
+        items:
+        - IG＋FB 粉專 Meta API
+        - YouTube 社群 手動
+      - t: 發布完成
+        s: publish_dispatch.py
+        st: 沒真的跑過：兩集圖卡都沒核准、沒發布
+        sc: w
+    - items:
+      - t: 人工貼文
+        k: hum
+        lane: FB 宣傳貼文
+        st: 沒有程式：沒有程式讀 fb.md
+        sc: r
+progress:
+- key: live
+  label: 上線、持續使用中
+  marker: ship
+  glyph: ✓
+  note: 每一集都跑、不用每次救火。證據是 G:\footages 各集資料夾的產出檔與本機 state.db。
+  items:
+  - stage: S0–S6
+    name: 字幕定版：Auphonic → Memo → 雙審 → finalize
+    evidence: 9 月起每集都跑，8 集的 release 都是 complete，最近一集 12/04 毛巾。校對品質另列在下一類。
+  - stage: S7–S7E
+    name: 建 Resolve 專案、Intro／Outro 字幕上軌、切長句
+    evidence: 'intro-outro 7 集都有（10/02 李海碩 → 12/04 毛巾）；切長句在 #1387 之後，何翩翩、楊智鈞、毛巾都有跑。'
+  - stage: S7
+    name: Editorial Master 定稿封存
+    evidence: '8 集都封存（9/11 呂冠緯 → 12/04 毛巾）。兩次「只有聲音的 master」已在 #1347、#1387 修掉，之後 3 集沒再發生。'
+  - stage: S7P
+    name: 完整版上傳包：final 三個檔＋登錄 Release
+    evidence: 10/26 起 6 集都登錄了 Release（周慕姿 → 毛巾）。
+  - stage: S7P
+    name: Packaging gate（/bridge/packaging）
+    evidence: 修修每集在上面存封面配方、改標題（程世嘉、李惠貞、毛巾 run_log）。
+  - stage: S8
+    name: 選段開採：miner ×3、盲審 ×4、選段報告
+    evidence: 8 集都跑完，Vault 都有選段報告（9/11 呂冠緯 → 12/04 毛巾）。
+- key: rough
+  label: 做了，還沒跑順
+  marker: flight
+  glyph: ◐
+  note: 程式都在，但四種情況之一：每集都跑但每次要手動繞路、真實集數停在半路、只跑過一兩次，或剛合併還沒在真的一集用過。
+  items:
+  - stage: 錄音前
+    name: Nami 排錄音時建【Pod】專案＋三個樣板任務
+    evidence: 12/04 合併（#1462）；VPS gateway log 當天 13:00 之後沒有呼叫紀錄，還沒排過下一場錄音。
+  - stage: S4–S5
+    name: 字幕校對品質：雙審漏抓、聽音裁決
+    evidence: 'Manny 那集修修親手改 98 句，43 句兩份審查都沒抓到；聽音裁決 8 集 88 句高風險修正 0 句被採用，12/04 #1460 改成 v2 後，毛巾第一次改了 3 句；Reader C 聽讀今天才加入，還沒跑過整集。'
+  - stage: S7I
+    name: 訪談簡介＋Intro／Outro 講稿草稿
+    evidence: 'Vault 只有 11/18 楊智鈞有 06-訪談簡介.md、07-intro講稿.md（手動跑的首例）；毛巾這集沒有。11/25 另寫過一批三集講稿初稿。寫法 12/04 定成規則（#1461），S7 建好專案就自動接著做是 12/04 才合併（#1435），還沒在新的一集跑過。'
+  - stage: S7E
+    name: 片頭片尾剪輯與配樂（agent 接手）
+    evidence: 12/04 毛巾第一次交給 agent 剪：拍手漏剪、片頭音樂沒淡出，修修手動補；之後把做法寫進 SKILL（#1464）。片頭音樂的淡出點仍由修修手拉，固定的 remix 音樂檔還沒有。
+  - stage: S7P
+    name: 封存後第一批：MP3＋節目敘述＋標題先出
+    evidence: '12/04 毛巾這集定的順序（#1464），毛巾 final 資料夾已有 description-full.txt；MP3 目前由 agent 跑一行指令抽，改成封存後自動出的 #1356 還沒合併。'
+  - stage: S7P
+    name: 完整節目標題
+    evidence: 近 6 集有 4 集的標題被修修否決或改寫（程世嘉、何翩翩、楊智鈞、毛巾）；毛巾 5 條全被否決，12/04 因此改成主張優先、不跑 persona panel（#1466）；同一天也改成修修說完整版剪完就開工、不等封存（#1435），這兩條都還沒在新的一集跑過。
+  - stage: S7P
+    name: 完整節目封面：來賓去背＋3 張封面
+    evidence: 每集最後都出得來，但每集都要手動繞路：出圖報空訊息錯誤要重跑、版位要手調錨點、移除麥克風懸臂這類一次性腳本留在集數資料夾，沒進 repo（楊智鈞、毛巾 run_log）。
+  - stage: S8→S9
+    name: 停點 1 挑選段 → 長片精華製作
+    evidence: 8/4–9/17 四集上傳 10 支長片；呂冠緯、李海碩挑了也做到 preview，但沒有登錄 Release；程世嘉（10/16）起的 6 集都停在挑選段（選段報告寫「尚未挑」），查不到暫停的決策紀錄。
+  - stage: S9–S11
+    name: 自家短片：製作、標題、三平台發布
+    evidence: 林之晨、蘇予昕 6 支 render 好、只登錄 YouTube draft：林之晨缺主標題（#1231），蘇予昕沒有短片 package；字卡底緣會撞到 IG Reels 介面，要上哪些平台還沒決定。三平台實發只有合作夥伴短片（8/19–20）。
+  - stage: S11
+    name: YouTube 經程式上傳（完整版＋長片）
+    evidence: 完整版 9/19 接上（#1291），但周慕姿 → 楊智鈞 5 集在 gate 都沒按核准（approval.json 的 decision 空白），停在 draft；12/04 毛巾按了核准、當天上傳。程式上傳的影片最後一次對帳時都是 private，之後沒再對帳。
+  - stage: S11
+    name: IG Reels 到點投遞
+    evidence: publish_due.py 只有前景執行的方式，沒有常駐服務；永久安裝在 ADR-055 D5 記為還要另一次有人監督的操作。
+  - stage: S9–S11
+    name: IG 圖卡：做圖、Review Gate、發布
+    evidence: 只有呂冠緯（r008）、李海碩（r004）兩集做過、文案已收斂，但沒有核准紀錄、沒有 publish job；10 月後的集數沒做。
+  - stage: S8
+    name: 社群文字線：/social-brief、/social-post
+    evidence: 最後一次使用與修改都在 7/29（呂冠緯 social_brief.md、謝伯讓 fb.md）；人讀逐字稿 9–10 月重跑只為了做圖卡；派工清單 episode_fanout_status.py 沒有這條線。
+  - stage: S10
+    name: 章節＋描述
+    evidence: 完整版從 11/27 楊智鈞才開始有章節＋描述（楊智鈞、毛巾兩集）；更早的完整版 Release 都沒有描述。
+- key: planned
+  label: 計劃中，還沒做
+  marker: gap
+  glyph: ○
+  note: Podcast 音檔上架 Apple／Spotify 不在這裡：2026-07-26 發布計畫 Q1 明訂不做，由修修手動上架。
+  items:
+  - stage: S11
+    name: FB 宣傳貼文自動發布
+    evidence: '/social-post 寫出 repurpose/fb.md，但沒有任何程式讀它；FB 文字貼文 adapter 列在舊 PRD Phase 3（issue #283 還開著）。'
+  - stage: S11
+    name: 圖卡到點自動發布
+    evidence: ADR-065 寫「後續獨立整合」；publish_due.py 不處理圖卡，發布時間目前只是記下來的意圖。
+  - stage: S11
+    name: 圖卡各平台各自的 caption
+    evidence: ADR-065 要求接真平台前先做；目前所有平台共用一份 base caption。
+  - stage: S10
+    name: 短片封面幀設定與預覽
+    evidence: ADR-054 A4 規定不得落在開場 0–4 秒；Packaging 頁註明預覽要等出圖 endpoint，還沒做。
+  - stage: S11
+    name: 發布結果寫回 vault 的 episode 頁
+    evidence: ADR-055 D3 要把網址、發布時間、最終標題單向寫回；uploader 與對帳程式都沒有寫回 vault 的程式。
+  - stage: S11
+    name: 短片發到 Threads
+    evidence: 發布計畫 Q1 的 v2 寫 Meta 三面含 Threads；程式的短片平台只有 YouTube、IG Reels、FB Reels。
+  - stage: Stage 7
+    name: 成效監控與回灌選題
+    evidence: YouTube 只有手動跑的 youtube_analytics_fetch.py、沒接進這條線；IG／FB insights 和回灌選題都沒有程式。

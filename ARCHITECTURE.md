@@ -23,8 +23,8 @@ Owner（修修 · 船長）
 ```
 
 > **逐 agent 的功能模組 / 用到的 `scripts/` / 已 skill 化能力**，見 Bridge 內部頁
-> [`/bridge/inventory`](thousand_sunny/templates/bridge/inventory.html)（Agent 能力盤點），
-> 系統 readiness 三 lens 見 [`/progress`](thousand_sunny/templates/bridge/progress.html)。
+> [`/bridge/inventory`](docs/pages/inventory.html)（Agent 能力盤點），
+> 系統 readiness 三 lens 見 [`/progress`](docs/pages/progress.html)。
 
 ---
 
@@ -89,7 +89,7 @@ Obsidian vault 的讀寫介面：
 
 ## Robin：Knowledge Base Agent
 
-系統最核心、最成熟的 Agent。（其餘 agent 多數已有實作 — Zoro / Nami / Brook（含 Video Production Line，原 Foundry，ADR-050）/ Franky / Usopp 皆已 ship 部分能力，Sanji 仍為規劃中 stub；完整狀態見 [`/bridge/inventory`](thousand_sunny/templates/bridge/inventory.html) 與 [`/progress`](thousand_sunny/templates/bridge/progress.html)。）
+系統最核心、最成熟的 Agent。（其餘 agent 多數已有實作 — Zoro / Nami / Brook（含 Video Production Line，原 Foundry，ADR-050）/ Franky / Usopp 皆已 ship 部分能力，Sanji 仍為規劃中 stub；完整狀態見 [`/bridge/inventory`](docs/pages/inventory.html) 與 [`/progress`](docs/pages/progress.html)。）
 
 ### 工作流程
 
