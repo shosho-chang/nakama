@@ -24,7 +24,7 @@ def _get_tool(tools, name):
 
 
 def test_tool_count(handler):
-    """27 wrappers built — NAMI_TOOLS minus the ask_user entry."""
+    """28 wrappers built — NAMI_TOOLS minus the ask_user entry."""
     tools = build_nami_sdk_tools(handler)
     assert len(tools) == len(NAMI_TOOLS) - 1
 

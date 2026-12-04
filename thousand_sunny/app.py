@@ -58,6 +58,7 @@ from thousand_sunny.routers import (  # noqa: E402
     kb_review,
     llm_lane,
     packaging,
+    podcast_pipeline,
     progress,
     promotion_review,
     publish_calendar,
@@ -176,6 +177,9 @@ app.include_router(franky.page_router)
 app.include_router(progress.router)
 app.include_router(architecture.router)
 app.include_router(inventory.page_router)
+# /bridge/podcast-pipeline：Podcast 全流程圖＋開發進度（Ops 下拉，內容在
+# thousand_sunny/podcast_pipeline_map.py 手工維護）。
+app.include_router(podcast_pipeline.page_router)
 # Public, indexable crew/system-architecture showcase (linked from shosho.tw).
 app.include_router(crew.router)
 # Public, indexable Centaur Zettelkasten methodology doc (shareable, iterated).
