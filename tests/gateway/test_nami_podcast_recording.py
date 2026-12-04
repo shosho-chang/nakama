@@ -236,6 +236,30 @@ def test_recording_already_done_means_new_episode(vault, folder, status):
     mock_create.assert_not_called()
 
 
+def test_project_gone_but_tasks_archived_means_new_episode(vault):
+    """專案檔不在、舊任務已歸檔 → 不能再建同名任務（[[連結]] 會有兩個目標，PR #1127）。"""
+    _write_task(vault, RECORDING, {"title": RECORDING, "status": "done"}, folder="Archive")
+    with patch("shared.google_calendar.create_event") as mock_create:
+        out = _run({"guest": GUEST, "start": "2026-12-09T14:00:00", "end": "2026-12-09T16:00:00"})
+    assert out.is_error
+    assert "新一集" in out.content and "節目錄製" in out.content
+    assert not list((vault / "Projects").glob("*.md"))
+    assert not list((vault / "TaskNotes" / "Tasks").glob("*.md"))
+    mock_create.assert_not_called()
+
+
+def test_archived_project_means_new_episode(vault):
+    (vault / "Projects" / f"{PROJECT}.md").write_text(
+        "---\ntype: project\nstatus: archived\nkind: podcast\n---\n", encoding="utf-8"
+    )
+    with patch("shared.google_calendar.create_event") as mock_create:
+        out = _run({"guest": GUEST, "start": "2026-12-09T14:00:00", "end": "2026-12-09T16:00:00"})
+    assert out.is_error
+    assert "封存" in out.content and "新一集" in out.content
+    assert not list((vault / "TaskNotes" / "Tasks").glob("*.md"))
+    mock_create.assert_not_called()
+
+
 def test_recording_already_booked_on_another_day_is_a_reschedule(vault):
     """已經排好錄音又被叫一次（多半是要改時間）→ 不再排第二場，引導 update_calendar_event。"""
     _write_project(vault)

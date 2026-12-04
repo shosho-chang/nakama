@@ -2287,12 +2287,35 @@ class NamiHandler(BaseHandler):
             return _ToolOutcome(content=f"專案名稱不能用：{e}", is_error=True)
         slug = f"{name} - {stage.name}"
         vault = get_vault_path()
-        project_exists = find_project(vault, name) is not None
+        project = find_project(vault, name)
+        project_exists = project is not None
         day_iso = start_dt.date().isoformat()
+
+        def new_episode(why: str) -> _ToolOutcome:
+            return _ToolOutcome(
+                content=(
+                    f"「{name}」之前錄過了（{why}）——這應該是同一位來賓的新一集。"
+                    "用 ask_user 問船長新一集的專案要叫什麼（例如 guest 改成"
+                    f"「{guest} 第二集」），再用新的 guest 重試。什麼都沒建。"
+                ),
+                is_error=True,
+            )
 
         # ── 檢查（不寫任何東西）──
         need_recording_task = True
         own_event_ids: set[str] = set()  # 這個錄音任務自己已連動的事件，不算衝突
+        if project is not None and project.archived:
+            return new_episode("專案已封存")
+        if not project_exists:
+            # 專案檔不在、但舊任務已歸檔 → 再建同名任務會讓 [[連結]] 有兩個目標
+            # （create_calendar_event 的同一道防線，PR #1127）
+            archived_stages = [
+                s.name
+                for s in template.stages
+                if read_page(f"{ARCHIVE_DIR}/{name} - {s.name}.md") is not None
+            ]
+            if archived_stages:
+                return new_episode(f"已歸檔任務：{'、'.join(archived_stages)}")
         if project_exists:
             content = read_page(f"{TASK_DIR}/{slug}.md")
             archived = None if content else read_page(f"{ARCHIVE_DIR}/{slug}.md")
@@ -2302,14 +2325,7 @@ class NamiHandler(BaseHandler):
                 and (str(fm.get("status", "")).lower() == "done" or bool(fm.get("✅")))
             )
             if is_done:
-                return _ToolOutcome(
-                    content=(
-                        f"專案「{name}」的「{stage.name}」已經完成了——這應該是同一位來賓的新一集。"
-                        "用 ask_user 問船長新一集的專案要叫什麼（例如 guest 改成"
-                        f"「{guest} 第二集」），再用新的 guest 重試。什麼都沒建。"
-                    ),
-                    is_error=True,
-                )
+                return new_episode(f"「{stage.name}」已經完成")
             if content is not None:
                 need_recording_task = False
                 own_event_ids = {
