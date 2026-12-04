@@ -52,6 +52,13 @@ TASK_DIR = "TaskNotes/Tasks"
 ARCHIVE_DIR = "TaskNotes/Archive"  # done task 歸檔（shared/task_archiver.py）
 PROJECT_DIR = "Projects"
 
+# Podcast 錄音排程（schedule_podcast_recording）：專案命名照 vault 既有慣例
+# 「【Pod】來賓」（Bridge 建專案表單的範例也是這個）；樣板 key 與錄音那一階段的
+# 名稱對應 config/project-templates.yaml。
+PODCAST_PROJECT_PREFIX = "【Pod】"
+PODCAST_TEMPLATE_KIND = "podcast"
+PODCAST_RECORDING_STAGE = "節目錄製"
+
 _MAX_ITERS = 15
 # Model 不硬寫在這裡——走 llm_router 的 (agent="nami", task="default") 解析，
 # 讓 Bridge /bridge/models override 與 MODEL_NAMI env 真的能生效。預設值宣告在
@@ -438,6 +445,53 @@ NAMI_TOOLS: list[dict] = [
                 },
             },
             "required": ["title", "start", "end", "category"],
+        },
+    },
+    {
+        "name": "schedule_podcast_recording",
+        "description": (
+            "排修修自己的 Podcast（不正常人類研究所）跟來賓的訪談錄音時段。一次做完三件事："
+            "① 建立 Podcast 專案「【Pod】{來賓}」並套 Podcast 樣板，開好三個任務"
+            "（訪綱撰寫／節目錄製／後製與上架）；② 把錄音時段排進「節目錄製」那個任務；"
+            "③ 推到 Google 行事曆。專案已存在就沿用、不重建。"
+            "排 Podcast 錄音一律用這個工具，**不要**用 create_calendar_event"
+            "（那會多出一個跟「節目錄製」重複的任務、也不會建專案）。"
+            "只用在修修當主持人、來賓上他的節目；修修是受訪者（上別人的節目、接受採訪）"
+            "就用 create_calendar_event。分不出來就先 ask_user。"
+            "時段衝突時什麼都不會建立，會回傳衝突資訊——用 ask_user 問船長要改時段還是覆蓋，"
+            "同意覆蓋再帶 force=true 重試。"
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "guest": {
+                    "type": "string",
+                    "description": (
+                        "來賓名字（例：程世嘉）。專案會叫「【Pod】{guest}」，"
+                        "不要自己加【Pod】前綴。"
+                    ),
+                },
+                "start": {
+                    "type": "string",
+                    "description": (
+                        "錄音開始時間 ISO 8601 本地時間（例：2026-12-10T14:00:00），"
+                        "時區會自動套用 Asia/Taipei。"
+                    ),
+                },
+                "end": {
+                    "type": "string",
+                    "description": "錄音結束時間（同 start 格式）。沒講時長就預設 2 小時。",
+                },
+                "description": {
+                    "type": "string",
+                    "description": "行事曆事件描述（可選）：地點、線上會議連結、聯絡方式等",
+                },
+                "force": {
+                    "type": "boolean",
+                    "description": "跳過衝突偵測強制排入，預設 false",
+                },
+            },
+            "required": ["guest", "start", "end"],
         },
     },
     {
@@ -1444,6 +1498,8 @@ class NamiHandler(BaseHandler):
                 return self._tool_list_tasks()
             if name == "create_calendar_event":
                 return self._tool_create_calendar_event(tool_input)
+            if name == "schedule_podcast_recording":
+                return self._tool_schedule_podcast_recording(tool_input)
             if name == "list_calendar_events":
                 return self._tool_list_calendar_events(tool_input)
             if name == "update_calendar_event":
@@ -2152,6 +2208,260 @@ class NamiHandler(BaseHandler):
         """建立 calendar-linked task（實作見模組層級 :func:`write_calendar_linked_task`，
         Sanji 開內部會議也共用同一份）。"""
         write_calendar_linked_task(rel_path, event, category, project)
+
+    def _tool_schedule_podcast_recording(self, input_: dict) -> _ToolOutcome:
+        """修修 2026-12-04：請 Nami 排 Podcast 訪談時間時，順便把這集的專案建好、
+        三個樣板任務開好（``config/project-templates.yaml`` 的 ``podcast``）。
+
+        錄音時段排進「節目錄製」任務的 ``plan[]``——走 Bridge「排入」同一條
+        ``calendar_scheduler.schedule_entry``——而**不是**像 create_calendar_event 那樣
+        另建一個以事件標題命名的任務，否則同一場錄音會有兩個任務。vault 實況
+        「【Pod】楊智鈞 - 節目錄製」就是這樣掛行事曆的。
+
+        寫入前先做完所有檢查（時間、樣板、既有任務狀態、時段衝突），任一不過就
+        什麼都不寫——衝突後船長改時段或取消，都不會留下半成品專案。"""
+        import math
+
+        from shared import calendar_scheduler
+        from shared.config import get_vault_path
+        from shared.project_index import ProjectError, find_project, normalize_name
+        from shared.project_templates import (
+            TemplateError,
+            create_project_with_template,
+            find_template,
+        )
+        from shared.project_writer import ProjectWriteError, create_task
+        from shared.weekly_writer import (
+            CALENDAR_BLOCK_MINUTES_PER_POMODORO,
+            WeeklyWriteError,
+            _iso_with_offset,
+        )
+
+        guest = str(input_.get("guest", "")).strip()
+        guest = re.sub(rf"^{re.escape(PODCAST_PROJECT_PREFIX)}\s*", "", guest)
+        start_s = str(input_.get("start", "")).strip()
+        end_s = str(input_.get("end", "")).strip()
+        if not guest or not start_s or not end_s:
+            return _ToolOutcome(content="Missing required fields: guest, start, end", is_error=True)
+        description = str(input_.get("description") or "")
+        force = bool(input_.get("force", False))
+
+        tz = ZoneInfo("Asia/Taipei")
+        try:
+            # schedule_entry 吃 naive 本地時間（跟 Bridge 排入一樣），統一轉台北再去 tz
+            start_dt = _parse_iso_local(start_s, tz).astimezone(tz).replace(tzinfo=None)
+            end_dt = _parse_iso_local(end_s, tz).astimezone(tz).replace(tzinfo=None)
+        except ValueError:
+            return _ToolOutcome(
+                content=f"時間格式無效（需 ISO 8601，例 2026-12-10T14:00:00）：{start_s}／{end_s}",
+                is_error=True,
+            )
+        if end_dt <= start_dt:
+            return _ToolOutcome(content="結束時間要晚於開始時間。", is_error=True)
+        if end_dt.date() != start_dt.date():
+            return _ToolOutcome(content="錄音時段不能跨日，請確認開始和結束時間。", is_error=True)
+
+        # 行事曆以 30 分鐘（1🍅）為一格；不是整格就往後補滿，回報時講明。
+        block = CALENDAR_BLOCK_MINUTES_PER_POMODORO
+        pomodoros = max(1, math.ceil((end_dt - start_dt).total_seconds() / 60 / block))
+        block_end = start_dt + timedelta(minutes=pomodoros * block)
+
+        template = find_template(PODCAST_TEMPLATE_KIND)
+        stage = (
+            next((s for s in template.stages if s.name == PODCAST_RECORDING_STAGE), None)
+            if template is not None
+            else None
+        )
+        if template is None or stage is None:
+            return _ToolOutcome(
+                content=(
+                    f"config/project-templates.yaml 的 {PODCAST_TEMPLATE_KIND} 樣板裡找不到"
+                    f"「{PODCAST_RECORDING_STAGE}」階段，沒辦法排錄音。什麼都沒建。"
+                ),
+                is_error=True,
+            )
+
+        try:
+            name = normalize_name(f"{PODCAST_PROJECT_PREFIX}{guest}")
+        except ProjectError as e:
+            return _ToolOutcome(content=f"專案名稱不能用：{e}", is_error=True)
+        slug = f"{name} - {stage.name}"
+        vault = get_vault_path()
+        project_exists = find_project(vault, name) is not None
+        day_iso = start_dt.date().isoformat()
+
+        # ── 檢查（不寫任何東西）──
+        need_recording_task = True
+        own_event_ids: set[str] = set()  # 這個錄音任務自己已連動的事件，不算衝突
+        if project_exists:
+            content = read_page(f"{TASK_DIR}/{slug}.md")
+            archived = None if content else read_page(f"{ARCHIVE_DIR}/{slug}.md")
+            fm = _extract_frontmatter(content or archived or "")
+            is_done = archived is not None or (
+                content is not None
+                and (str(fm.get("status", "")).lower() == "done" or bool(fm.get("✅")))
+            )
+            if is_done:
+                return _ToolOutcome(
+                    content=(
+                        f"專案「{name}」的「{stage.name}」已經完成了——這應該是同一位來賓的新一集。"
+                        "用 ask_user 問船長新一集的專案要叫什麼（例如 guest 改成"
+                        f"「{guest} 第二集」），再用新的 guest 重試。什麼都沒建。"
+                    ),
+                    is_error=True,
+                )
+            if content is not None:
+                need_recording_task = False
+                own_event_ids = {
+                    str(e["calendar_event_id"])
+                    for e in _plan_entries(fm)
+                    if e.get("calendar_event_id")
+                }
+                booked = [
+                    str(e.get("date"))[:10]
+                    for e in _plan_entries(fm)
+                    if e.get("calendar_event_id")
+                    and not e.get("done")
+                    and str(e.get("date"))[:10] != day_iso
+                ]
+                if booked:
+                    return _ToolOutcome(
+                        content=(
+                            f"「{slug}」已經排在 {'、'.join(booked)} 錄音了。"
+                            "如果是改時間，用 update_calendar_event（帶原本那天的 date）改，"
+                            "不要再排一場；如果真的要錄兩次，先跟船長確認。什麼都沒建。"
+                        ),
+                        is_error=True,
+                    )
+
+        if not force:
+            try:
+                clash = [
+                    c
+                    for c in google_calendar.find_conflicts(
+                        _iso_with_offset(start_dt), _iso_with_offset(block_end)
+                    )
+                    if c.id not in own_event_ids
+                ]
+            except Exception as exc:  # noqa: BLE001 — 行事曆連不上就照寫 vault（schedule_entry 會回 UNAVAILABLE）
+                logger.warning("podcast recording conflict pre-check unavailable: %s", exc)
+                clash = []
+            if clash:
+                desc = "、".join(
+                    f"{_fmt_event_time(e.start, e.end)}「{e.title}」" for e in clash[:3]
+                )
+                return _ToolOutcome(
+                    content=(
+                        f"時段衝突：{desc}。專案和任務都還沒建。"
+                        " 要改時段還是強制排入（ask_user 問船長，同意覆蓋再用 force=true 重試）？"
+                    ),
+                    is_error=True,
+                )
+
+        # ── 寫入 ──
+        stage_names = "／".join(s.name for s in template.stages)
+        if not project_exists:
+            try:
+                create_project_with_template(vault, name, PODCAST_TEMPLATE_KIND)
+            except (ProjectError, TemplateError, ProjectWriteError) as e:
+                return _ToolOutcome(
+                    content=f"建立 Podcast 專案失敗：{e}。行事曆還沒動。", is_error=True
+                )
+            project_line = f"📁 新建專案 {PROJECT_DIR}/{name}.md（Podcast 樣板：{stage_names}）"
+        elif need_recording_task:
+            try:
+                create_task(
+                    vault_root=vault,
+                    project_slug=name,
+                    task_name=stage.name,
+                    estimated_pomodoros=stage.pomodoros,
+                    stage=stage.name,
+                    notes=stage.notes,
+                )
+            except ProjectWriteError as e:
+                return _ToolOutcome(
+                    content=f"補建「{slug}」任務失敗：{e}。行事曆還沒動。", is_error=True
+                )
+            project_line = f"📁 專案「{name}」已存在，沿用；補建了「{slug}」任務"
+        else:
+            project_line = f"📁 專案「{name}」已存在，沿用（任務不重建）"
+
+        task_fm = _extract_frontmatter(read_page(f"{TASK_DIR}/{slug}.md") or "")
+        title = str(task_fm.get("title") or slug)
+        reason = f"Podcast 錄音（來賓：{guest}）" if start_dt.weekday() >= 5 else None
+        try:
+            outcome = calendar_scheduler.schedule_entry(
+                vault,
+                slug,
+                start=start_dt,
+                pomodoros=pomodoros,
+                title=title,
+                reason=reason,
+                force=force,
+                description=description,
+            )
+        except WeeklyWriteError as exc:
+            return _ToolOutcome(
+                content=f"{project_line}\n但錄音時段寫進「{slug}」失敗：{exc}。行事曆沒有建。",
+                is_error=True,
+            )
+
+        when = f"{day_iso} {start_dt:%H:%M}–{block_end:%H:%M}"
+        round_note = (
+            f"\n   ⚠️ 行事曆以 30 分鐘為一格，結束時間從 {end_dt:%H:%M} 補到 {block_end:%H:%M}"
+            "（回覆時要跟船長講）。"
+            if block_end != end_dt
+            else ""
+        )
+        event = {
+            "name": "podcast_recording_scheduled",
+            "payload": {
+                "title": name,
+                "guest": guest,
+                "project_path": f"{PROJECT_DIR}/{name}.md",
+                "project_created": not project_exists,
+                "task": slug,
+                "start": outcome.scheduled,
+                "end": outcome.scheduled_end,
+                "event_id": outcome.event_id,
+            },
+            "log": name,
+        }
+        st = outcome.calendar_status
+        if st == calendar_scheduler.CREATED:
+            return _ToolOutcome(
+                content=(
+                    f"✅ Podcast 錄音排好了\n   {project_line}\n"
+                    f"   📅 錄音 {when}，掛在「{slug}」，已推到 Google 行事曆{round_note}"
+                ),
+                event=event,
+            )
+        if st == calendar_scheduler.UNAVAILABLE:
+            return _ToolOutcome(
+                content=(
+                    f"{project_line}\n   📝 錄音 {when} 已記在「{slug}」的計畫，"
+                    "但 Google 行事曆暫時連不上、還沒推上去（回覆時要跟船長講明，稍後可重試）。"
+                    f"{round_note}"
+                ),
+                event=event,
+            )
+        if st == calendar_scheduler.CONFLICT:
+            desc = "、".join(
+                f"{_fmt_event_time(e.start, e.end)}「{e.title}」" for e in outcome.conflicts[:3]
+            )
+            return _ToolOutcome(
+                content=(
+                    f"{project_line}\n時段衝突：{desc}，錄音還沒排進行事曆。"
+                    " 用 ask_user 問船長改時段或覆蓋，再呼叫一次（專案已在，不會重建）。"
+                ),
+                is_error=True,
+            )
+        return _ToolOutcome(
+            content=(
+                f"{project_line}\n行事曆事件建好後寫回「{slug}」失敗，已回滾行事曆事件；請重試。"
+            ),
+            is_error=True,
+        )
 
     def _tool_list_calendar_events(self, input_: dict) -> _ToolOutcome:
         range_ = input_.get("range", "today")
