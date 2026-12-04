@@ -247,3 +247,75 @@ def test_healthz_still_fails_when_service_never_comes_up(deployable, stub_bin, t
     r = _run_env(clone, stub_bin, "http://127.0.0.1:59999/healthz", "4")
     assert r.returncode == 4, f"真故障沒被抓到:\n{r.stdout}\n{r.stderr}"
     assert "crash loop" in r.stderr or "沒起來" in r.stderr
+
+
+# ---------------------------------------------------------------------------
+# 重啟對照表 ↔ Bridge「⚠ 需重啟」判斷（2026-12-04 VPS 常駐假警報）
+# ---------------------------------------------------------------------------
+#
+# Bridge header 用 thousand_sunny/build_info.py 的 affects_bridge() 判斷要不要叫人
+# 重啟；部署時重啟誰由本腳本的 case 表決定。兩張表一旦分歧：
+#   - 腳本不重啟、警示說要重啟 → VPS 常駐假警報（12/3 掛了將近一天）
+#   - 腳本重啟不到、警示也不報 → 服務靜默跑舊碼（agents/usopp 就是這樣漏掉的）
+# 所以拿同一組路徑實際跑腳本 --dry-run，跟 Python 那張表逐一比對。
+
+_RESTART_MAP_PATHS = [
+    "thousand_sunny/routers/bridge.py",
+    "thousand_sunny/README.md",
+    "shared/llm.py",
+    "agents/robin/reader.py",
+    "agents/usopp/publish_timeline.py",
+    "gateway/handlers/sanji_event.py",
+    "requirements-dev.txt",
+    "pyproject.toml",
+    "config.yaml",
+    "scripts/render_watcher.py",
+    "docs/runbooks/x.md",
+    "docs/財富階梯.md",
+    "memory/claude/MEMORY.md",
+    "prompts/sanji/event_parse.md",
+    "tests/test_x.py",
+    ".github/workflows/ci.yml",
+    "CLAUDE.md",
+]
+
+
+@pytest.mark.parametrize("changed_path", _RESTART_MAP_PATHS)
+def test_deploy_restart_map_matches_bridge_stale_rule(tmp_path, changed_path):
+    from thousand_sunny.build_info import affects_bridge
+
+    origin = tmp_path / "origin"
+    clone = tmp_path / "clone"
+    origin.mkdir()
+    _git(origin, "init", "-q", "-b", "main")
+    _git(origin, "config", "user.email", "t@t.t")
+    _git(origin, "config", "user.name", "t")
+    (origin / "seed.txt").write_text("v1\n", encoding="utf-8")
+    _git(origin, "add", "seed.txt")
+    _git(origin, "commit", "-q", "-m", "v1")
+    _git(tmp_path, "clone", "-q", str(origin), str(clone))
+
+    target = origin / changed_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("changed\n", encoding="utf-8")
+    _git(origin, "add", "--", changed_path)
+    _git(origin, "commit", "-q", "-m", "change")
+
+    (clone / "scripts").mkdir(exist_ok=True)
+    shutil.copy2(_SCRIPT, clone / "scripts" / "deploy_vps.sh")
+
+    r = _run(clone, "--dry-run")
+    assert r.returncode == 0, f"dry-run 失敗:\n{r.stdout}\n{r.stderr}"
+    assert "==> Plan:" in r.stdout, f"沒走到計畫輸出（假通過風險）:\n{r.stdout}"
+    plan = r.stdout.split("==> Plan:", 1)[1]
+    # 沒裝 systemd unit 的機器（本機、CI）會印 skip 那行；兩種都代表腳本決定要重啟。
+    script_restarts = (
+        "systemctl restart thousand-sunny" in plan or "skip thousand-sunny" in r.stdout
+    )
+
+    assert script_restarts is affects_bridge(changed_path), (
+        f"{changed_path}：deploy_vps.sh {'會' if script_restarts else '不會'}重啟 "
+        f"thousand-sunny，但 Bridge 的需重啟判斷是 {affects_bridge(changed_path)}。\n"
+        f"兩張表要一起改（scripts/deploy_vps.sh 的 case ↔ "
+        f"thousand_sunny/build_info.py 的 _BRIDGE_RESTART_RULES）。\n{r.stdout}"
+    )
