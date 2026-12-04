@@ -640,6 +640,42 @@
       </details>
       {% endif %}
 
+      {#-- 修修 2026-11-27：「我希望你能把 description 放到 packaging 的頁面裡面」；
+           同日：「把敘述區放在挑封面的下方」。
+           本體存在 release target，跟 /bridge/publish 是同一欄；這裡只是另一個入口。 --#}
+      {% set desc = view.description %}
+      <section class="pkg-title-edit" id="desc-edit-{{ cut.cut_id }}">
+        <div class="pkg-title-edit-head">
+          <h3 class="sho-mono-up">YouTube 影片描述</h3>
+          {% if desc.state == 'no_release' %}
+          <p>成品還沒匯出，匯出（publish_prep）之後這裡才有地方存描述。</p>
+          {% elif desc.locked %}
+          <p>影片已上傳，描述鎖定。</p>
+          {% elif desc.state == 'generating' %}
+          <p>草稿產生中，好了重新整理這頁就會出現。</p>
+          {% elif not desc.text %}
+          <p>還沒有草稿：核准這支之後會自動產生，也可以直接在這裡寫。</p>
+          {% else %}
+          <p>上架時會用這份。章節時間戳要留在行首，YouTube 才認得。</p>
+          {% endif %}
+        </div>
+        {% if desc.state != 'no_release' %}
+        <form method="post" action="/bridge/packaging/{{ episode_slug }}/description" class="pkg-desc-form">
+          <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
+          <label class="field-label" for="d-{{ cut.cut_id }}">描述</label>
+          <textarea class="sho-input pkg-desc-text" id="d-{{ cut.cut_id }}" name="description"
+                    maxlength="5000" data-desc-count="dc-{{ cut.cut_id }}"
+                    {% if desc.locked %}disabled{% endif %}>{{ desc.text }}</textarea>
+          <div class="pkg-desc-foot">
+            <span class="sho-mono pkg-desc-count" id="dc-{{ cut.cut_id }}" aria-live="polite">{{ desc.text|length }} / 5000</span>
+            {% if not desc.locked %}
+            <button class="sho-btn sho-btn--ghost" type="submit">儲存描述</button>
+            {% endif %}
+          </div>
+        </form>
+        {% endif %}
+      </section>
+
       {# composition gate 與 server 對齊：long 且非 full 才需要 receipt（packaging_approve 的豁免） #}
       <form method="post" action="/bridge/packaging/{{ episode_slug }}/approve" class="pkg-approve-form"
             data-composition-required="{{ 'true' if cut.cut_id != 'full' else 'false' }}">
@@ -939,6 +975,17 @@
   .pkg-title-row .sho-input { flex: 1 1 auto; min-width: 0; }
   .pkg-title-row .sho-btn { flex: 0 0 auto; }
   .pkg-title-orig { margin: var(--sho-s-1) 0 0; color: var(--sho-muted); }
+  /* 描述（同 /bridge/publish 那一欄）。尺寸照 publish 頁的 .pub-desc。 */
+  .pkg-desc-text {
+    display: block; width: 100%; box-sizing: border-box;
+    min-height: 300px; resize: vertical; font-size: 13px; line-height: 1.65;
+  }
+  .pkg-desc-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--sho-s-2); margin-top: var(--sho-s-2);
+  }
+  .pkg-desc-count { color: var(--sho-muted); white-space: nowrap; }
+  .pkg-desc-count[data-near] { color: var(--sho-warning); }
   .pkg-actions {
     display: flex; flex-wrap: wrap; align-items: center;
     gap: var(--sho-s-3); margin-top: var(--sho-s-3);
@@ -1939,6 +1986,19 @@
 
 </script>
 {% endif %}
+<script>
+  // 描述字數：YouTube 上限 5000，剩 300 字以內轉琥珀色提醒。
+  for (const area of document.querySelectorAll("textarea[data-desc-count]")) {
+    const counter = document.getElementById(area.dataset.descCount);
+    if (!counter) continue;
+    const sync = () => {
+      counter.textContent = `${area.value.length} / 5000`;
+      counter.toggleAttribute("data-near", area.value.length > 4700);
+    };
+    area.addEventListener("input", sync);
+    sync();
+  }
+</script>
 {% if description_pending and description_state == 'generating' %}
 <script>
   const pollDescription = async () => {

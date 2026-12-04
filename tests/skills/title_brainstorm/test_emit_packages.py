@@ -504,17 +504,17 @@ class TestReEmitKeepsCovers:
         packages = json.loads(path.read_text(encoding="utf-8"))["cuts"][0]["packages"]
         assert [p["title_rank"] for p in packages] == [1, 2]
 
-    def test_cover_is_dropped_only_for_the_rank_whose_title_changed(self, tmp_path, capsys):
+    def test_cover_stays_when_its_rank_gets_a_new_title(self, tmp_path):
+        """標題與封面大字互不連動（修修 2026-11-27 重申）：換標題不必重配封面。"""
         packaging_dir, path = self._emit_with_covers(tmp_path)
         payload = _long_input()
         payload["titles"] = [dict(t) for t in _LONG_TITLES]
-        payload["titles"][1]["text"] = "第 2 名換了一條新標題：封面要重配"
+        payload["titles"][1]["text"] = "第 2 名換了一條新標題：封面照樣留著"
 
         emit_mod.emit(payload, packaging_dir)
 
         packages = json.loads(path.read_text(encoding="utf-8"))["cuts"][0]["packages"]
-        assert [p["title_rank"] for p in packages] == [1]
-        assert "rank 2 的標題換了" in capsys.readouterr().err
+        assert [p["title_rank"] for p in packages] == [1, 2]
 
 
 class TestEpisodeSlugIsRequired:

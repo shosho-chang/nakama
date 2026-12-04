@@ -545,3 +545,30 @@ def test_map_cues_cli_exits_2_on_bad_input(tmp_path: Path) -> None:
     out = tmp_path / "cues.json"
     assert rsr.main(["map-cues", "--input", str(source), "--out", str(out)]) == 2
     assert not out.exists()
+
+
+class _RecordingPool:
+    def __init__(self) -> None:
+        self.paths: list[str] = []
+
+    def ImportMedia(self, paths):  # noqa: N802
+        self.paths.extend(paths)
+        return [f"item:{paths[0]}"]
+
+
+def test_import_srt_hands_resolve_an_absolute_path(tmp_path: Path, monkeypatch) -> None:
+    """Resolve 不在腳本的工作目錄下執行：`--out-dir .` 的相對路徑它找不到（20261118 楊智鈞）。"""
+    monkeypatch.chdir(tmp_path)
+    pool = _RecordingPool()
+
+    assert rsr.import_srt(pool, Path("plan.srt")) == [f"item:{tmp_path / 'plan.srt'}"]
+    assert pool.paths == [str(tmp_path / "plan.srt")]
+    assert Path(pool.paths[0]).is_absolute()
+
+
+def test_import_srt_reports_an_empty_import_as_none(tmp_path: Path) -> None:
+    class _EmptyPool:
+        def ImportMedia(self, paths):  # noqa: N802
+            return []
+
+    assert rsr.import_srt(_EmptyPool(), tmp_path / "plan.srt") is None
