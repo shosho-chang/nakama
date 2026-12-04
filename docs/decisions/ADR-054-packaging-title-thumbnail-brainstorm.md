@@ -33,7 +33,7 @@
 | D10 | 雙落點：working set `G:\footages\<ep>\packaging\`；**SoT = vault `Attachments/packaging/<episode>/`**（packages.json + approval.json + PNG）。三條硬規則：vault-relative 路徑／ASCII 檔名／approve 獨立檔 | 附錄 A10 |
 | D11 | Bridge 是**重寫不是減法**：5 endpoint retire／6 rewrite／HTMX chain 作廢；UI 零 LLM；approve 表單帶 `reject_note` 純文字欄位 | 附錄 A11（endpoint 清單） |
 | D12 | 改造 `title-brainstorm` 不新建：顯式 `--batch` 參數、description 不加批次字樣、新增 PLAYBOOK.md（angle↔archetype 映射 + title 側 D/F-grade gate） | 附錄 A12 |
-| D13 | **長片標題深度不可簡化**（panel 2–3 輪／真訊號／淘汰賽）；要省先砍封面側→支數。短片豁免（見 D4） | 附錄 A13 |
+| D13 | ~~**長片標題深度不可簡化**（panel 2–3 輪／真訊號／淘汰賽）；要省先砍封面側→支數。短片豁免（見 D4）~~ **2026-12-04 修訂（修修裁決，20261128 毛巾）**：長片不再跑 persona panel 與淘汰賽——四集對帳 panel 排名沒幫他挑到標題（毛巾 Top 5 全否決、楊智鈞整條重寫、李惠貞凱道主軸被淘汰）。深度改放在「這集的一句話」（來賓反覆講的核心主張＋修修片頭定調）；真訊號（關鍵字、頻道高觀看標題）保留。見 title-brainstorm SKILL.md | 附錄 A13 |
 | D14 | resume/冪等：working set `manifest.json` 逐段記進度；推導鏈逐支落地 `title_trace.json`；失敗停段不跳段 | 附錄 A14 |
 | D15 | **交接契約（收 publish handoff §3/§5）**：發布層只讀 vault packaging 目錄的 `packages.json` + `approval.json`，不再有第三份交接檔；citations/brand_flags 由 packaging skill 從 `review_brandlens.json`（機器可讀）填入 | 附錄 D |
 | D16 | **編排入口 = 擴充 `podcast-pipeline`**（原 OQ1，修修 2026-07-26 裁決）：packaging 作為它在 highlight-cut 之後的新末段，沿用其「依檔案存在判斷進度、段間停下」機制（= D14 的 resume 邊界）。Cowork 啟動整條；HITL 在 Web UI（Bridge 讀 vault packaging 目錄 — Syncthing 是既有同步面）。不新開 orchestrator skill、highlight-cut 不長大。**兩個前置**：① title-brainstorm 執行權**移交 packaging 段** — highlight-cut Step 4 降為規則指標（packaging 上線前照舊，上線後不重跑，標題候選單一落點 packages.json，選段企劃報告不再存候選）— 否則同批 panel pass 跑兩次、quota 翻倍 ② podcast-pipeline 進度偵測表需先納入 highlight-cut（檔案 marker：`candidates.json`/`winners.json`），其現行「Resolve 內已有同名 project ＝ 全部完成」末列語意隨之修正 | — |

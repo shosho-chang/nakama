@@ -186,8 +186,8 @@ Orchestrator 必須平行 dispatch 三個互相隔離、不能讀彼此輸出的
 }
 ```
 
-`editorial_master_lineage` 是 mining-input 排除診斷欄位 `status`／`srt_path`／`elapsed_sec` 後的完整
-identity object；不得刪欄、自行重建，也不得把 `elapsed_sec` 這類執行耗時混入 identity。
+`editorial_master_lineage` 是 mining-input 排除 `status`／`srt_path`／`media_path`／`elapsed_sec` 後的完整
+identity object（2026-12-04 毛巾集：三個 miner 都把 `media_path` 帶進去，`--merge-miners` 報 lineage drift）；不得刪欄、自行重建，也不得把 `elapsed_sec` 這類執行耗時混入 identity。
 `source_srt_sha256` raw exact copy 其中的 `master_srt_sha256`。ID 固定以 miner role 開頭，避免
 跨 worker 撞名。`head_trim` 是 cue 內要去除的秒數或 `null`，不是文字。
 
@@ -398,8 +398,8 @@ Director skill → DP skill → same-Director second-pass semantic audit → mat
 **miner 給的標題只是工作代號**（timeline 命名、報告索引用），**不是發布標題**。
 
 **執行權歸屬（ADR-054 D16①，packaging 段已上線）**：標題發想由 **packaging 段**
-（podcast-pipeline 末段）執行——長片走 `title-brainstorm --batch` 完整 7 步（深度
-不可簡化 — D13）、短片 LLM 直出不跑 panel（D4）、產物單一落點 `packages.json`。
+（podcast-pipeline 末段）執行——長片走 `title-brainstorm --batch` 完整 5 步（主張優先；
+2026-12-04 起不跑 persona panel，D13 修訂）、短片 LLM 直出（D4）、產物單一落點 `packages.json`。
 本 skill **不跑 title-brainstorm、不重跑**；miner 只產工作代號。長短片分流的完整
 規則與理由見 `podcast-pipeline` SKILL.md「Packaging 末段」與 ADR-054 D4/D13。
 
