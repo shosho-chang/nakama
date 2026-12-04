@@ -33,10 +33,12 @@ import json
 import os
 import re
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
+import yaml
 
 from gateway.handlers import sanji_calendar as cal
 from gateway.handlers import slack_markdown
@@ -52,13 +54,16 @@ logger = get_logger("nakama.gateway.sanji_event")
 FLOW_NAME = "event_draft"
 TZ = ZoneInfo("Asia/Taipei")
 DEFAULT_DURATION_MIN = 120
+# 線上活動沒講結束時間／長度 → 預設 1.5 小時（2026-12-03 修修）；實體活動照舊追問
+ONLINE_DEFAULT_DURATION_MIN = 90
 PARSE_MAX_TOKENS = 2048
 _IMAGE_DOWNLOAD_TIMEOUT_S = 30
-_STATE_VERSION = 2
-# 活動要發到哪個 space（slug）；UAT 期間設 test-dock。沒設就不准建（避免發錯地方）。
-ENV_SPACE = "SANJI_EVENTS_SPACE"
-# 確認卡上顯示的 space 名稱（選填；沒設就顯示 slug）
-ENV_SPACE_LABEL = "SANJI_EVENTS_SPACE_LABEL"
+_STATE_VERSION = 5
+# 可以發活動的討論區（2026-12-02 修修：每場活動都要指定 space，不再用單一 env 寫死）
+SPACES_PATH = Path(__file__).resolve().parents[2] / "config" / "sanji-event-spaces.yaml"
+# FluentEvent 的報名方式（EventRequest::RULES entry_type 必填：rsvp / open / none）。
+# 修修 2026-12-02：一律 RSVP（會員按「會去」），不讓發起人選。
+ENTRY_TYPE = "rsvp"
 # 誰請 Sanji 建活動，社群上就掛誰的名字（2026-11-17：曉宣建的活動作者都顯示 Sanji）。
 # 格式「Slack user ID:網站 user id」，逗號分隔，例：U0CFJS8A8K1:92。對不到的人照舊由 Sanji 發。
 ENV_AUTHORS = "SANJI_EVENT_AUTHORS"
@@ -83,6 +88,23 @@ BOOK_COVER_PROMPT = (
     "這場是讀書會，封面還沒有書封（目前右邊會是空的）。\n"
     "把書封圖直接貼在這串，我換好封面再給你看一次；不放書封就回「不用書封」。"
 )
+# AI 插圖（直播、實體聚會）可以叫 Sanji 重畫（2026-12-03 修修）：
+# 「插圖改成 ……」換主題重畫（走模型，見 _resolve_illustration_topic）；
+# 回這些詞＝同主題再畫一張（不叫模型）
+REDRAW_WORDS = {
+    "重畫",
+    "重畫插圖",
+    "插圖重畫",
+    "重畫一張",
+    "再畫一張",
+    "插圖再畫一張",
+    "換一張插圖",
+    "插圖換一張",
+}
+# 修改時模型給了新的插圖主題，這次訊息裡要真的提到插圖／畫才採用
+# （沒提就沿用，免得改別的東西時封面被重畫）
+_ILLUSTRATION_CUE_RE = re.compile(r"插圖|插畫|主圖|畫")
+REDRAW_BOOK_CLUB_REPLY = "讀書會的封面放書封，沒有 AI 插圖。要換書封，直接在這裡貼新的圖。"
 _REPLY_STRIP = " \t\r\n。．.！!～~，,、？?…"
 
 # ── 附件圖片（gateway/slack_files.image_attachment_lines 產生的行）──────────
@@ -94,12 +116,73 @@ _KINDS = ("book_club", "live", "meetup")
 # 活動網址（社群貼文＋活動內頁共用）預設「日期＋類型」，修修 2026-11-16 選定
 _KIND_SLUGS = {"book_club": "book-club", "live": "live", "meetup": "meetup"}
 _SLUG_MAX = 80
-_REQUIRED = ("title", "start", "description")
+# 必填（2026-12-02 修修選「方案 A：範本＋缺了就追問」）。順序＝追問時列出的順序。
+# FluentEvent 本身必填 title / start_at / end_at / venue_type / entry_type 與討論區；
+# 「實體要有地點」是我們自己加的（FluentEvent 不擋）。
+# 2026-12-02 修修：社群貼文（標題、內文、公告信）和活動（名稱、介紹、時間地點）分開填。
+_REQUIRED = (
+    "space",
+    "post_title",
+    "announce",
+    "post_message",
+    "title",
+    "start",
+    "end",
+    "venue",
+    "location",
+    "description",
+)
 _MISSING_LABELS = {
-    "title": "活動名稱",
-    "start": "活動時間（哪一天、幾點開始）",
-    "description": "活動文案（要放在活動頁上的介紹文字）",
+    "space": "【社群貼文】發在哪個討論區",
+    "post_title": "【社群貼文】貼文標題（也是公告信的主旨）",
+    "announce": "【社群貼文】要不要寄公告信給這個討論區的全部成員（回「要」或「不要」）",
+    "post_message": "【社群貼文】貼文內文",
+    "title": "【活動】活動名稱",
+    "start": "【活動】日期和開始時間",
+    "end": "【活動】結束時間（或活動長度，例如「兩小時」；線上活動沒講就算 1.5 小時）",
+    "venue": "【活動】實體還是線上",
+    "location": "【活動】實體活動的地點（場地名稱，有地址一起給）",
+    "description": "【活動】活動介紹（放在活動頁上的文字）",
 }
+# 這四樣都沒有＝還沒給實質內容（只講「建活動」或亂貼）→ 直接回範本
+_CONTENT_FIELDS = frozenset({"post_title", "post_message", "title", "description"})
+# 給曉宣的範本：只講「建活動」或內容幾乎是空的時，Sanji 直接回這份。
+# 括號提示（_TEMPLATE_HINTS）沒改掉就貼回來時會先被拿掉，免得模型把「線上或實體」「要或不要」
+# 這種提示當成她選的答案。
+EVENT_TEMPLATE = """建活動
+【社群貼文】
+發在：（討論區名稱）
+貼文標題：（也是公告信的主旨）
+公告信：（要或不要，一定要選一個）
+貼文內文：
+（整段貼上，我會一字不改照用）
+
+【活動】
+活動名稱：
+時間：（例：12/20（六）20:00–22:00；線上沒寫結束就算 1.5 小時）
+形式：（線上或實體）
+地點：（實體才填，場地＋地址）
+活動介紹：
+（整段貼上，我會一字不改照用）"""
+_TEMPLATE_HINTS = (
+    "（討論區名稱）",
+    "（也是公告信的主旨）",
+    "（例：12/20（六）20:00–22:00；線上沒寫結束就算 1.5 小時）",
+    "（例：12/20（六）20:00–22:00）",  # 舊版範本
+    "（線上或實體）",
+    "（實體才填，場地＋地址）",
+    "（要或不要，一定要選一個）",
+    "（整段貼上，我會一字不改照用）",
+)
+# 公告信（FluentCommunity 原生 send_announcement_email）一定要她選（2026-12-02 修修）。
+# 只剩這一項沒填時，回一個字「要」「不要」就算答了，不用再叫模型。
+ANNOUNCE_YES_WORDS = {"要", "要寄", "寄", "要寄公告信", "寄公告信", "要寄信"}
+ANNOUNCE_NO_WORDS = {"不要", "不寄", "不用", "不要寄", "不用寄", "不寄公告信", "不要寄公告信"}
+_ANNOUNCE_CUE_RE = re.compile(r"公告|寄|通知信|mail", re.IGNORECASE)
+# 範本裡「公告信：」後面沒填（提示被拿掉後只剩欄名）不算有講
+_EMPTY_ANNOUNCE_LINE_RE = re.compile(r"^\s*公告信\s*[:：]\s*$", re.MULTILINE)
+# 她明講貼文跟活動用同一段（「同活動名稱」「跟活動介紹一樣」「同上」）才准兩邊一樣
+_SAME_AS_RE = re.compile(r"同上|同活動|一樣|相同")
 _WEEKDAYS = "一二三四五六日"
 
 
@@ -155,6 +238,13 @@ def extract_image_lines(text: str) -> tuple[str, dict | None]:
 
 def _normalize_reply(text: str) -> str:
     return (text or "").strip(_REPLY_STRIP).lower()
+
+
+def strip_template_hints(text: str) -> str:
+    """拿掉範本裡沒改掉的括號提示（她直接把範本貼回來、有幾格沒填時）。"""
+    for hint in _TEMPLATE_HINTS:
+        text = text.replace(hint, "")
+    return text
 
 
 def _strip_trigger_line(text: str) -> str:
@@ -313,6 +403,89 @@ def _ask_json(prompt: str) -> dict:
     raise EventParseError(f"LLM 沒給出可解析的 JSON：{str(last_raw)[:200]!r}")
 
 
+def load_spaces(path: Path | None = None) -> list[dict[str, str]]:
+    """可以發活動的討論區 ``[{slug, label}]``。每次重讀（改設定檔不用重啟）；讀不到回空清單。"""
+    p = path or SPACES_PATH
+    try:
+        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as e:
+        logger.error(f"event_draft: 讀不到討論區清單 {p}: {e}")
+        return []
+    out: list[dict[str, str]] = []
+    for row in data.get("spaces") or []:
+        if not isinstance(row, dict):
+            continue
+        slug = str(row.get("slug") or "").strip()
+        label = str(row.get("label") or "").strip()
+        if slug:
+            out.append({"slug": slug, "label": label or slug})
+    return out
+
+
+def space_label(slug: str) -> str:
+    """slug → 顯示名稱；不在清單裡回空字串。"""
+    for row in load_spaces():
+        if row["slug"] == slug:
+            return row["label"]
+    return ""
+
+
+def _resolve_space(value: Any, spaces: list[dict[str, str]]) -> str:
+    """LLM 給的討論區 → 清單裡的 slug。slug 或完整名稱都接受；對不到回空字串。"""
+    v = str(value or "").strip()
+    if not v:
+        return ""
+    for row in spaces:
+        if v == row["slug"] or v == row["label"]:
+            return row["slug"]
+    logger.warning(f"event_parse: 討論區不在清單裡：{v!r}")
+    return ""
+
+
+# 「發在 XX」這類指定討論區的說法；後面一小段裡出現討論區名稱的片段才算有講
+_SPACE_CUE_RE = re.compile(r"發在|發到|發佈在|發布在|放在|貼在|po\s*在|討論區|space", re.IGNORECASE)
+_SPACE_CUE_WINDOW = 20
+_SHORT_REPLY_MAX = 20
+
+
+def _space_stated(row: dict[str, str], sources: list[str], titles: list[str]) -> bool:
+    """使用者是不是真的講了這個討論區（2026-12-02 真模型實測：活動名稱有「讀書會」，
+    模型就自己挑了船長讀書會）。活動名稱、貼文標題裡的字不算。
+
+    算有講：完整名稱或 slug 出現在訊息裡；「發在／放在…」後面一小段出現名稱的兩字片段；
+    或整則是短回覆（回答「發在哪個討論區」）且含名稱的兩字片段。
+    """
+    label = row["label"]
+    chunks = {label[i : i + 2] for i in range(len(label) - 1)} or {label}
+    for src in sources:
+        text = src
+        for t in titles:
+            text = text.replace(t, "") if t else text
+        if label in text or row["slug"] in text:
+            return True
+        for m in _SPACE_CUE_RE.finditer(text):
+            window = text[m.end() : m.end() + _SPACE_CUE_WINDOW]
+            if any(c in window for c in chunks):
+                return True
+        if len(text.strip()) <= _SHORT_REPLY_MAX and any(c in text for c in chunks):
+            return True
+    return False
+
+
+def _copied_without_saying(value: str, other: str, sources: list[str]) -> bool:
+    """貼文欄位跟活動欄位一字不差，但她沒說「同上」、原文裡也只出現一次 → 是模型拿活動的來充數。"""
+    if not value or value != other:
+        return False
+    joined = "\n".join(sources)
+    return joined.count(value) < 2 and not _SAME_AS_RE.search(joined)
+
+
+def _spaces_for_prompt(spaces: list[dict[str, str]]) -> str:
+    if not spaces:
+        return "（清單讀不到；space 一律填空字串）"
+    return "\n".join(f"- {row['slug']}：{row['label']}" for row in spaces)
+
+
 def _build_prompt(user_message: str, current: dict | None) -> str:
     now = _now()
     current_json = "（無）"
@@ -322,6 +495,7 @@ def _build_prompt(user_message: str, current: dict | None) -> str:
     return load_prompt(
         "sanji",
         "event_parse",
+        spaces=_spaces_for_prompt(load_spaces()),
         today=now.strftime("%Y-%m-%d"),
         weekday=f"星期{_WEEKDAYS[now.weekday()]}",
         now_time=now.strftime("%H:%M"),
@@ -337,10 +511,11 @@ def _resolve_description(
     previous: str,
     fallback: str,
 ) -> tuple[str, bool]:
-    """文案逐字守門。回 (最終文案, 是否走了 fallback)。
+    """文案逐字守門（活動介紹、貼文內文共用）。回 (最終文案, 是否用了 fallback 整則訊息)。
 
     LLM 給的文案必須是某則使用者原文的子字串（空白正規化後）；是 → 用原文片段（保留換行）。
-    不是 → 有舊文案就保留舊的；沒有就用 fallback（使用者原文去掉觸發行）。
+    不是 → 有舊文案就保留舊的；沒有就用 fallback（只有「這一項正在被追問、她回了一則訊息」時
+    才會給整則回覆，否則是空字串＝繼續追問）。
     """
     llm_desc = (llm_desc or "").strip()
     if not llm_desc:
@@ -351,9 +526,12 @@ def _resolve_description(
             return span.strip(), False
     if previous:
         logger.warning("event_parse: LLM 文案不是使用者原文，保留上一版文案")
-        return previous, True
-    logger.warning("event_parse: LLM 文案不是使用者原文，退回使用者原始訊息（去掉觸發行）")
-    return fallback, True
+        return previous, False
+    if fallback:
+        logger.warning("event_parse: LLM 文案不是使用者原文，改用她這則回覆的全文")
+        return fallback, True
+    logger.warning("event_parse: LLM 文案不是使用者原文，先留空、追問")
+    return "", False
 
 
 def normalize_event(
@@ -362,12 +540,20 @@ def normalize_event(
     sources: list[str],
     previous: dict | None = None,
     fallback_description: str = "",
+    fallback_post_message: str = "",
 ) -> dict:
     """LLM JSON → 驗證過的活動 dict（JSON-safe）。"""
     previous = previous or {}
     title = str(data.get("title") or "").strip()
     if title and not any(find_verbatim_span(title, s) for s in sources):
         logger.warning(f"event_parse: 活動名稱不在使用者原文中：{title!r}")
+    post_title = str(data.get("post_title") or "").strip() or str(previous.get("post_title") or "")
+    if post_title and not any(find_verbatim_span(post_title, s) for s in sources):
+        logger.warning(f"event_parse: 貼文標題不在使用者原文中：{post_title!r}")
+    prev_post_title = str(previous.get("post_title") or "")
+    if post_title != prev_post_title and _copied_without_saying(post_title, title, sources):
+        logger.warning("event_parse: 貼文標題是模型拿活動名稱填的，不採用")
+        post_title = prev_post_title
 
     description, desc_fallback = _resolve_description(
         str(data.get("description") or ""),
@@ -375,30 +561,83 @@ def normalize_event(
         previous=str(previous.get("description") or ""),
         fallback=fallback_description,
     )
+    post_message, post_fallback = _resolve_description(
+        str(data.get("post_message") or ""),
+        sources,
+        previous=str(previous.get("post_message") or ""),
+        fallback=fallback_post_message,
+    )
+    prev_post_message = str(previous.get("post_message") or "")
+    if post_message != prev_post_message and _copied_without_saying(
+        post_message, description, sources
+    ):
+        logger.warning("event_parse: 貼文內文是模型拿活動介紹填的，不採用")
+        post_message, post_fallback = prev_post_message, False
+
+    # 討論區、實體／線上：使用者沒明講就不猜（2026-12-02）。
+    # 修改模式下 LLM 把已定的值弄丟時，沿用上一版（確認卡會再給使用者看一次）。
+    spaces = load_spaces()
+    prev_space = str(previous.get("space") or "")
+    space = _resolve_space(data.get("space"), spaces)
+    if space and space != prev_space:
+        row = next(r for r in spaces if r["slug"] == space)
+        if not _space_stated(row, sources, [title, post_title]):
+            logger.warning(f"event_parse: 使用者沒講討論區，模型自己挑了 {space!r}，不採用")
+            space = ""
+    space = space or prev_space
+
+    # 公告信：她沒明講就是 None（追問），不採用模型預設的 false。
+    # 模型給的值跟上一版不同時，這次訊息裡要真的提到公告信／寄信才算數。
+    prev_announce = previous.get("send_announcement_email")
+    prev_announce = prev_announce if isinstance(prev_announce, bool) else None
+    raw_announce = data.get("send_announcement_email")
+    announce: bool | None = prev_announce
+    if isinstance(raw_announce, bool) and raw_announce != prev_announce:
+        latest = _EMPTY_ANNOUNCE_LINE_RE.sub("", sources[-1] if sources else "")
+        for text in (description, post_message, post_title):  # 文案裡的「寄」「mail」不算
+            latest = latest.replace(text, "") if text else latest
+        if _ANNOUNCE_CUE_RE.search(latest):
+            announce = raw_announce
+        else:
+            logger.warning(f"event_parse: 使用者沒講公告信，模型自己填了 {raw_announce!r}，不採用")
+
+    raw_online = data.get("is_online")
+    if isinstance(raw_online, bool):
+        is_online: bool | None = raw_online
+    elif isinstance(previous.get("is_online"), bool):
+        is_online = previous["is_online"]
+    else:
+        is_online = None
 
     kind = data.get("kind") if data.get("kind") in _KINDS else None
-    raw_online = data.get("is_online")
     if kind is None:
-        kind = "live" if raw_online is not False else "meetup"
-    if isinstance(raw_online, bool):
-        is_online = raw_online
-    else:
-        is_online = kind != "meetup"
+        kind = "meetup" if is_online is False else "live"
 
     start = _parse_dt(data.get("start"))
     end = _parse_dt(data.get("end"))
     duration = _to_int(data.get("duration_min"))
-    duration_defaulted = False
-    if start is not None:
-        if end is None or end <= start:
-            if duration is None:
-                duration = DEFAULT_DURATION_MIN
-                duration_defaulted = True
-            end = start + timedelta(minutes=duration)
-        else:
-            duration = int((end - start).total_seconds() // 60)
+    if duration is None and not (start and end and end > start):
+        # 只改日期／開始時間（「改到 12/5」）：沿用上一版的活動長度，結束時間跟著移
+        duration = _to_int(previous.get("duration_min"))
+    if start is not None and end is not None and end > start:
+        duration = int((end - start).total_seconds() // 60)
+    elif start is not None and duration is not None and duration > 0:
+        end = start + timedelta(minutes=duration)
     else:
-        end = None
+        end = None  # 沒給結束時間也沒給長度 → 追問，不自己抓（FluentEvent 必填 end_at）
+        if start is None:
+            duration = None
+
+    # 線上活動沒講長度 → 預設 1.5 小時。記住「這是預設的」：之後改成實體（或形式還沒定）
+    # 就收回、照樣追問結束時間；模型在修改模式把同一個長度抄回來不算她講的。
+    prev_duration = _to_int(previous.get("duration_min"))
+    duration_defaulted = bool(previous.get("duration_defaulted")) and duration == prev_duration
+    if duration_defaulted and is_online is not True:
+        end, duration, duration_defaulted = None, None, False
+    if start is not None and end is None and is_online is True:
+        duration = ONLINE_DEFAULT_DURATION_MIN
+        end = start + timedelta(minutes=duration)
+        duration_defaulted = True
 
     eyebrow_llm = str(data.get("cover_eyebrow") or "").strip()
     if kind == "book_club":
@@ -416,22 +655,9 @@ def normalize_event(
         if len(line) > 7:
             logger.warning(f"event_parse: 封面大字超過 7 字：{line!r}")
 
-    missing = {m for m in (data.get("missing") or []) if m in _REQUIRED}
-    if not title:
-        missing.add("title")
-    if start is None:
-        missing.add("start")
-    if not description:
-        missing.add("description")
-    else:
-        missing.discard("description")
-    if title:
-        missing.discard("title")
-    if start is not None:
-        missing.discard("start")
-
-    return {
+    event = {
         "title": title,
+        "space": space,
         "description": description,
         "start": start.isoformat() if start else None,
         "end": end.isoformat() if end else None,
@@ -446,50 +672,106 @@ def normalize_event(
         else str(data.get("cover_location_label") or "").strip(),
         "cover_eyebrow": eyebrow,
         "cover_headline_lines": lines,
-        "illustration_topic": ""
-        if kind == "book_club"
-        else str(data.get("illustration_topic") or "").strip(),
-        "send_announcement_email": data.get("send_announcement_email") is True,
+        "illustration_topic": _resolve_illustration_topic(
+            data, previous, kind, sources, [title, post_title, description, post_message]
+        ),
+        # 「重畫插圖」的次數：進封面快取鍵，同主題也會重畫
+        "illustration_round": _to_int(previous.get("illustration_round")) or 0,
+        "send_announcement_email": announce,
         # 只存使用者「明確指定」的網址；空字串＝用預設（日期＋類型，改日期會跟著變）
         "slug": clean_slug(data.get("slug")),
-        "missing": [m for m in _REQUIRED if m in missing],
+        "post_title": post_title,
+        "post_message": post_message,
         "description_fallback": desc_fallback,
+        "post_message_fallback": post_fallback,
     }
+    event["missing"] = compute_missing(event)
+    return event
+
+
+def _resolve_illustration_topic(
+    data: dict, previous: dict, kind: str, sources: list[str], copy: list[str]
+) -> str:
+    """AI 插圖主題（英文場景）。讀書會沒有插圖。
+
+    已經有主題時，模型給的新主題要這次訊息真的提到插圖／畫才採用（文案裡的字不算）；
+    否則沿用上一版——改時間、改討論區時，模型重寫一句意思差不多的英文也不會害封面重畫。
+    """
+    if kind == "book_club":
+        return ""
+    topic = str(data.get("illustration_topic") or "").strip()
+    prev = str(previous.get("illustration_topic") or "").strip()
+    if not prev or topic == prev:
+        return topic or prev
+    latest = sources[-1] if sources else ""
+    for text in copy:
+        latest = latest.replace(text, "") if text else latest
+    if topic and _ILLUSTRATION_CUE_RE.search(latest):
+        return topic
+    logger.warning(f"event_parse: 使用者沒講要換插圖，模型改了插圖主題 {topic!r}，不採用")
+    return prev
+
+
+def compute_missing(event: dict) -> list[str]:
+    """缺哪些必填，只看欄位值（不信 LLM 自己報的 missing）。順序照 :data:`_REQUIRED`。"""
+    missing: set[str] = set()
+    if not str(event.get("title") or "").strip():
+        missing.add("title")
+    slug = str(event.get("space") or "")
+    if not slug or slug not in {row["slug"] for row in load_spaces()}:
+        missing.add("space")
+    start = _parse_dt(event.get("start"))
+    end = _parse_dt(event.get("end"))
+    if start is None:
+        missing.add("start")
+    elif end is None or end <= start:
+        missing.add("end")
+    if not isinstance(event.get("is_online"), bool):
+        missing.add("venue")
+    elif event["is_online"] is False and not str(event.get("location") or "").strip():
+        missing.add("location")
+    if not isinstance(event.get("send_announcement_email"), bool):
+        missing.add("announce")
+    if not str(event.get("description") or "").strip():
+        missing.add("description")
+    if not str(event.get("post_title") or "").strip():
+        missing.add("post_title")
+    if not str(event.get("post_message") or "").strip():
+        missing.add("post_message")
+    return [m for m in _REQUIRED if m in missing]
 
 
 def parse_event(text: str) -> dict:
     """第一次解析：使用者原始訊息（已去掉圖片行）→ 活動 dict。"""
     data = _ask_json(_build_prompt(text, None))
-    return normalize_event(data, sources=[text], fallback_description=_strip_trigger_line(text))
+    return normalize_event(data, sources=[text])
 
 
 def revise_event(current: dict, instruction: str, sources: list[str]) -> dict:
     """修改：LLM 把修改指示套到目前的活動 JSON 上，再跑一次同樣的驗證。
 
-    文案守門：新文案必須出自任一則使用者訊息；不是 → 保留舊文案（舊文案是空的才退回
-    這次訊息原文）。
+    文案守門：新文案必須出自任一則使用者訊息；不是 → 保留舊文案。舊文案是空的、而且兩段文字
+    （活動介紹、貼文內文）只缺這一段時，才把這則回覆的全文當成它（她就是在回答這一項）。
     """
-    llm_view = {
-        k: v
-        for k, v in current.items()
-        if k not in {"missing", "description_fallback", "duration_defaulted"}
-    }
+    hidden = {"missing", "description_fallback", "post_message_fallback", "duration_defaulted"}
+    llm_view = {k: v for k, v in current.items() if k not in hidden}
     data = _ask_json(_build_prompt(instruction, llm_view))
+    missing = set(current.get("missing") or compute_missing(current))
+    reply = instruction.strip()
+    only_desc = "description" in missing and "post_message" not in missing
+    only_post = "post_message" in missing and "description" not in missing
     return normalize_event(
-        data, sources=sources, previous=current, fallback_description=instruction.strip()
+        data,
+        sources=sources,
+        previous=current,
+        fallback_description=reply if only_desc else "",
+        fallback_post_message=reply if only_post else "",
     )
 
 
 # ═════════════════════════════════════════════════════════════════════════
 # 確認卡
 # ═════════════════════════════════════════════════════════════════════════
-
-
-def _space() -> tuple[str, str]:
-    """(slug, 顯示名稱)。slug 沒設回空字串。"""
-    slug = os.environ.get(ENV_SPACE, "").strip()
-    label = os.environ.get(ENV_SPACE_LABEL, "").strip() or slug
-    return slug, label
 
 
 def _author_id(user_id: str) -> int:
@@ -516,19 +798,42 @@ def _cover_image_plan(event: dict, image: dict | None, no_book_cover: bool = Fal
         return f"用你附的{what}（{image.get('name') or 'image'}）"
     if event.get("kind") != "book_club":
         topic = event.get("illustration_topic") or "依活動主題"
-        return f"AI 生成插畫（場景：{topic}）"
+        return (
+            f"AI 生成插畫（場景：{topic}）"
+            "；想換主題就說「插圖改成 ……」，同主題再畫一張回「重畫插圖」"
+        )
     if no_book_cover:
         return "不放書封（你說不用）"
     return "⚠️ 還沒有書封：把書封圖直接貼在這串；不放書封就回「不用書封」"
 
 
-def _duration_label(minutes: int) -> str:
-    return f"{minutes // 60} 小時" if minutes % 60 == 0 else f"{minutes} 分鐘"
+def build_template_prompt() -> str:
+    """只講「建活動」或內容幾乎是空的：直接給範本。"""
+    return (
+        "好，照這個格式填好貼在這串給我（複製整段改掉內容就好）：\n\n"
+        f"{EVENT_TEMPLATE}\n\n"
+        f"可以發的討論區：{_space_choices()}\n"
+        "不做了就回「取消」。"
+    )
+
+
+def _space_choices() -> str:
+    labels = [row["label"] for row in load_spaces()]
+    if not labels:
+        return "（清單讀不到，請修修檢查 config/sanji-event-spaces.yaml）"
+    return "、".join(labels)
 
 
 def build_missing_prompt(event: dict) -> str:
-    items = "\n".join(f"・{_MISSING_LABELS[m]}" for m in event.get("missing") or [])
-    return f"要建活動，我這邊還缺這幾樣：\n{items}\n直接在這串回我就好；不做了就回「取消」。"
+    missing = event.get("missing") or []
+    if _CONTENT_FIELDS <= set(missing):
+        return build_template_prompt()
+    items = [f"・{_MISSING_LABELS[m]}" for m in missing]
+    lines = ["要建活動，我這邊還缺這幾樣：", *items]
+    if "space" in missing:
+        lines += ["", f"可以發的討論區：{_space_choices()}"]
+    lines += ["", "直接在這串回我就好；不做了就回「取消」。"]
+    return "\n".join(lines)
 
 
 def build_card(state: dict) -> str:
@@ -538,21 +843,23 @@ def build_card(state: dict) -> str:
         return build_missing_prompt(event)
 
     when = format_when(event)
-    if event.get("duration_defaulted"):
-        when += f"（你沒給結束時間，先抓 {_duration_label(event['duration_min'])}，要改直接說）"
 
     if event.get("is_online"):
         where = "線上（確認後我會開一個 Zoom 會議）"
     else:
-        where = f"實體・{event.get('location') or '（地點未填）'}"
+        where = f"實體・{event.get('location')}"
         if event.get("address"):
             where += f"（{event['address']}）"
 
-    _slug, space_label = _space()
+    entry = "RSVP（會員按「會去」）"
+    if event.get("is_online"):
+        entry += "，按了才看得到會議連結"
+
+    space_name = space_label(event.get("space") or "") or event.get("space") or ""
     announce = (
-        "寄給這個 space 的全部成員（社群上核准後約 5 分鐘寄出）"
+        "要寄，寄給這個 space 的全部成員（社群上核准後約 5 分鐘寄出；要改就說「不寄公告信」）"
         if event.get("send_announcement_email")
-        else "不寄（要寄就說「要寄公告信」）"
+        else "不寄（要改就說「要寄公告信」）"
     )
     headline = " / ".join(event.get("cover_headline_lines") or []) or "（無）"
     image = state.get("image")
@@ -562,12 +869,28 @@ def build_card(state: dict) -> str:
     lines = [
         "收到，活動內容我整理好了，先對一下（社群上看不到待審核活動的內頁，內容請在這裡確認）：",
         "",
-        f"活動名稱：{event.get('title')}",
-        f"時間：{when}",
-        f"形式：{where}",
-        f"發在：{space_label or '（未設定，建不了）'}",
-        f"網址：{event_slug(event)}（要改就說「網址改成 xxx」，只能用英數和 -）",
+        "【社群貼文】",
+        f"發在：{space_name}",
+        f"貼文標題：{event.get('post_title')}",
         f"公告信：{announce}",
+        "貼文內文（照你的原文，一字不改）：",
+    ]
+    if event.get("post_message_fallback"):
+        lines.append("（我直接放你那則回覆的全文，範圍不對的話直接貼正確的貼文內文給我）")
+    lines += [
+        event.get("post_message") or "",
+        "",
+        "【活動】",
+        f"活動名稱：{event.get('title')}",
+        f"時間：{when}"
+        + (
+            "（線上沒講結束時間，先抓 1.5 小時；不對就說幾點結束）"
+            if event.get("duration_defaulted")
+            else ""
+        ),
+        f"形式：{where}",
+        f"報名：{entry}",
+        f"網址：{event_slug(event)}（要改就說「網址改成 xxx」，只能用英數和 -）",
         "封面：",
         f"・小標：{event.get('cover_eyebrow')}",
         f"・大字：{headline}",
@@ -590,9 +913,9 @@ def build_card(state: dict) -> str:
             "我不會再開一個；時間或名稱改了的話，記得到 Zoom 後台手動調整。",
         ]
 
-    lines += ["", "活動文案（照你的原文，一字不改）："]
+    lines += ["", "活動介紹（照你的原文，一字不改）："]
     if event.get("description_fallback"):
-        lines.append("（文案我直接放你訊息的全文，範圍不對的話直接貼正確的文案給我）")
+        lines.append("（我直接放你那則回覆的全文，範圍不對的話直接貼正確的活動介紹給我）")
     lines += [
         event.get("description") or "",
         "",
@@ -638,15 +961,19 @@ def _event_span(event: dict) -> tuple[datetime, datetime] | None:
 def start_flow(text: str, user_id: str) -> HandlerResponse:
     """handle() 偵測到建活動請求時呼叫。"""
     body, image = extract_image_lines(text)
-    body = strip_ai_footer(body)
-    try:
-        event = parse_event(body)
-    except EventParseError as e:
-        logger.error(f"event_draft start: parse failed user={user_id}: {e}")
-        return HandlerResponse(
-            text="抱歉，這則活動資訊我沒整理成功。可以再傳一次嗎？"
-            "請把活動名稱、日期時間、活動文案寫在同一則訊息裡。"
-        )
+    body = strip_template_hints(strip_ai_footer(body))
+    if not _strip_trigger_line(body):
+        # 只講「建活動」：不用叫模型，直接給範本；她填好貼回這串就接著整理
+        event = normalize_event({}, sources=[body])
+    else:
+        try:
+            event = parse_event(body)
+        except EventParseError as e:
+            logger.error(f"event_draft start: parse failed user={user_id}: {e}")
+            return HandlerResponse(
+                text="抱歉，這則活動資訊我沒整理成功。可以再傳一次嗎？"
+                "最好照這個格式寫在同一則訊息裡：\n\n" + EVENT_TEMPLATE
+            )
     state = {
         "version": _STATE_VERSION,
         "event": event,
@@ -666,8 +993,20 @@ def continue_flow(state: dict, text: str, user_id: str) -> HandlerResponse:
     state = json.loads(json.dumps(state))  # 不就地改 store 傳進來的 dict
     state.setdefault("progress", {})
     state.setdefault("sources", [])
+    # 必填每次重算：舊版 state（v2 沒有 space／實體線上可能是猜的）也要被追問
+    state["event"].setdefault("space", "")
+    old_version = int(state.get("version") or 0)
+    if old_version < 4 and state["event"].get("send_announcement_email") is not True:
+        # v4 前沒講公告信會被當成「不寄」；舊進度一律重問一次（講了要寄的才會是 True）
+        state["event"]["send_announcement_email"] = None
+    if old_version < 5:
+        # v5 前貼文標題＝活動名稱、貼文內文＝活動文案；舊進度照舊帶過來，確認卡上看得到可改
+        state["event"].setdefault("post_title", state["event"].get("title") or "")
+        state["event"].setdefault("post_message", state["event"].get("description") or "")
+    state["version"] = _STATE_VERSION
+    state["event"]["missing"] = compute_missing(state["event"])
     body, new_image = extract_image_lines(text)
-    body = strip_ai_footer(body)
+    body = strip_template_hints(strip_ai_footer(body))
     if new_image:
         state["image"] = new_image
 
@@ -690,6 +1029,16 @@ def continue_flow(state: dict, text: str, user_id: str) -> HandlerResponse:
         state["no_book_cover"] = True
         return _card_response(state, user_id)
 
+    if reply in REDRAW_WORDS:
+        if state["event"].get("kind") == "book_club":
+            return _respond(state, REDRAW_BOOK_CLUB_REPLY)
+        # 同主題再畫一張：次數 +1 讓封面快取失效；要 AI 插圖就不用她附的圖
+        state["event"]["illustration_round"] = (
+            _to_int(state["event"].get("illustration_round")) or 0
+        ) + 1
+        state.pop("image", None)
+        return _card_response(state, user_id)
+
     if reply in cal.FORCE_WORDS and not state["event"].get("missing"):
         state["force_calendar"] = True
         if _needs_book_cover(state):
@@ -709,9 +1058,31 @@ def continue_flow(state: dict, text: str, user_id: str) -> HandlerResponse:
             )
         return execute(state, user_id)
 
+    if state["event"]["missing"] == ["announce"] and reply in (
+        ANNOUNCE_YES_WORDS | ANNOUNCE_NO_WORDS
+    ):
+        # 只差公告信、回一個「要／不要」：直接記下，不叫模型
+        state["sources"].append(body)
+        state["event"]["send_announcement_email"] = reply in ANNOUNCE_YES_WORDS
+        state["event"]["missing"] = compute_missing(state["event"])
+        return _card_response(state, user_id)
+
     state["sources"].append(body)
     try:
-        state["event"] = revise_event(state["event"], body, state["sources"])
+        if _CONTENT_FIELDS <= set(state["event"]["missing"]):
+            # 還沒有實質內容（例如先拿範本、這則才是填好的範本）→ 當第一次整理
+            state["event"] = normalize_event(
+                _ask_json(_build_prompt(body, None)),
+                sources=state["sources"],
+                previous=state["event"],
+            )
+        else:
+            old_topic = state["event"].get("illustration_topic")
+            state["event"] = revise_event(state["event"], body, state["sources"])
+            new_topic = state["event"].get("illustration_topic")
+            if old_topic and new_topic and new_topic != old_topic:
+                # 她叫 Sanji 換插圖主題 → 封面改用 AI 插圖，不再用她之前附的圖
+                state.pop("image", None)
     except EventParseError as e:
         logger.error(f"event_draft revise failed user={user_id}: {e}")
         return _respond(
@@ -736,10 +1107,12 @@ def _cover_key(event: dict, image: dict | None) -> str:
     payload = json.dumps(
         [
             event.get("kind"),
+            event.get("is_online"),  # 膠囊 icon（攝影機／地圖針）
             event.get("cover_eyebrow"),
             event.get("cover_headline_lines"),
             cover_date_label(event),
             event.get("illustration_topic"),
+            event.get("illustration_round") or 0,  # 「重畫插圖」：同主題也要重畫
             (image or {}).get("url"),
         ],
         ensure_ascii=False,
@@ -781,6 +1154,10 @@ def _cover_payload(event: dict, image: dict | None) -> tuple[dict, str]:
         "date_label": cover_date_label(event),
         "filename": f"sanji-cover-{start.strftime('%Y%m%d') if start else 'event'}.jpg",
         "main_kind": "none",
+        # 封面配色（讀書會米色／直播天空＋綠點／實體聚會深藍）與膠囊 icon（線上／實體）；
+        # 舊版 freedom-fleet 不認得這兩欄會直接忽略，照原本天空樣式出圖
+        "kind": event.get("kind"),
+        "is_online": event.get("is_online"),
     }
     note = ""
     is_book = event.get("kind") == "book_club"
@@ -835,7 +1212,7 @@ def _post_payload(state: dict, space: str, user_id: str = "") -> dict:
         "end_at": _local(end),
         "timezone": "Asia/Taipei",
         "cover_url": progress["cover"]["url"],
-        "entry_type": "rsvp",
+        "entry_type": ENTRY_TYPE,
         "show_guest_count": "yes",
     }
     if event.get("is_online"):
@@ -848,8 +1225,9 @@ def _post_payload(state: dict, space: str, user_id: str = "") -> dict:
     payload: dict[str, Any] = {
         "space": space,
         "slug": event_slug(event),
-        # 貼文本文 = 活動文案：待審核時管理者在動態上就讀得到內容
-        "message": slack_markdown.to_markdown(event["description"]),
+        # 社群貼文和活動分開填（2026-12-02）：貼文標題也是公告信主旨
+        "post_title": slack_markdown.emojize(event["post_title"]),
+        "message": slack_markdown.to_markdown(event["post_message"]),
         "send_announcement_email": bool(event.get("send_announcement_email")),
         "event": fe,
     }
@@ -912,13 +1290,12 @@ def execute(state: dict, user_id: str) -> HandlerResponse:
     """依序執行：封面 → Zoom（線上）→ 發待審核活動。每步成果寫回 state。"""
     event = state["event"]
     progress = state.setdefault("progress", {})
-    space, space_label = _space()
-    if not space:
-        return _respond(
-            state,
-            f"還沒設定活動要發到哪個 space（env {ENV_SPACE}），我先不建。"
-            "請修修設定好再回「確認」。",
-        )
+    # 最後一道保險：必填沒齊（例如討論區清單改了、原本選的 space 被拿掉）就不建
+    event["missing"] = compute_missing(event)
+    if event["missing"]:
+        return _respond(state, build_missing_prompt(event))
+    space = event["space"]
+    space_name = space_label(space) or space
 
     step = "準備"
     try:
@@ -956,7 +1333,7 @@ def execute(state: dict, user_id: str) -> HandlerResponse:
             # 逾時／5xx／回應異常：站上可能已經建了，盲目重試會變成兩篇（或兩場 Zoom）
             text += (
                 "\n\n⚠️ 這種錯誤有可能是其實已經做完、只是回應出問題。"
-                f"回「確認」之前，請先到社群「{space_label}」看有沒有這篇待審核貼文"
+                f"回「確認」之前，請先到社群「{space_name}」看有沒有這篇待審核貼文"
                 "（或到 Zoom 後台看有沒有這場會議），有的話就不要再確認，避免重複。"
             )
         return _respond(state, text)

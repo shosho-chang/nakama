@@ -549,6 +549,15 @@ risk metadata, original text, and `major_risk` are copied/derived from source au
 cannot invent proposal authority. Every major-risk component stays `keep_unresolved`. A non-major acceptance
 must use an approved decision, high confidence, and an exact proposal already present in A or B.
 
+Every `keep_unresolved` component — major and non-major — goes to dual-ASR audio under release v2
+(ADR-063 amendment 2026-12-04): accepted when both engines prefer the same audit candidate, flagged for
+human review (Memo text kept, Resolve clip marker) when both audits flagged it and neither engine supports
+Memo, otherwise Memo is retained. So `keep_unresolved` on a non-major item is not "Memo ships silently";
+the A/B proposals and B risk categories you keep here are exactly what the audio step compares.
+Under release v3 (new-episode default) a flagged single-cue item shows the audit candidate closest to both
+engines instead of Memo, and Reader C (see below) may replace any non-accepted component's text — so the
+`evidence`/`reason` you write here is also what Reader C reads.
+
 Importer-exact details that must not be inferred from the example:
 
 - `a_proposals` and `b_proposals` preserve the base queue lineage order and include explicit JSON `null`
@@ -578,4 +587,25 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_v2_simple_step7.p
 
 The final contracts are `podcast-subtitle-memo-dual-audit-text-ledger-v1` and
 `podcast-subtitle-memo-dual-audit-unresolved-v1`. Run release `seal`, then `status`. Continue automatically to
-the major dual-ASR producer sequence when status is `awaiting_major_dual_asr`; this is not a human gate.
+the dual-ASR producer sequence when status is `awaiting_major_dual_asr` (release v2 clips every unresolved
+component, not only major-risk ones; see the podcast-pipeline skill); this is not a human gate.
+
+For v3 requests (`init` default; the request declares `audio_reading`), status then reports
+`awaiting_audio_reading`. Run, in order:
+
+```powershell
+E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py prepare-audio-reading `
+  --request "<episode>\subtitle-release-request.v1.json"
+# dispatch ONE subscription worker with references/audio-reading-brief.md
+# (fill <episode> and the packet sha256 printed above); it writes
+# subtitle-work\memo-dual-audit-v1\audio-reading.json
+E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py seal `
+  --request "<episode>\subtitle-release-request.v1.json"
+E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py status `
+  --request "<episode>\subtitle-release-request.v1.json"
+```
+
+The packet (`podcast-subtitle-memo-dual-audit-audio-reading-input-v1`) is re-derived at finalize; the reading
+(`podcast-subtitle-memo-dual-audit-audio-reading-v1`) must bind its SHA-256 and cover exactly its components.
+A reading is applied only when `confidence == "high"`, the component is one cue, and at least one engine's full
+clip transcript heard it (see the podcast-pipeline skill for the exact guard). This is not a human gate.

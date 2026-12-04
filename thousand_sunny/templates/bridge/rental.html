@@ -13,6 +13,7 @@
 </head>
 <body class="sho bridge-page bridge-page--scroll">
   {% from "_chassis_nav.html" import chassis_nav %}
+  {% from "_rental_tabs.html" import rental_tabs %}
   {{ chassis_nav(nav_active='franky') }}
 
 {#- after = 這筆被標記移走後補上它位置的那一筆（或所在區塊），標記完回到那裡 -#}
@@ -108,6 +109,7 @@
 
   <main class="rt-main">
     <header class="rt-head">
+      {{ rental_tabs('rent') }}
       <p class="sho-kicker"><span class="sho-kicker-n">RENT</span>錄音室搬遷</p>
       <h1 class="rt-title">租屋追蹤</h1>
       <p class="rt-criteria">
