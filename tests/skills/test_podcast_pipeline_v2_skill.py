@@ -501,7 +501,7 @@ def test_highlight_skill_defines_executable_agent_owned_mining_and_review_contra
         '"contract": "podcast-highlight-miner-output-v2"',
         '"source_srt_sha256"',
         '"editorial_master_lineage"',
-        "`status`／`srt_path`／`elapsed_sec`",
+        "`status`／`srt_path`／`media_path`／`elapsed_sec`",
         "不得把 `elapsed_sec` 這類執行耗時混入 identity",
         "--merge-miners",
         "podcast-highlight-candidates-v2",
