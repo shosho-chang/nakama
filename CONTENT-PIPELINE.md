@@ -74,7 +74,7 @@ Stage 5 從原子文章 fan out 成 4 個 channel，每個 channel 有自己的�
 
 | Line | 1 收集 | 2 閱讀 | 3 整合 | 4 原子文章 | 6 發布 | 7 監控 |
 |---|---|---|---|---|---|---|
-| **Line 1a Podcast 一般訪談** | n/a (有錄音) | n/a | n/a | ✅ Memo Dual-Audit Release V1（ADR-063）→ Editorial Master（ADR-064） | ✅ Long Highlight、Short 與 Carousel 已完成 Podcast YouTube／Instagram／Facebook supervised live probe；Short 未來 Campaign Anchor 會先 Native Arm YouTube／Facebook，Instagram 由桌機 Due Dispatcher 到點投遞；Outcome Reconciler 只以明確平台證據確認到點 native outcome；Publish Calendar 保留 per-platform truth 與兩個 worker 的獨立 health | ❌ YT/IG insights |
+| **Line 1a Podcast 一般訪談** | n/a (有錄音) | n/a | n/a | ✅ Memo Dual-Audit Release V1（ADR-063）→ Editorial Master（ADR-064） | ✅ YouTube 完整版／Long Highlight 上傳已實跑；Short 三平台只有合作夥伴短片實發過（2026-08-19–20，IG／FB Reels）；自家 Short 與 Carousel 尚無任何 episode 發布紀錄（2026-12-04 查 state.db `releases` 與各集 `ig-carousel/`）；Short 未來 Campaign Anchor 會先 Native Arm YouTube／Facebook，Instagram 由桌機 Due Dispatcher 到點投遞；Outcome Reconciler 只以明確平台證據確認到點 native outcome；Publish Calendar 保留 per-platform truth 與兩個 worker 的獨立 health | ❌ YT/IG insights |
 | **Line 1b Podcast 訪問新書作者** | n/a (有錄音 + 有書) | ⬜ Line 2 Reading Source + Reading Overlay | ⬜ Line 2 Source Promotion / annotation-only sync | 🚧 同上，另可 consume 書籍 refs 作 Evidence context | 同上 | 同上 |
 | **Line 2 讀書心得** | n/a (有書 / 文章 / web document) | ⬜ Reading Source + Reading Overlay（中/英/雙語閱讀） | ⬜ Source Promotion 或 annotation-only sync | ⬜ Reading Context Package → **修修 Project 頁面手寫** | ✅ WP only / ❌ 其他 channel | ❌ |
 | **Line 3 文獻科普** | ⬜ Zoro topic discovery | n/a | ⬜ 主題 retrieval → outline | ⬜ synthesize outline → 修修自寫（可用 Claude.ai 對話協助），LLM 不代寫正文（ADR-027） | ✅ WP only / ❌ 其他 channel | ✅ SEO 中控台 |
@@ -196,8 +196,8 @@ Reader UI 已支援 `==highlight==` + `> [!annotation]` markup，但這些標註
 | WordPress blog | ✅ Usopp full HITL | Line 1/2/3 |
 | YouTube（Podcast 完整版／長精華／短片） | ✅ `publish_upload.py`（明確核准、OAuth preflight、resumable、縮圖、zh-TW CC）＋ `youtube_publish_reconcile.py` 回寫平台狀態 | Line 1 主出口 |
 | YouTube（照稿影片） | ⏸ 照稿影片線凍結（2026-11-13） | Script-Driven Video 主出口 |
-| IG carousel | 🚧 Stage 5 square asset + Review Gate 與 Stage 6 job／Meta adapter 已實作；supervised live publish 尚未執行 | Line 1 主出口之一 |
-| FB post | ❌ 0 | Line 1 主出口之一 |
+| IG carousel | 🚧 Stage 5 square asset + Review Gate 與 Stage 6 job／Meta adapter 已實作；supervised live publish 尚未執行（2026-12-04 查：呂冠緯 r008、李海碩 r004 都沒有核准紀錄或 publish job） | Line 1 主出口之一 |
+| FB post | ❌ 0（`/social-post` 產出 `repurpose/fb.md`，沒有任何程式讀它，靠人工貼） | Line 1 主出口之一 |
 | Newsletter（Fluent CRM） | ❌ 0 | ADR-001 預留 |
 | Community（Fluent Community） | ❌ 0（Sanji 空殼） | 讀者互動主場 |
 
