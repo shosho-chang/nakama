@@ -570,3 +570,33 @@ class TestEpisodeSlugIsRequired:
         mod.emit(_long_input(), tmp_path / "work", vault_path=vault)
 
         assert (vault / "Attachments" / "packaging" / "20260723-xieboran").is_dir()
+
+
+class TestFullEpisodeTitleShape:
+    """完整節目標題的形狀規則（shared/title_shape.py）在 emit 這一關擋，長精華不擋。"""
+
+    _TOO_LONG = (
+        "40 萬訂閱 YouTuber 推掉所有業配，改做一對一顧問一次 2K 到 3K 美金，還不夠嗎"
+        " ft. 科技旅人毛巾"
+    )
+
+    def _with_first_title(self, text: str, cut_id: str) -> dict:
+        titles = [dict(t) for t in _LONG_TITLES]
+        titles[0]["text"] = text
+        return {**_long_input(), "cut_id": cut_id, "titles": titles}
+
+    def test_full_rejects_a_headline_over_40_chars(self, tmp_path):
+        with pytest.raises(ValueError, match="完整節目標題形狀不合"):
+            emit_mod.emit(self._with_first_title(self._TOO_LONG, "full"), tmp_path)
+
+    def test_full_rejects_two_quote_pairs(self, tmp_path):
+        text = "「我不行」「我不要」夫妻創業 ft. 科技旅人毛巾"
+        with pytest.raises(ValueError, match="組「」"):
+            emit_mod.emit(self._with_first_title(text, "full"), tmp_path)
+
+    def test_full_accepts_shosho_uploaded_title(self, tmp_path):
+        text = "AI 時代除了工作，你還得有一個「人生 project」，才能開心賺大錢 ft. 科技旅人毛巾"
+        emit_mod.emit(self._with_first_title(text, "full"), tmp_path)
+
+    def test_long_highlight_is_not_held_to_full_shape(self, tmp_path):
+        emit_mod.emit(self._with_first_title(self._TOO_LONG, "punch-L1"), tmp_path)

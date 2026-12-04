@@ -4,9 +4,11 @@
 用法:
     python lint_titles.py titles.txt     # 一行一條
     python lint_titles.py -              # 從 stdin 讀（一行一條）
+    python lint_titles.py --full -       # podcast 完整節目：另加形狀規則（shared/title_shape.py）
 
 規則:
-    FAIL (exit 1) — 長度 > 80 字、含 emoji、命中 AI 腔禁用清單（shared/ai_slop.py，與描述共用）。
+    FAIL (exit 1) — 長度 > 80 字、含 emoji、命中 AI 腔禁用清單（shared/ai_slop.py，與描述共用）；
+                    --full 時另擋 ft. 前超過 40 字、兩組以上「」（shared/title_shape.py）。
     WARN          — 疑似含簡體字（人工複核；避免誤判不硬擋）。
 乾淨則印 "OK" 並 exit 0。
 """
@@ -21,6 +23,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from shared.ai_slop import slop_hits  # noqa: E402
+from shared.title_shape import full_title_problems  # noqa: E402
 
 # stdin 也要一起。Windows 的 stdin 預設走 locale（cp950），中文管進來會解成
 # surrogate，然後在下面 print 標題那一行 UnicodeEncodeError——看起來像「這條標題
@@ -48,7 +51,10 @@ def _has_emoji(s: str) -> list:
 
 
 def main() -> int:
-    arg = sys.argv[1] if len(sys.argv) > 1 else "-"
+    args = sys.argv[1:]
+    full = "--full" in args
+    args = [a for a in args if a != "--full"]
+    arg = args[0] if args else "-"
     raw = sys.stdin.read() if arg == "-" else open(arg, encoding="utf-8").read()
     titles = [ln.strip() for ln in raw.splitlines() if ln.strip()]
     if not titles:
@@ -64,6 +70,8 @@ def main() -> int:
             problems.append("含 emoji: " + " ".join(emo))
         for hit in slop_hits(t):
             problems.append(f"AI 腔：{hit}")
+        if full:
+            problems.extend(full_title_problems(t))
         simp = sorted(set(t) & _SIMPLIFIED)
         if problems:
             failed = True
