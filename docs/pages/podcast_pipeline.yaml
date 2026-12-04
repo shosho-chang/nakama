@@ -77,54 +77,54 @@ phases:
     s: podcast_subtitle_release.py finalize
 - code: S7–S7E
   name: 完整節目
-  sub: 修修剪正片；片頭片尾也可交給 agent
+  sub: 修修剪正片、錄片頭片尾；其餘交給 agent
   rows:
   - t: S7 建專案：主影片＋字幕軌＋「字幕待確認」marker
     s: build_resolve_project.py
     k: res
+  - t: S7I 訪談簡介：subagent 讀完整逐字稿、抽查 ≥10 個時間碼
+    s: Vault NN-訪談簡介.md
+    st: 沒真的跑過：12/04 才合併（#1435）
+    sc: w
+  - t: Intro／Outro 講稿草稿（出處表逐筆核對）
+    s: TaskNote＋Vault NN-intro講稿.md
   - par: true
-    label: 同一輪・平行
+    label: 停點・修修手上，順序不拘
     branches:
-    - weight: 0.8
-      items:
-      - t: 看完整版、處理待確認 marker
+    - items:
+      - t: 改講稿、錄 Intro／Outro
         k: hum
-    - weight: 1.2
-      items:
-      - t: S7I 訪談簡介：subagent 讀完整逐字稿、抽查 ≥10 個時間碼
-        s: Vault NN-訪談簡介.md
-        lane: 不碰 Resolve
-        st: 沒真的跑過：12/04 才合併（#1435）
-        sc: w
-      - t: Intro／Outro 講稿草稿（出處表逐筆核對）
-        s: TaskNote＋Vault NN-intro講稿.md
-  - t: 改講稿、錄 Intro／Outro
-    k: hum
-  - t: 剪片頭片尾、配音樂，接到正片前後（修修丟 raw 時由 agent 做）
-    s: claps.py 挑拍手・另存「含片頭片尾」timeline
-    k: res
-    st: 片頭音樂的淡出點仍由修修手拉
-    sc: m
-  - t: 剪完整節目（咳嗽、卡頓、不要的段落）
-    k: hum
+    - items:
+      - t: 剪掉不要的段落
+        k: hum
+    - items:
+      - t: 處理字幕待確認 marker
+        k: hum
   - par: true
-    label: 修修說「完整版剪完」・同一輪平行
+    label: 修修說「剪好了」（還不是核准）・同一輪平行
     branches:
     - join: false
+      weight: 0.8
       items:
       - t: 完整節目標題（不擋封存）
         s: title-brainstorm --cut-id full → emit
         lane: 不碰 Resolve
         st: 只引保留的段落（cite＝release.srt）
         sc: m
-    - items:
+    - weight: 1.2
+      items:
+      - t: 剪片頭片尾、配音樂，接到正片前後
+        s: claps.py 挑拍手・另存「含片頭片尾」timeline
+        k: res
+        st: 片頭音樂的淡出點仍由修修手拉
+        sc: m
       - t: S7E 片頭片尾字幕上 ST1
         s: resolve_subtitle_rebuild.py
         k: res
       - t: 封存前清理：長句、書名號、標點、中英空格
         s: rebuild --split-file
         k: res
-  - t: Editorial Master 核准：修修說「定稿了」
+  - t: Editorial Master 核准：修修看過沒問題，說「定稿了」
     s: seal → verify --live
     k: gate
 - code: S7P＋S8
@@ -404,7 +404,7 @@ progress:
     evidence: '12/04 毛巾這集定的順序（#1464），毛巾 final 資料夾已有 description-full.txt；MP3 目前由 agent 跑一行指令抽，改成封存後自動出的 #1356 還沒合併。'
   - stage: S7P
     name: 完整節目標題
-    evidence: 近 6 集有 4 集的標題被修修否決或改寫（程世嘉、何翩翩、楊智鈞、毛巾）；毛巾 5 條全被否決，12/04 因此改成主張優先、不跑 persona panel（#1466）；同一天也改成修修說完整版剪完就開工、不等封存（#1435），這兩條都還沒在新的一集跑過。
+    evidence: 近 6 集有 4 集的標題被修修否決或改寫（程世嘉、何翩翩、楊智鈞、毛巾）；毛巾 5 條全被否決，12/04 因此改成主張優先、不跑 persona panel（#1466）；同一天也改成修修說「剪好了」就開工、不等封存（#1435），這兩條都還沒在新的一集跑過。
   - stage: S7P
     name: 完整節目封面：來賓去背＋3 張封面
     evidence: 每集最後都出得來，但每集都要手動繞路：出圖報空訊息錯誤要重跑、版位要手調錨點、移除麥克風懸臂這類一次性腳本留在集數資料夾，沒進 repo（楊智鈞、毛巾 run_log）。

@@ -9,6 +9,8 @@ description: >
   那句話是派工令（見 S8F），不是閒聊：完整版剪定之後他不按按鈕，直接講一句，
   就要開始平行派工（三長三短＋carousel），不要回問「要開始了嗎」。
   也用在「幫我寫這集的 intro／outro（草稿）」——規則在 references/intro-outro-draft.md。
+  也用在他說「剪好了」「正片剪好了」的時候——那是 S7 停點結束（還不是核准）：
+  我接著剪片頭片尾、配音樂、上字幕，標題同時開工（見〈S7 停點〉）。
   The default subtitle contract follows ADR-063.
 ---
 
@@ -484,10 +486,25 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\build_resolve_project.py "<episode
 
 清理數量必須印進 log，不得靜默。要調整詞表改 `HESITATION_FILLERS` / `POSITIONAL_FILLERS`。
 
-Actual build exit 0 只代表 base timeline 建立成功；agent 必須把 base full-program timeline 交給使用者。
-此時 normalization／subtitle
-已完成，而使用者可放入自己錄好的 Intro／Outro，完整觀看並移除咳嗽、道歉、卡頓、中斷與不要的段落。
+Actual build exit 0 只代表 base timeline 建立成功；agent 必須把 base full-program timeline 交給使用者，
+同一輪做完 S7I（訪談簡介＋Intro／Outro 講稿草稿，見下一節），然後**停下來等他**。
 使用者明確核准並鎖定後，才可建立 `podcast-editorial-master-v1` receipt 並開始任何 repurpose。
+
+### S7 停點：修修手上的三件事（修修 2026-12-04）
+
+字幕鋪上 timeline、講稿草稿交出去之後，換他動手。三件事順序不拘，他一次做完：
+
+1. 改講稿草稿、錄 Intro／Outro（raw 機位檔，不用自己剪）。
+2. 把整段訪談不要的地方剪掉：咳嗽、道歉、卡頓、中斷、不要的段落。
+3. 順手處理紅色「字幕待確認」marker（見〈字幕待確認 marker〉；不是停線 gate）。
+
+做完他會說「剪好了」。**這句不是 Editorial Master approval**，是下一輪的開工令，同一輪平行：
+
+- 【不碰 Resolve】完整節目標題立刻開工（見〈完整節目 packaging 不等 seal〉）。
+- 【序列·Resolve】剪片頭片尾、配音樂、接到正片前後（〈S7E 片頭片尾剪輯與音樂〉）→ 片頭片尾字幕上 ST1
+  （〈S7E Intro／Outro 字幕上軌〉）→ seal 前清理（長句、書名號、標點、中英空格）→ 交給他看。
+
+他看過沒問題，才是 Editorial Master approval（「定稿了」）→ seal → verify --live。
 
 ### S7I 訪談簡介（寫 Intro 的參考，修修 2026-11-20）
 
@@ -543,7 +560,8 @@ intro 講稿」）。他也常在看完字幕後直接請我寫。這份只是�
 > 2026-10-02（20260722 李海碩）第一次做，當時全靠臨時腳本；本節與
 > `scripts/resolve_subtitle_rebuild.py` 是事後整理的固定程序。下一集照這裡跑，不要重新摸索。
 
-**時機**：修修把自己錄的 Intro／Outro 剪進完整節目 timeline 之後、Editorial Master approval 之前。
+**時機**：修修說「剪好了」、片頭片尾已接到正片前後之後（預設由我剪，見〈S7E 片頭片尾剪輯與音樂〉；
+他自己剪進去也一樣），Editorial Master approval 之前。
 S3–S6 的 release 只涵蓋訪談本體，片頭片尾沒有字幕；這一步把它們補進 ST1，讓他在同一條 timeline
 上看完整版。工作檔全部放 `<episode>\intro-outro\`。
 
@@ -745,7 +763,9 @@ S3–S6 的 release 只涵蓋訪談本體，片頭片尾沒有字幕；這一步
 
 ### S7E 片頭片尾剪輯與音樂（修修 2026-12-04 定案，20261128 毛巾）
 
-修修也可能把 raw 片頭片尾直接丟給我剪，請我放到完整節目前後並上字幕、配音樂。
+**預設由我剪**（修修 2026-12-04）：他錄好 raw 片頭片尾、剪好正片、說「剪好了」之後，我把片頭片尾剪好、
+放到完整節目前後、配音樂，再上字幕（見〈S7 停點〉）。要等他說剪好了才動手：下面的放法是複製出
+「含片頭片尾」timeline、把整段正片整體後移，他之後在原 timeline 上的剪輯不會跟過去。
 規則是從 8 集舊 timeline 機器實測出來、再由他口頭定案的。數字與量法的細節記在
 `memory/claude/reference_podcast_intro_outro_music_rules.md`。**不要開舊 project 複製 clip**，照下面做。
 
@@ -898,8 +918,8 @@ carousel）的唯一 media/timebase，檔名是 ADR-064 封存契約的一部分
 （2026-10-26 20261021 Kelly Tsai 實查：畫面無字幕）。
 
 **完整節目 packaging 不等 seal**（修修 2026-11-27：「至少 package 的發想是可以從現在開始就派上排程去
-執行了」）。修修一說完整版剪完、Editorial Master 完成，就在**同一輪**對 `cut_id=full` 啟動
-`title-brainstorm`，跟 S7E 片頭片尾字幕、seal 前清理、seal **平行**跑；它不碰 Resolve，不會跟 Resolve 搶。
+執行了」）。修修一說「剪好了」（正片剪完、還沒核准，見〈S7 停點〉），就在**同一輪**對 `cut_id=full` 啟動
+`title-brainstorm`，跟 S7E 片頭片尾剪輯與字幕、seal 前清理、seal **平行**跑；它不碰 Resolve，不會跟 Resolve 搶。
 標題是封存後第一批要交的三樣之一（見〈封存後的先後順序〉），提早開工就能在封存時直接交。
 封面照 12-04 裁決排第二批（封存後、跟上傳版 mp4 同批）。
 
@@ -1048,14 +1068,14 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
 ### 派工圖（哪些真的能平行，哪些只是看起來像）
 
 ```
-修修說「完整版剪完／Editorial Master 完成」（還沒 seal）
+修修說「剪好了」（正片剪完；還沒核准、還沒 seal，見〈S7 停點〉）
  │
  ├─【平行·不碰 Resolve】完整節目標題（S7P）—— 立刻開工，標題先出、先回報
  │     title-brainstorm --cut-id full（cite＝release.srt）→ emit_packages
  │
- ├─ [序列·Resolve] S7E 片頭片尾字幕 → seal 前清理（長句、《》、標點、中英空格）→ 給他看
+ ├─ [序列·Resolve] S7E 剪片頭片尾＋配樂 → 片頭片尾字幕 → seal 前清理（長句、《》、標點、中英空格）→ 給他看
  ▼
-■ 他核准 → seal → verify --live
+■ 他看過沒問題＝Editorial Master approval（「定稿了」）→ seal → verify --live
  │
  ├─【第一批·平行】podcast 平台要的三樣（見〈封存後的先後順序〉）
  │     mp3（從 master.mp4 直接抽）＋ description（Intro 講稿＋章節＋固定段）＋ 標題（seal 前還沒出就現在出）
