@@ -3393,13 +3393,14 @@ def test_a_non_timeout_failure_never_gets_the_restart_advice(
 
     material = _write("FileNotFoundError: cutout.png")
     assert "素材" in material["message"]
-    assert "render_watcher.py" not in (material["error_detail"] or ""), (
+    assert "restart_thousand_sunny.ps1" not in (material["error_detail"] or ""), (
         "素材找不到卻叫人重啟 watcher——連號不該蓋過這一次失敗的真正原因"
     )
 
     timed_out = _write("subprocess.TimeoutExpired: Command '[...]' timed out after 600 seconds")
     assert "再按一次不會過" in timed_out["message"]
-    assert "scripts/render_watcher.py" in timed_out["error_detail"]
+    # 2026-12-04：改指向重啟腳本——只停 watcher 再手動重起，容易多開一份搶同一份工作。
+    assert r"scripts\restart_thousand_sunny.ps1" in timed_out["error_detail"]
 
 
 def _recipe_picking_title(rank: int, package: dict) -> dict:

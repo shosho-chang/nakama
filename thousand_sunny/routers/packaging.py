@@ -1847,9 +1847,9 @@ async def packaging_render_status(
             # 重啟指令給工程師看，不印在進度條上——但它必須在畫面上拿得到，否則
             # 「要重啟」這句話沒有下一步。
             error_detail = (
-                f"桌機端 render watcher 連續 {streak} 次逾時。停掉目前那支 "
-                "scripts/render_watcher.py 行程再重起"
-                "（開機是由 scripts/start_thousand_sunny.ps1 起的）。\n\n"
+                f"桌機端 render watcher 連續 {streak} 次逾時。在桌機的 PowerShell "
+                r"執行 scripts\restart_thousand_sunny.ps1 重啟"
+                "（Bridge 與兩支 watcher 一起重啟，不會多開一份）。\n\n"
                 f"{raw_error or ''}"
             )
         attended = True
