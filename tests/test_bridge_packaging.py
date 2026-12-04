@@ -3464,3 +3464,90 @@ def test_upload_title_falls_back_to_package_rank_without_recipe(monkeypatch, vau
         PackagesFileV1.model_validate(payload), cut["cut_id"], 2, release
     )
     assert written["title"] == next(t["text"] for t in cut["titles"] if t["rank"] == 2)
+
+
+# ---------------------------------------------------------------------------
+# 描述欄（修修 2026-11-27：「我希望你能把 description 放到 packaging 的頁面裡面」）
+# ---------------------------------------------------------------------------
+
+_DESC_EP = "20260723 謝伯讓"
+
+
+def _release_with_description(text: str = "", status: str | None = None) -> int:
+    from shared.release_store import ensure_target, register_release, update_target
+
+    release_id = register_release(_DESC_EP, "punch-L1", "long", "x.mp4")
+    target_id = ensure_target(release_id)
+    fields: dict = {"description": text}
+    if status:
+        fields["status"] = status
+    update_target(target_id, **fields)
+    return target_id
+
+
+def _youtube_description() -> str:
+    from shared.release_store import get_release
+
+    release = get_release(_DESC_EP, "punch-L1")
+    return next(t for t in release["targets"] if t["platform"] == "youtube")["description"]
+
+
+def test_description_section_explains_when_nothing_is_exported_yet(client):
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert 'id="desc-edit-punch-L1"' in body
+    assert "YouTube 影片描述" in body
+    assert "成品還沒匯出" in body
+    assert 'name="description"' not in body
+
+
+def test_description_section_shows_the_release_description(client):
+    _release_with_description("國中時他上課側坐\n\n00:00 節目開場")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert 'name="description"' in body
+    assert "國中時他上課側坐" in body
+    assert "上架時會用這份" in body
+
+
+def test_description_save_writes_the_release_target(client):
+    _release_with_description("")
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "第一段\r\n\r\n00:00 開場\r\n"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert r.headers["location"].endswith("#desc-edit-punch-L1")
+    assert _youtube_description() == "第一段\n\n00:00 開場"
+
+
+def test_description_is_locked_once_uploaded(client):
+    _release_with_description("已上架的描述", status="uploaded")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert "描述鎖定" in body
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "偷改"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 409
+    assert _youtube_description() == "已上架的描述"
+
+
+def test_description_rejects_todo_placeholders(client):
+    _release_with_description("原本的")
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "{{TODO_LINK}}"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    assert _youtube_description() == "原本的"
+
+
+def test_description_save_without_release_is_409(client):
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "寫了也沒地方存"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 409

@@ -677,6 +677,7 @@ def _board_context(episode_slug: str) -> dict:
         candidate_pool = _center_candidates(ep_dir, cut.cut_id)
         view = {
             "cut": cut,
+            "description": _description_view(pkg.episode, cut.cut_id),
             "approval": approval_by_cut.get(cut.cut_id),
             "packages": package_views,
             # 前 5 名都在上面（標題欄位與「用哪一條標題」下拉），再列一次沒有意義
@@ -707,6 +708,36 @@ def _board_context(episode_slug: str) -> dict:
         "cuts": cuts,
         "cut_tabs": _load_cut_tabs(ep_dir, pkg),
         "cutouts": _load_cutout_choices(episode_slug),
+    }
+
+
+_DESCRIPTION_MAX = 5000  # YouTube 描述硬上限（同 publish_review._DESC_MAX）
+_DESCRIPTION_LOCKED_STATUSES = ("uploading", "uploaded", "published")
+
+
+def _release_youtube_target(episode: str, cut_id: str) -> dict | None:
+    release = get_release(episode, cut_id)
+    if release is None:
+        return None
+    return next((t for t in release["targets"] if t["platform"] == "youtube"), None)
+
+
+def _description_view(episode: str, cut_id: str) -> dict:
+    """Gate 上的描述欄（修修 2026-11-27：「我希望你能把 description 放到 packaging 的頁面裡面」）。
+
+    描述本體存在 release target（跟 /bridge/publish 同一欄），這裡只是另一個編輯入口。
+    完整節目的描述在 Editorial Master seal 後就平行寫好，不必等 packaging 核准。
+    """
+    target = _release_youtube_target(episode, cut_id)
+    if target is None:
+        return {"state": "no_release", "text": "", "locked": False}
+    text = str(target.get("description") or "")
+    generating = str(target.get("error") or "").startswith(_DESCRIPTION_GENERATING)
+    return {
+        "state": "generating" if generating and not text.strip() else "ready",
+        "text": text,
+        "locked": target.get("status") in _DESCRIPTION_LOCKED_STATUSES,
+        "publish_url": _publish_url(episode, cut_id),
     }
 
 
@@ -2518,6 +2549,38 @@ def packaging_compose(
         f"/bridge/packaging/{quote(episode_slug, safe='')}"
         f"?cut={quote(cut_id, safe='')}&composed={quote(cut_id, safe='')}"
         f"&package_rank={target_rank}#compose-{cut_id}",
+        status_code=303,
+    )
+
+
+@page_router.post("/{episode_slug}/description")
+def packaging_edit_description(
+    episode_slug: str,
+    cut_id: str = Form(..., max_length=_EP_SLUG_MAX),
+    description: str = Form("", max_length=_DESCRIPTION_MAX + 500),
+    nakama_auth: str | None = Cookie(None),
+):
+    """描述手改字：寫進 release target（同 /bridge/publish 那一欄），不碰 packages.json。"""
+    if not check_auth(nakama_auth):
+        return RedirectResponse("/login?next=/bridge/packaging", status_code=302)
+    ctx = _board_context(episode_slug)
+    if not any(view["cut"].cut_id == cut_id for view in ctx["cuts"]):
+        raise HTTPException(status_code=404, detail=f"cut not found: {cut_id}")
+    target = _release_youtube_target(ctx["pkg"].episode, cut_id)
+    if target is None:
+        raise HTTPException(status_code=409, detail="成品還沒匯出（publish_prep），沒有地方存描述")
+    if target.get("status") in _DESCRIPTION_LOCKED_STATUSES:
+        raise HTTPException(status_code=409, detail="已上傳／上傳中——描述鎖定")
+    text = description.replace("\r\n", "\n").strip()
+    if len(text) > _DESCRIPTION_MAX:
+        raise HTTPException(status_code=422, detail=f"描述 ≤{_DESCRIPTION_MAX} 字")
+    if "{{TODO_" in text:
+        raise HTTPException(status_code=422, detail="描述還有 {{TODO_*}} 佔位符——先填掉")
+    update_target(target["id"], description=text)
+    logger.info("packaging description edit: %s/%s", episode_slug, cut_id)
+    return RedirectResponse(
+        f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut_id, safe='')}"
+        f"#desc-edit-{quote(cut_id, safe='')}",
         status_code=303,
     )
 

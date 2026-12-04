@@ -849,8 +849,9 @@ for b in text.strip().split('\n\n'):
 2. **節目敘述（description）**——**跟標題無關，不要等標題**。開頭就是本集 TaskNote `## Intro` 講稿，
    去掉第一段固定開場（「大家好！歡迎收聽…」），從「今天邀請到的來賓…」那段起**原文照放**；接著是
    章節（`author_chapters.py --cut full`，切章是語意工作，派 subagent 讀完整 master.srt）；最後是固定段，
-   照上一集已上架完整版的 footer（2026-12-04 以 20261118 楊智鈞為準；`agents/usopp/video_description.py`
-   的 `load_footer()` 範本的訂閱連結是另一個頻道，不要直接用）。落檔 `<episode>\final\description-full.txt`。
+   用 `agents/usopp/video_description.py` 的 `load_footer()`（2026-12-04 起範本的訂閱連結已改指 Podcast
+   頻道、IG／FB 分行，跟 20261118 楊智鈞上架版一致；改之前的範本指向主頻道，不要拿更早的集數描述當範本）。
+   落檔 `<episode>\final\description-full.txt`；release 登錄後再寫進 packaging 頁（見〈完整節目描述不等 packaging〉）。
    Outro 講稿若答應「連結放在敘述區」（來賓的諮詢、講座、新書連結），那些網址**我沒有**——列出來問修修，
    不要猜、不要留 `{{TODO}}` 上架。
 3. **標題**——`title-brainstorm --cut-id full` → emit，標題先出、先回報。
@@ -959,6 +960,59 @@ E:\nakama\.venv-v2\Scripts\python.exe `
   scripts\run_highlight_cut.py "<episode>" --materialize
 ```
 
+### 完整節目描述不等 packaging（修修 2026-11-27）
+
+> 「寫節目的 description 也是可以平行去處理的事情，在我的 Editorial Master 確定之後就可以開始做了，
+> 根本不需要等到 Packaging 確定才開始跑。」
+
+Editorial Master **seal 並 `verify --live` 通過的同一輪**，與 packaging、選段平行開工，不要問
+（它是〈封存後的先後順序〉第一批三件之一）。
+
+為什麼可以：YouTube 描述由四段組成：hook、章節時間戳、本集引用、固定頁尾。這四段都不需要 packaging 核准。
+舊流程是 gate 核准後才由 Bridge 背景自動生成，原因只是 `generate_description_draft` 會先讀 `approval.json`
+拿「已決定的標題」，而這個標題只拿來提醒 hook 不要重複它。另外，`ensure_description_draft` 看到
+release target 的 description 已經有內容就保留，所以先寫進去，之後核准也不會覆寫。
+
+做法：步驟 1–2 封存後立刻做，組好的全文先落檔 `<episode>\final\description-full.txt`；release 與
+YouTube target 要等第二批 `publish_prep --cut full` render 完才登錄，登錄後才把同一份寫進 release（步驟 3 最後三行）。
+
+1. **切章節**（語意工作，agent 自己做）：讀 `editorial-master/v1/master.srt`，切出 3 章以上，首章 0:00，
+   每章至少 10 秒，`t0` 用成品時鐘。用 `author_chapters.py` 驗證並落檔：
+
+   ```powershell
+   E:\nakama\.venv-v2\Scripts\python.exe scripts\author_chapters.py "<episode>" --cut full --duration-sec <master 秒數> < chapters.json
+   ```
+
+2. **描述開頭＝修修的 intro**（修修 2026-11-27：「你的 description 的前面介紹，其實就可以用我的 introduction 就好了」）：
+   - 取本集 TaskNote〈後製與上架〉`## Intro` 裡固定開場段之後的全部段落，也就是來賓介紹到結尾鉤子，原文照搬。
+   - 不另外生成 hook，也不套 `validate_description_hook` 的 200–320 字上限：那條上限是管 AI 寫的稿，
+     這段是他自己定稿、錄過音的文字。仍然要跑 `shared.ai_slop.slop_hits` 確認沒有 AI 腔。
+   - 他的 intro 還沒寫好時，才退回自己寫 hook：1–4 段、約 200–300 字，直接進入內容，不要「這集我請到…」，
+     不重述標題，要過 `validate_description_hook`。之後 intro 定稿了，就換成 intro。
+3. **組裝並寫進 release**：
+
+   ```python
+   import sys, json; sys.path.insert(0, ".")
+   from pathlib import Path
+   from agents.usopp.video_description import (validate_description_hook, resolve_chapters,
+       load_citations, build_description, load_footer)
+   from shared.release_store import get_release, update_target
+   ep = Path(r"<episode>")
+   hook = Path("intro-guest-paragraphs.txt").read_text(encoding="utf-8")  # 修修的 intro；退回自寫時改用 validate_description_hook(...)
+   pkg_path = Path(r"<vault packaging dir>/packages.json")  # 標題還沒 emit 時不存在，引用段先空著
+   cites = load_citations(json.loads(pkg_path.read_text(encoding="utf-8")), "full") if pkg_path.exists() else []
+   desc = build_description(hook, resolve_chapters(ep, "full"), cites, load_footer())
+   (ep / "final" / "description-full.txt").write_text(desc, encoding="utf-8")
+   # ↓ release 登錄之後才跑
+   target = next(t for t in get_release(ep.name, "full")["targets"] if t["platform"] == "youtube")
+   assert not (target.get("description") or "").strip(), "已有描述（可能是修修手改的），不要覆寫"
+   update_target(target["id"], description=desc)
+   ```
+
+   有一個子步驟失敗（例如 hook 被 `validate_description_hook` 退回），只重做那一步。
+4. 交給修修時告訴他描述已經在 `/bridge/publish/<episode>/full`，可以直接改。packaging 核准後如果他換了
+   標題，回頭看一次 hook 有沒有跟新標題重複；有就改 hook，不用整份重寫。
+
 ## S8F — 「定稿了」＝派工令（修修 2026-09-10 裁定：沒有按鈕）
 
 > 「完整版定稿之後，我不會按一個按鈕，我會直接跟你說已經定稿了。**現在不要有按鈕可以按了**，
@@ -1005,6 +1059,7 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  │
  ├─【第一批·平行】podcast 平台要的三樣（見〈封存後的先後順序〉）
  │     mp3（從 master.mp4 直接抽）＋ description（Intro 講稿＋章節＋固定段）＋ 標題（seal 前還沒出就現在出）
+ │     description 寫進 release target，修修在 packaging 頁直接改（見〈完整節目描述不等 packaging〉）
  │
  ├─ [第二批·序列·Resolve] publish_prep.py --cut full
  │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）
@@ -1051,7 +1106,7 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  ▼
 ■ 停點 3：packaging review（Bridge）
  ▼
- [序列] author_chapters.py --cut <每一支，含 full>（切章節；描述要帶時間戳）
+ [序列] author_chapters.py --cut <每一支精華>（切章節；描述要帶時間戳。full 已在 seal 後做過）
  publish_description.py → /bridge/publish/<ep>/<cut> → 上傳（**要他明確核准**）
 ```
 
@@ -1207,7 +1262,7 @@ queued 轉 ready；三張 1280×720 PNG、schema 與 composition receipt 仍要�
 長 highlight 縮圖中央必須是圖像素材，不是文字；人物／標題不得侵入保護區。到
 `/bridge/packaging/<episode-slug>` 給使用者選。
 
-Packaging 核准後自動產生可編輯 description 草稿；不能覆蓋非空人工稿。空白稿不能進 publish。
+完整節目的描述在 Editorial Master seal 後就平行寫好（見〈完整節目描述不等 packaging〉）；精華 cut 仍由 Packaging 核准後自動產生可編輯 description 草稿。兩者都不能覆蓋非空人工稿；空白稿不能進 publish。
 
 YouTube upload 必須取得針對 exact episode/cut 的明確核准。Worker 執行 OAuth preflight、進度落盤、
 resumable session、video-ID 去重、縮圖、zh-TW CC 與 reconciliation。影片存在但 CC 失敗只補字幕，
