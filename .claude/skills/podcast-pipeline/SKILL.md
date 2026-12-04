@@ -700,6 +700,48 @@ S3–S6 的 release 只涵蓋訪談本體，片頭片尾沒有字幕；這一步
 5. **修修會在重建後直接在 Resolve 改字幕（文字或時間），live 狀態才是權威**。為什麼：每次重建都必須
    重讀 live ST1；不可拿舊快照（包括 `--out-dir` 裡的 `.pre-snapshot.json`）重建，否則會無聲洗掉他的手改。
 
+### S7E 片頭片尾剪輯與音樂（修修 2026-12-04 定案，20261128 毛巾）
+
+修修也可能把 raw 片頭片尾直接丟給我剪，請我放到完整節目前後並上字幕、配音樂。
+規則是從 8 集舊 timeline 機器實測出來、再由他口頭定案的。數字與量法的細節記在
+`memory/claude/reference_podcast_intro_outro_music_rules.md`。**不要開舊 project 複製 clip**，照下面做。
+
+**剪 raw**
+
+- 依 TaskNote 講稿把 raw 切成段（P1…Pn、OUT），NG take 只留最後一次。
+- **拍手要挑掉**：修修的錄影協議是「拍手 → 段首重唸」。用 youtube-rough-cut 的偵測器
+  `agents/brook/youtube_video/rough_cut/claps.py` 的 `detect_file()` 找拍手，把拍手和它前面的 NG 一起剪掉，
+  不要自己用能量門檻另寫一套（2026-12-04 就是這樣漏掉一堆拍手）。
+- 放法：`DuplicateTimeline` 成 `<timeline> 含片頭片尾`（原 timeline 不動）→ 清空 V1／A1／ST1 →
+  片頭段、整段正片（整體後移）、片尾段依序 append → ST1 用絕對時間 SRT 重建。Resolve API 沒有 ripple，
+  只能清空重放。29.97 機位放 30 timeline 時長度依時間換算後取整（src × 1.001 無條件捨去）。
+- 片頭片尾人聲 +4.1 dB。
+
+**片頭**
+
+- **音樂第 0 格先出，0.5 秒（第 15 格）畫面和人聲才一起進**，開口前不留空鏡；P1 入點挑在開口前 1–2 格。
+- 片頭音樂放 A2 第 0 格，底音量 −17.647 dB；**開頭到人聲進來前比較大聲**（約 −3.9 dB），人聲一進就壓回底音量。
+  API 寫不了音量關鍵格，做法是把音樂拆兩段：`0–14` 設 −3.9 dB、`14–結尾` 設 −17.647，接縫加 4 格
+  `Cross Fade 0 dB`（alignment center）。
+- **片頭音樂必須在正片開始後淡出**，不能一路響下去：舊的 4847 格 Compound 後段是片尾才會出現的樂段，
+  放著不管就會在來賓講話底下多響 30 多秒（2026-12-04 我就這樣放錯，修修自己手動裁切淡出）。
+  淡出的位置舊集各不相同（正片開始後約 1–5 秒開始淡），目前由修修手動拉。
+- 修修之前幾集是用 Resolve 的 AI Remix 把音樂拉長；他之後可能做一個固定的 remix 版本給我直接用。
+  有那個檔之後，以那個檔為準、更新本節。
+
+**片尾**（全部對齊歌曲結尾；歌曲結尾＝timeline 結尾）
+
+1. 量「拜拜」那個字結束的 timeline 格：從原始機位音軌找最後一段高於底噪 12 dB 的 10 ms 窗格。
+2. 音樂結尾＝拜拜＋126 格；最後 126 格是拉高段（約 4.2 秒、+10 dB），接縫正好在拜拜。
+   做法同片頭：mp3 拆兩段，本體 −25 dB、開頭 69 格 `Cross Fade 0 dB`（alignment right）淡入；拉高段在 Resolve 設 −16.0 dB
+   （實際量到 −14.6，因為原曲尾巴本身會往下掉），接縫 12 格 crossfade。
+3. **畫面切在歌曲結尾前 80 格**——那是一記重拍，切點跟音樂拍點走，不跟拜拜走（拜拜→切點各集 35–50 格不等）。
+4. Resolve 把 mp3 當 23.976 fps，長度一樣會取整：拆段時挑「換算成 timeline 格幾乎是整數」的 src 起點，接縫才對得齊。
+
+**驗證**：用聽的不準，要算繪純音樂來比。`SetTrackEnable` 不影響算繪，要逐一 `SetClipEnabled(False)` A1 的 clip，
+算繪 mp4／H264（這台 Wave 格式拿不到 codec），量完復原、`SaveProject`。舊集 timeline 上的音量關鍵格
+`GetProperty("AudioVolume")` 讀不到，DRT 搬 Compound 也不會帶走，只能用算繪比對看出來。
+
 ### Editorial Master：approval → inspect → seal → verify
 
 Human approval 之前只能 `inspect`，不得自行傳 `--human-approved`。核准後 exact exporter route 是：
@@ -746,6 +788,32 @@ for b in text.strip().split('\n\n'):
 下會逐 byte 誤判，2026-09-04 就因此誤報過 3491 筆假陽性——一定要用上面這種 Python UTF-8 解碼的版本，
 且只掃 SRT 的文字行、不要連 timestamp 行的逗號（`00:00:00,000`）一起算進去）。列舉用的「、」
 （「國中、高中、大學」）不算違規；其餘任何標點都是清理沒跑到，seal 前先處理，不要留到封存後才發現。
+
+### 封存後的先後順序（修修 2026-12-04 裁決）
+
+> 「Editorial Master 確定之後，最緊要的是做標題、節目敘述以及 MP3，我要先上傳到 Podcast 平台上面；
+> 接下來才是 export MP4 跟做封面。」
+
+封存＋`verify --live` 一過，**同一輪、不問**，第一批三件平行：
+
+1. **MP3**——直接從 `master.mp4` 抽，不等 Resolve 算上傳版 mp4（mp4 要算十幾分鐘，mp3 一分鐘）：
+
+   ```powershell
+   E:\nakama\.venv-v2\Scripts\python.exe -c "import sys; sys.path.insert(0,'.'); from pathlib import Path; from scripts.publish_prep import _extract_podcast_mp3, _master_media; ep=Path(r'<episode>'); print(_extract_podcast_mp3(_master_media(ep), ep/'final'/(ep.name+'.mp3')))"
+   ```
+
+   之後 `publish_prep --cut full` 會再抽一次同一份（原子覆寫、內容相同），不衝突。
+2. **節目敘述（description）**——**跟標題無關，不要等標題**。開頭就是本集 TaskNote `## Intro` 講稿，
+   去掉第一段固定開場（「大家好！歡迎收聽…」），從「今天邀請到的來賓…」那段起**原文照放**；接著是
+   章節（`author_chapters.py --cut full`，切章是語意工作，派 subagent 讀完整 master.srt）；最後是固定段，
+   照上一集已上架完整版的 footer（2026-12-04 以 20261118 楊智鈞為準；`agents/usopp/video_description.py`
+   的 `load_footer()` 範本的訂閱連結是另一個頻道，不要直接用）。落檔 `<episode>\final\description-full.txt`。
+   Outro 講稿若答應「連結放在敘述區」（來賓的諮詢、講座、新書連結），那些網址**我沒有**——列出來問修修，
+   不要猜、不要留 `{{TODO}}` 上架。
+3. **標題**——`title-brainstorm --cut-id full` → emit，標題先出、先回報。
+
+第二批：上傳版 mp4（`publish_prep --cut full`，碰 Resolve）與封面（`thumbnail-brainstorm`）。
+精華開採不依賴以上任何一件，封存後就可以同時開跑。
 
 ### 定稿後立刻出完整版上傳檔＋上傳字幕（修修 2026-10-26 裁決）
 
@@ -869,11 +937,14 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
 ```
 Editorial Master 封存
  │
- ├─ [序列·Resolve] publish_prep.py --cut full —— 定稿後立刻出，不等任何人
- │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）＋ <episode>.mp3（podcast）
+ ├─【第一批·平行】podcast 平台要的三樣（見〈封存後的先後順序〉）
+ │     mp3（從 master.mp4 直接抽）＋ description（Intro 講稿＋章節＋固定段）＋ 標題
  │
- ├─【平行】完整節目 packaging（S7P）—— 一路跑到 gate，中間不要停下來問
- │     title-brainstorm --cut-id full → emit_packages
+ ├─ [第二批·序列·Resolve] publish_prep.py --cut full
+ │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）
+ │
+ ├─【第二批·平行】完整節目封面（S7P）—— 一路跑到 gate，中間不要停下來問
+ │     thumbnail-brainstorm（吃第一批已 emit 的標題）
  │     cutout 抽格（麥克風能量取窗 → blendshape → vision 複驗）→ face_measure --write
  │     ⇒ 到 `/bridge/packaging/<slug>` **為止**；標題／臉／大字他在 gate 上挑，不在對話裡問
  ▼
