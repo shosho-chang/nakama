@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -28,6 +29,9 @@ GEO = hw.Geo(
 )
 
 
+NCCU = hw.WatchArea("政大一街一帶", (24.9866, 121.5860), 700, ("政大一街", "政大二街"))
+
+
 def _criteria(**over) -> hw.HomeCriteria:
     base = dict(
         districts=("文山區",),
@@ -36,6 +40,7 @@ def _criteria(**over) -> hw.HomeCriteria:
         price_max=5000,
         watch_communities=("敦南山林",),
         watch_price_max=6500,
+        watch_areas=(NCCU,),
         mrt_walk_m=800,
         river_near_m=600,
         focus_stations=("木柵", "動物園"),
@@ -186,6 +191,33 @@ def test_watch_guess_by_location():
     assert any(ch.text.startswith("可能是敦南山林") for ch in a["sinyi:unnamed"].chips)
     assert a["sinyi:other"].tier != hw.TIER_WATCH  # 寫了別的社區名的不算
     assert a["sinyi:away"].tier != hw.TIER_WATCH
+
+
+def test_watch_area_by_coords_and_keywords():
+    """修修 2026-12-04：政大一街附近的獨棟、別墅也進優先追蹤（座標半徑內，或沒座標看地址）。"""
+    c = _criteria()
+    # 好房網 6899168 政大質感車庫美墅（2026-12-04 實際座標），離中心約 510m
+    near = _listing(
+        source="housefun",
+        listing_id="6899168",
+        title="政大質感車庫美墅 政大附中美墅",
+        address="台北市文山區政大一街",
+        lat=24.9851639872201,
+        lng=121.581213129523,
+    )
+    a = hw.assess(near, c, GEO)
+    assert a.tier == hw.TIER_WATCH
+    assert "關注區域：政大一街一帶" in [ch.text for ch in a.chips]
+    # 沒座標（591 列表）但地址寫政大二街 → 也算；超預算到 watch_price_max 也照列
+    no_geo = _listing(source="591", listing_id="1", address="政大二街", lat=None, lng=None)
+    assert hw.is_watched(no_geo, c) == "政大一街一帶"
+    assert hw.passes(replace(no_geo, price=5800), c)
+    # 標題寫「政大」但在木新路河堤（離中心 1.5km）→ 不算
+    river = _listing(title="政大河堤漂亮美居", lat=24.9839531161, lng=121.570633021)
+    assert hw.is_watched(river, c) is None
+    # 有座標就以座標為準，地址關鍵字不再救
+    assert hw.is_watched(replace(river, address="政大一街"), c) is None
+    assert c.fetch_price_max == 6500
 
 
 def test_unit_groups_merge_same_house_across_sites():
