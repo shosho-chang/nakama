@@ -3401,3 +3401,66 @@ def test_a_non_timeout_failure_never_gets_the_restart_advice(
     assert "再按一次不會過" in timed_out["message"]
     # 2026-12-04：改指向重啟腳本——只停 watcher 再手動重起，容易多開一份搶同一份工作。
     assert r"scripts\restart_thousand_sunny.ps1" in timed_out["error_detail"]
+
+
+def _recipe_picking_title(rank: int, package: dict) -> dict:
+    return {
+        "title_rank": rank,
+        "host_cutout": package["host_cutout"],
+        "guest_cutout": package["guest_cutout"],
+        "big_text": ["對齊靈魂才能", "順流致富"],
+        "highlight_text": "順流致富",
+        "requested_at": "2026-12-04T10:37:32+00:00",
+    }
+
+
+def test_package_card_and_upload_title_follow_the_recipe_title(client, vault, monkeypatch):
+    """封面 1 的配方選了標題 #3：卡片與上架標題都要是 #3，不是 package 編號同號的 #1。
+
+    修修 2026-12-04（20261128 毛巾）：在封面 1 存配方選了第 4 條標題，卡片底下仍顯示第 1 條，
+    Approve 也會把第 1 條寫進上架資料。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.schemas.packaging import PackagesFileV1
+
+    path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "packages.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    cut = payload["cuts"][0]
+    package = next(p for p in cut["packages"] if p["title_rank"] == 1)
+    package["render_recipe"] = _recipe_picking_title(3, package)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    title_3 = next(t["text"] for t in cut["titles"] if t["rank"] == 3)
+    title_1 = next(t["text"] for t in cut["titles"] if t["rank"] == 1)
+
+    board = client.get(f"/bridge/packaging/20260723-xieboran?cut={cut['cut_id']}")
+    assert board.status_code == 200
+    card = board.text.split('data-package-thumbnail-rank="1"', 1)[1].split("</label>", 1)[0]
+    assert title_3 in card
+    assert title_1 not in card
+
+    written = {}
+    monkeypatch.setattr(pkg_module, "update_target", lambda tid, **f: written.update(f))
+    release = {"targets": [{"id": 7, "platform": "youtube", "status": "draft"}]}
+    pkg_module._apply_packaging_to_release(
+        PackagesFileV1.model_validate(payload), cut["cut_id"], 1, release
+    )
+    assert written["title"] == title_3
+    assert written["thumbnail_path"] == package["thumbnail_png"]
+
+
+def test_upload_title_falls_back_to_package_rank_without_recipe(monkeypatch, vault):
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.schemas.packaging import PackagesFileV1
+
+    path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "packages.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    cut = payload["cuts"][0]
+    for p in cut["packages"]:
+        p["render_recipe"] = None
+    written = {}
+    monkeypatch.setattr(pkg_module, "update_target", lambda tid, **f: written.update(f))
+    release = {"targets": [{"id": 7, "platform": "youtube", "status": "draft"}]}
+    pkg_module._apply_packaging_to_release(
+        PackagesFileV1.model_validate(payload), cut["cut_id"], 2, release
+    )
+    assert written["title"] == next(t["text"] for t in cut["titles"] if t["rank"] == 2)

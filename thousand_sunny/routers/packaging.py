@@ -632,7 +632,9 @@ def _board_context(episode_slug: str) -> dict:
             package_views.append(
                 {
                     "pkg": package,
-                    "title": titles_by_rank.get(package.title_rank),
+                    # 卡片顯示的是這包「配方裡選的那條標題」，不是 package 編號同號的標題
+                    # ——修修 2026-12-04（20261128 毛巾）在封面 1 選了標題 #4，卡片還是 #1。
+                    "title": titles_by_rank.get(_package_title_rank(package, editor_recipe)),
                     "editor_recipe": editor_recipe,
                     "recipe_state": _recipe_render_state(
                         package.render_recipe, package.thumbnail_png
@@ -1453,17 +1455,32 @@ def _apply_packaging_to_release(
     if target["status"] in {"uploading", "uploaded", "published"}:
         raise HTTPException(status_code=409, detail="影片已進入上傳流程，不能更換 Packaging")
     title_by_rank = {row.rank: row.text for row in cut.titles}
-    if primary_package not in title_by_rank:
-        raise HTTPException(status_code=409, detail="primary package 的標題不存在")
-    fields = {"title": title_by_rank[primary_package]}
+    selected_package = None
     if cut.format == "long":
         selected_package = next(
             (row for row in cut.packages if row.title_rank == primary_package), None
         )
         if selected_package is None:
             raise HTTPException(status_code=409, detail="primary package 不存在")
+    # 上架標題跟卡片一樣，以配方裡選的那條為準（package 編號只是封面 1／2／3）。
+    title_rank = (
+        _package_title_rank(selected_package, selected_package.render_recipe)
+        if selected_package is not None
+        else primary_package
+    )
+    if title_rank not in title_by_rank:
+        raise HTTPException(status_code=409, detail="primary package 的標題不存在")
+    fields = {"title": title_by_rank[title_rank]}
+    if selected_package is not None:
         fields["thumbnail_path"] = selected_package.thumbnail_png
     update_target(target["id"], **fields)
+
+
+def _package_title_rank(package, recipe) -> int:
+    """這包封面配的是哪一條標題：配方有選就用配方的，沒有才退回 package 編號。"""
+    if recipe is not None and getattr(recipe, "title_rank", None):
+        return int(recipe.title_rank)
+    return int(package.title_rank)
 
 
 @page_router.get("", response_class=HTMLResponse)
