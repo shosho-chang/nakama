@@ -5,7 +5,7 @@ Coverage:
 - guest_cutout.sample：機位驗證 fail loud（占比不足 → ValueError、funnel 不被呼叫）
 - guest_cutout.sample happy path：驗證過 → funnel 收到 window、回傳 JSON-ready dicts
 - guest_cutout.finalize：檔名 = cutout_filename("guest", i, emotion)、落 vault podcast 目錄
-- render_still.ensure_recipe_supported：youtube_book fail loud 附指引、未知配方 ValueError
+- render_still.ensure_recipe_supported：youtube_book／youtube_explanation fail loud 指向 youtube-packaging、未知配方 ValueError
 - attach_packages：中間態 packages.json 回填 3 package → 整檔過 S1 validator、雙落點
 - attach_packages：CJK PNG 檔名被 schema 擋（整檔驗證 → 兩份都不落）
 - thumbnail_playbook：PlaybookPairing 帶 why_they_pair 且 compact formatter 有印
@@ -612,9 +612,10 @@ def test_sample_memo_mode_tampered_evidence_aborts_before_funnel(monkeypatch, tm
 # ---------------------------------------------------------------------------
 
 
-def test_youtube_book_fails_loud_with_guidance():
-    with pytest.raises(NotImplementedError, match="Attachments/cutouts/reference/youtube_book"):
-        render_still.ensure_recipe_supported("youtube_book")
+@pytest.mark.parametrize("recipe", ["youtube_book", "youtube_explanation"])
+def test_youtube_main_channel_recipes_point_to_youtube_packaging(recipe):
+    with pytest.raises(NotImplementedError, match="youtube-packaging"):
+        render_still.ensure_recipe_supported(recipe)
 
 
 def test_unknown_recipe_rejected():
@@ -1043,6 +1044,8 @@ def test_attach_full_program_recipe_keeps_book_cover_and_marks_delivered_png(mon
                         "guest_x_pct": -21.08,
                         "guest_y_pct": -0.12,
                         "title_max_width": 580,
+                        "title_font_px": 132,
+                        "title_font_weight": "extrabold",
                         "text_center_pct": 48.5,
                         "text_top_pct": 44,
                         "book_cover_opacity": 0.38,
@@ -1085,6 +1088,8 @@ def test_attach_full_program_recipe_keeps_book_cover_and_marks_delivered_png(mon
         assert recipe.book_cover_height_pct == 94
         assert (recipe.book_cover_x_pct, recipe.book_cover_y_pct) == (55.5, 48)
         assert (recipe.text_center_pct, recipe.text_top_pct) == (48.5, 44)
+        assert recipe.title_font_px == 132
+        assert recipe.title_font_weight == "extrabold"
         # 這份配方就是這張圖的配方：已出圖，watcher 不該再接手
         assert recipe.rendered_png == package.thumbnail_png
         assert recipe.geometry is not None and not recipe.geometry_manual
@@ -1127,6 +1132,7 @@ def test_render_request_rerenders_textonly_after_highlight_padding_converges(mon
                             "big_text": ["真的讀進去", "才是你的"],
                             "highlight_text": "讀進去",
                             "guest_credit": "作者",
+                            "title_font_px": 148,
                             "requested_at": "2026-10-09T10:00:00+00:00",
                             "rendered_png": None,
                         },
@@ -1154,6 +1160,8 @@ def test_render_request_rerenders_textonly_after_highlight_padding_converges(mon
     monkeypatch.setattr(render_request, "_measure_highlight", lambda png: next(gaps))
 
     renders: list[tuple[str, list]] = []
+    font_px: set = set()
+    font_weight: set = set()
 
     def fake_run(command):
         joined = " ".join(command)
@@ -1162,6 +1170,8 @@ def test_render_request_rerenders_textonly_after_highlight_padding_converges(mon
             dest = Path(command[command.index("--out") + 1])
             dest.write_bytes(b"png")
             renders.append((dest.name, spec["variables"]["highlight_pad"]))
+            font_px.add(spec["variables"]["title_font_px"])
+            font_weight.add(spec["variables"]["title_font_weight"])
             return SimpleNamespace(returncode=0, stderr="", stdout="")
         if "occlusion_check.py" in joined:
             return SimpleNamespace(returncode=0, stderr="", stdout="左遮 0px² 右遮 0px²\nPASS\n")
@@ -1190,6 +1200,9 @@ def test_render_request_rerenders_textonly_after_highlight_padding_converges(mon
     final_textonly = [pad for name, pad in renders if name == "_textonly-req-full.png"][-1]
     assert final_full, "橘框收斂應該改過 padding（否則這個測試沒測到東西）"
     assert final_textonly == final_full
+    # gate 上用滾輪調的字級，成品與 text-only 對照圖都要照用
+    assert font_px == {148}
+    assert font_weight == {"bold"}  # 配方沒寫字重＝預設粗體
 
 
 @pytest.mark.parametrize("failure", ["missing-sidecar", "png-tamper", "asset-path-drift"])
