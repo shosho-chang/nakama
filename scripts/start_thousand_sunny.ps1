@@ -5,7 +5,10 @@
 # Logs to E:\nakama\logs\thousand-sunny.log (append).
 #
 # Manual run: powershell -ExecutionPolicy Bypass -File E:\nakama\scripts\start_thousand_sunny.ps1
-# Stop:      Stop-ScheduledTask -TaskName 'Nakama-ThousandSunny'  (or taskkill /F /IM python.exe)
+# 重啟／停止：scripts\restart_thousand_sunny.ps1（加 -StopOnly 只停不起）。
+#   Stop-ScheduledTask 碰不到已經在跑的行程（這支 Start-Process 完就結束了），
+#   `taskkill /IM python.exe` 會連別的 worktree、別的工具一起殺掉——兩個都不要用。
+# 三支行程的 PID 記在 logs\thousand-sunny.pids.json，重啟腳本靠它找人。
 
 $ErrorActionPreference = 'Stop'
 
@@ -22,8 +25,22 @@ $appPy = if ($env:NAKAMA_APP_PYTHON) { $env:NAKAMA_APP_PYTHON } else { 'C:\Pytho
 $resolvePy = if ($env:NAKAMA_RESOLVE_PYTHON) { $env:NAKAMA_RESOLVE_PYTHON } else { 'E:\nakama\.venv-v2\Scripts\python.exe' }
 $logDir = Join-Path $repo 'logs'
 $logFile = Join-Path $logDir 'thousand-sunny.log'
+$pidFile = Join-Path $logDir 'thousand-sunny.pids.json'
+$started = New-Object System.Collections.ArrayList
 
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+
+# 每起一支就重寫一次紀錄檔：中途失敗時，已經起來的那幾支也找得到。
+# restart_thousand_sunny.ps1 讀這個檔；role 名稱兩邊要一致。
+function Save-StartedPid([string]$Role, $Process) {
+    [void]$started.Add([ordered]@{ role = $Role; pid = $Process.Id })
+    $record = [ordered]@{
+        started_at = (Get-Date).ToString('o')
+        processes  = @($started)
+    }
+    $json = ConvertTo-Json -InputObject $record -Depth 4
+    [System.IO.File]::WriteAllText($pidFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+}
 
 Set-Location $repo
 
@@ -50,13 +67,15 @@ $args = @(
     '--host', '127.0.0.1',
     '--port', '8000'
 )
-Start-Process -FilePath $appPy `
+$bridgeProc = Start-Process -FilePath $appPy `
     -ArgumentList $args `
     -WorkingDirectory $repo `
     -RedirectStandardOutput $logFile `
     -RedirectStandardError (Join-Path $logDir 'thousand-sunny.err.log') `
     -WindowStyle Hidden `
-    -NoNewWindow:$false
+    -NoNewWindow:$false `
+    -PassThru
+Save-StartedPid 'bridge' $bridgeProc
 
 # --- packaging desktop worker ------------------------------------------------
 # 兩種不依賴 Resolve ABI 的工作共用 render watcher：
@@ -66,13 +85,15 @@ Start-Process -FilePath $appPy `
 # Finished-cut revision 由下方 Python 3.12（.venv-v2，見上方 $resolvePy 註解）supervisor
 # 獨佔，避免 fusionscript ABI 錯誤與雙重消費。
 $watcherArgs = @('scripts/render_watcher.py', '--interval', '5')
-Start-Process -FilePath $appPy `
+$renderProc = Start-Process -FilePath $appPy `
     -ArgumentList $watcherArgs `
     -WorkingDirectory $repo `
     -RedirectStandardOutput (Join-Path $logDir 'render-watcher.out.log') `
     -RedirectStandardError (Join-Path $logDir 'render-watcher.err.log') `
     -WindowStyle Hidden `
-    -NoNewWindow:$false
+    -NoNewWindow:$false `
+    -PassThru
+Save-StartedPid 'render-watcher' $renderProc
 
 # --- finished-cut revision worker (Resolve/Fusion cp312 ABI) -----------------
 # 只查檔案存在不夠——2026-08-31 就出過 .venv-v2 檔案都在、但 pyvenv.cfg 壞掉
@@ -86,10 +107,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "Resolve 直譯器起不來（venv 可能壞了，跑 scripts\repair_venv_v2.ps1）: $resolvePy"
 }
 $finishedWatcherArgs = @('scripts/finished_review_watcher.py', '--interval', '5')
-Start-Process -FilePath $resolvePy `
+$finishedProc = Start-Process -FilePath $resolvePy `
     -ArgumentList $finishedWatcherArgs `
     -WorkingDirectory $repo `
     -RedirectStandardOutput (Join-Path $logDir 'finished-review-watcher.out.log') `
     -RedirectStandardError (Join-Path $logDir 'finished-review-watcher.err.log') `
     -WindowStyle Hidden `
-    -NoNewWindow:$false
+    -NoNewWindow:$false `
+    -PassThru
+Save-StartedPid 'finished-review-watcher' $finishedProc
