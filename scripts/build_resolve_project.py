@@ -16,9 +16,16 @@ project 名稱 = episode 資料夾名（如「20260723 謝伯讓」），timelin
 - 主影片選擇：episode 根目錄的 `Default_*.mp4`（program feed），沒有則取
   Video/ 中時長最接近字幕音檔的檔案；`--video` 可覆寫
 
+- 字幕待確認 marker（ADR-063 v2/v3）：release 把「沒有任何來源支持的 Memo 文字」
+  列進 review_items（v3 畫面上已換成最接近雙 ASR 的校對候選；marker note 第一行
+  「畫面字幕」、有 Reader C 提案就加「判讀」）——完整建立時在**主影片 media-pool
+  clip** 上打紅色 clip marker（不是 timeline marker：修修會剪 timeline，clip marker
+  跟著素材走）；既有專案用 `--review-markers` 只補 marker
+
 用法：
     python scripts/build_resolve_project.py "G:/footages/20260723 謝伯讓"
     python scripts/build_resolve_project.py <episode> --video <path> --dry-run
+    python scripts/build_resolve_project.py <episode> --review-markers
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ import argparse
 import hashlib
 import json
 import logging
+import math
 import os
 import subprocess
 import sys
@@ -38,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agents.brook.script_video.subtitle_handoff import (  # noqa: E402
     HASH_BOUND_RELEASE_MODES,
+    Stage5MemoDualAuditReleaseHandoff,
     Stage5SubtitleContractError,
     Stage5SubtitleRequest,
     Stage5SubtitleSelection,
@@ -309,6 +318,147 @@ def _probe(path: Path) -> dict:
     }
 
 
+REVIEW_MARKER_COLOR = "Red"
+REVIEW_MARKER_PREFIX = "字幕待確認 cue "
+
+
+def review_marker_specs(review_items: list[dict] | tuple[dict, ...], fps: float) -> list[dict]:
+    """Release v2/v3 `review_items` → main-video clip marker specs (pure; unit-tested).
+
+    Frame = round(start_ms × fps / 1000) on the main-video clip's own frame clock;
+    the main video and normalized.wav share their start point (修修 2026-07-25), so
+    release cue times map straight onto the source clip.  Duration covers at least
+    the flagged cue span (≥ 1 frame).
+    """
+    if not fps or fps <= 0:
+        raise ValueError(f"marker fps must be positive: {fps!r}")
+    specs: list[dict] = []
+    for item in review_items:
+        start_ms, end_ms = item["start_ms"], item["end_ms"]
+        frame = round(start_ms * fps / 1000)
+        end_frame = math.ceil(end_ms * fps / 1000)
+        cues = item["cue_numbers"]
+        cue_label = str(cues[0]) if len(cues) == 1 else f"{cues[0]}-{cues[-1]}"
+        lines = [
+            f"Memo：{item['original']}",
+            f"校對：{'／'.join(item['candidates']) or '（無候選）'}",
+            f"Faster：{item['faster_observation'] or '（無語音）'}",
+            f"Qwen：{item['qwen_observation'] or '（無語音）'}",
+        ]
+        # v3：畫面上實際顯示的字（校對候選或 Memo）放第一行；Reader C 有提案就附上。
+        if "shown_text" in item:
+            lines.insert(0, f"畫面字幕：{item['shown_text']}")
+        if item.get("reading_proposed"):
+            lines.append(f"判讀：{item['reading_proposed']} ({item['reading_confidence']})")
+        note = "\n".join(lines)
+        specs.append(
+            {
+                "frame": frame,
+                "color": REVIEW_MARKER_COLOR,
+                "name": f"{REVIEW_MARKER_PREFIX}{cue_label}",
+                "note": note,
+                "duration": max(1, end_frame - frame),
+                "custom_data": item["component_id"],
+            }
+        )
+    return specs
+
+
+def _release_review_items(subtitle: Stage5SubtitleSelection) -> tuple[dict, ...]:
+    """v2/v3 release 的待確認清單；v1／degraded／legacy 一律沒有。"""
+    handoff = subtitle.handoff
+    if not isinstance(handoff, Stage5MemoDualAuditReleaseHandoff):
+        return ()
+    return handoff.review_items
+
+
+def _clip_fps(item, project) -> float:
+    """主影片 clip 自己的幀率；讀不到退回 timeline 幀率。"""
+    for raw in (
+        (item.GetClipProperty("FPS") if item else None),
+        project.GetSetting("timelineFrameRate"),
+    ):
+        try:
+            fps = float(str(raw).split()[0])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if fps > 0:
+            return fps
+    raise SystemExit("讀不到主影片與 timeline 的幀率，無法換算 marker 位置")
+
+
+def add_review_markers(project, main_item, review_items) -> dict:
+    """在主影片 media-pool clip 上打「字幕待確認」marker（冪等：同 frame 已有就跳過）。"""
+    if not review_items:
+        return {"review_items": 0, "markers_added": 0, "markers_existing": 0}
+    if main_item is None:
+        raise SystemExit("找不到主影片的 media-pool clip，無法打字幕待確認 marker")
+    fps = _clip_fps(main_item, project)
+    existing = set((main_item.GetMarkers() or {}).keys())
+    added = skipped = 0
+    for spec in review_marker_specs(review_items, fps):
+        if spec["frame"] in existing:
+            skipped += 1
+            continue
+        ok = main_item.AddMarker(
+            spec["frame"],
+            spec["color"],
+            spec["name"],
+            spec["note"],
+            spec["duration"],
+            spec["custom_data"],
+        )
+        if not ok:
+            raise SystemExit(f"字幕待確認 marker 打不上去：{spec['name']}（frame {spec['frame']}）")
+        existing.add(spec["frame"])
+        added += 1
+    logger.info(f"字幕待確認 marker：新增 {added}、已存在 {skipped}（共 {len(review_items)} 處）")
+    return {"review_items": len(review_items), "markers_added": added, "markers_existing": skipped}
+
+
+def _find_media_pool_item(folder, path: Path):
+    """遞迴找 file path 等於 `path` 的 media-pool clip。"""
+    target = os.path.normcase(str(path.resolve()))
+    for clip in folder.GetClipList() or []:
+        clip_path = clip.GetClipProperty("File Path") or ""
+        if clip_path and os.path.normcase(str(Path(clip_path).resolve())) == target:
+            return clip
+    for sub in folder.GetSubFolderList() or []:
+        found = _find_media_pool_item(sub, path)
+        if found is not None:
+            return found
+    return None
+
+
+def review_markers_only(
+    episode_dir: Path,
+    *,
+    video: Path | None = None,
+    subtitle_request: Stage5SubtitleRequest | None = None,
+) -> dict:
+    """既有專案只補字幕待確認 marker——不建 project、不動 timeline。"""
+    subtitle = (subtitle_request or Stage5SubtitleRequest()).open(episode_dir)
+    review_items = _release_review_items(subtitle)
+    project_name = episode_dir.name
+    if not review_items:
+        logger.info("這份 release 沒有字幕待確認項目（v1 release 或零待確認）")
+        return {"project": project_name, "status": "no-review-items", "review_items": 0}
+    main_video = find_main_video(episode_dir, video)
+    resolve = connect_resolve()
+    pm = resolve.GetProjectManager()
+    project = pm.GetCurrentProject()
+    if project is None or project.GetName() != project_name:
+        project = pm.LoadProject(project_name)
+    if project is None:
+        raise SystemExit(
+            f"project「{project_name}」不存在，先跑完整建立（--review-markers 不建專案）"
+        )
+    main_item = _find_media_pool_item(project.GetMediaPool().GetRootFolder(), main_video)
+    result = add_review_markers(project, main_item, review_items)
+    pm.SaveProject()
+    return {"project": project_name, "status": "review-markers", **result}
+
+
 def _normalized_audio(episode_dir: Path) -> Path | None:
     """episode 根目錄的 normalized.wav（audio-prep 產出、與原始錄影同起點）。"""
     p = episode_dir / "normalized.wav"
@@ -449,6 +599,7 @@ def build_project(
         "timeline_audio": str(normalized) if normalized else "（影片內嵌音軌）",
         "cameras": [str(p) for p in cameras],
         "audio_files": [str(p) for p in audio_files],
+        "review_items": len(_release_review_items(subtitle)),
     }
     logger.info(f"計畫: {json.dumps(plan, ensure_ascii=False, indent=2)}")
     if dry_run:
@@ -570,6 +721,7 @@ def build_project(
             "請在 Resolve 對它右鍵 → Insert Selected Subtitles to Timeline"
         )
 
+    review = add_review_markers(project, main_items[0], _release_review_items(subtitle))
     pm.SaveProject()
     if subtitle_ok:
         _write_resolve_lineage_receipt(
@@ -582,7 +734,12 @@ def build_project(
         f"完成: project「{project_name}」/ timeline 就緒"
         f"（字幕 {'已上軌' if subtitle_ok else '需手動插入'}）"
     )
-    return {**plan, "status": "created", "subtitle_on_timeline": subtitle_ok}
+    return {
+        **plan,
+        "status": "created",
+        "subtitle_on_timeline": subtitle_ok,
+        "review_markers": review,
+    }
 
 
 def _refuse_if_hand_edited(episode_dir: Path, timeline) -> None:
@@ -843,6 +1000,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="既有 timeline 的音軌換成 normalized.wav（移除影片內嵌音軌）",
     )
     parser.add_argument(
+        "--review-markers",
+        action="store_true",
+        help=(
+            "只在既有專案的主影片 clip 補「字幕待確認」marker（release v2/v3 review_items；"
+            "不建專案、專案不存在就拒絕）"
+        ),
+    )
+    parser.add_argument(
         "--make-template",
         action="store_true",
         help="從此 episode 已套好字幕樣式的 timeline 產生 DRT 樣式模板（一次性）",
@@ -881,6 +1046,12 @@ def main(argv: list[str] | None = None) -> int:
         result = swap_audio(episode_dir)
     elif args.refresh_subtitles:
         result = refresh_subtitles(episode_dir, subtitle_request=args.subtitle_request)
+    elif args.review_markers:
+        result = review_markers_only(
+            episode_dir,
+            video=Path(args.video) if args.video else None,
+            subtitle_request=args.subtitle_request,
+        )
     else:
         result = build_project(
             episode_dir,

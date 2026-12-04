@@ -67,6 +67,11 @@ consumer 已切換；缺少／stale／tampered receipt 一律 fail closed，不�
   「可以直接這麼做嗎」**——授權明明已經在使用者最初那句「跑這集」裡給了。看到這句仍然想確認，代表在
   自我懷疑，不是規則不夠清楚：**不要問，直接做，出事再停**。
 - 雙 text audit 或雙 ASR 的一般衝突不是 human gate：保留 Memo 原文、寫入 ledger、繼續。
+  Release v2（ADR-063 2026-12-04 修訂）起，「兩份 audit 都標記、兩家 ASR 都不支持 Memo」的項目
+  列進 ledger 的 `review_items`，Resolve 建置時在主影片 clip 打紅色「字幕待確認」marker，由修修在
+  既有的 Resolve 校對中處理——**不是停線 gate**。Release v3（新集預設）同一批項目畫面上直接顯示
+  最接近兩家 ASR 的校對候選（不再顯示已知錯的 Memo），Reader C `high` 且有 ASR 聽到的讀法直接換字、
+  不留 marker；Reader C 也是 agent-owned deterministic step，不是 human gate。
 - 之後的人類 gate 依序是 Highlight shortlist、finished-cut review、packaging review、explicit YouTube
   upload approval。
 
@@ -79,7 +84,7 @@ consumer 已切換；缺少／stale／tampered receipt 一律 fail closed，不�
 | S2 NORMALIZED | `normalized.wav` + `normalized-handoff.v1.json` exact-match | 可識別 E2E 命令即 Auphonic GO |
 | S3 MEMO | bundled Memo recognition、cue repair/QC、agent-quorum acceptance 完成 | 只有 catastrophic coverage/timebase |
 | S4 TEXT AUDIT | 兩份獨立全文 audit 完整且 source-bound | 無普通人工 gate |
-| S5 MAJOR AUDIO | 所有 major-risk components 有 Faster＋Qwen evidence；衝突 retain Memo | 無普通人工 gate |
+| S5 MAJOR AUDIO | v2：所有 unresolved components（major＋non-major）有 Faster＋Qwen evidence；兩家偏好同一候選才換字、零支持標記待確認、其餘 retain Memo（v1 舊集：只 major）。v3（新集預設）再加 Reader C 聽讀判斷：待確認單句先顯示最接近的候選；`high`＋ASR 有聽到才換字 | 無普通人工 gate |
 | S6 RELEASE | release／ledger／manifest／handoff hash-bound，fresh replay byte-identical | 無普通人工 gate |
 | S7 RESOLVE | project/timeline 建立，字幕 handoff exact-copy | 非字幕 GUI requirement 不算 editorial gate |
 | S7E EDITORIAL MASTER | Intro/Outro 剪入且字幕已上 ST1 並逐句驗證（[§S7E Intro／Outro 字幕上軌](#s7e-introoutro-字幕上軌)）、完整節目人工剪輯、master media/SRT/receipt hash-bound | **Editorial Master approval** |
@@ -202,8 +207,13 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py init `
   --path text_corrected_srt="<relative-path>" `
   --path text_arbitration_ledger="<relative-path>" `
   --path unresolved_components="<relative-path>" `
-  --path audio_decisions="<relative-path>"
+  --path audio_decisions="<relative-path>" `
+  --path audio_reading="<relative-path>"
 ```
+
+新 request 預設帶 `audio_reading`（Reader C 的輸出，預設
+`subtitle-work/memo-dual-audit-v1/audio-reading.json`）＝ release v3。只有重建 v1／v2 舊集才加
+`--without-audio-reading`（舊 request 沒有這個 role，照原樣 replay）。
 
 `init` 預設 request 是 `<episode>/subtitle-release-request.v1.json`、output directory 是
 `<episode>/subtitle-release/memo-dual-audit-v1/`。所有 `--path` 都是 episode-root-contained relative path；
@@ -229,9 +239,13 @@ awaiting_memo_acceptance
 awaiting_text_audits
 awaiting_arbitration
 awaiting_major_dual_asr
+awaiting_audio_reading
 ready_to_finalize
 complete
 ```
+
+`awaiting_audio_reading` 只出現在 v3 request（有 `audio_reading` role）；舊 request 從
+`awaiting_major_dual_asr` 直接到 `ready_to_finalize`。
 
 `status` pending exit code 是 3，ready／complete 是 0，fatal contract／drift 是 2。Exit 3 代表執行其列出的
 下一項 deterministic work；不能退回 Formal V2，也不能把 pending 當失敗。
@@ -274,13 +288,44 @@ Importer 必須從 exact raw audit record derive proposals 與 risk metadata；�
 
 ### Major-risk dual ASR
 
-每個 `major_risk=true` component 都切成綁 normalized-audio hash、target window 與 context 的 immutable
-PCM clip。分別執行 Faster-Whisper 與 Qwen3-ASR，保存 raw output、execution identity、Recognition
-Evidence 與 replay。數字／否定／單位／日期／跨 cue 修改要求兩家 audio evidence 一致；專名只可在
-audio observation 加 enrolled reference 唯一對應時接受。
+Release v2（`memo-dual-audit-release-v2`，ADR-063 2026-12-04 修訂；新集預設）：**每個** unresolved
+component——major 與 non-major 都算——都切成綁 normalized-audio hash、target window 與 context 的
+immutable PCM clip。分別執行 Faster-Whisper 與 Qwen3-ASR，保存 raw output、execution identity、
+Recognition Evidence 與 replay。（v1 舊集只切 `major_risk=true`，non-major 一律保留 Memo、沒有音檔；
+已完成的 v1 集照舊 replay，不重跑。）
 
-任何 dual-ASR 衝突保留 Memo 原文；non-major unresolved 也明示保留 Memo。兩者都寫 ledger 後繼續，
-不可由文字猜改或把普通衝突轉成人工逐句 gate。
+兩家 ASR 都吐簡體、Memo／候選是繁體，所以比對先過 tolerant normalization：OpenCC `s2tw`（字元轉換，
+不是 `s2twp`）→ NFKC → casefold → 去空白、標點、符號與語助詞 `嗯呃啊哦喔欸誒齁`；距離用 semi-global
+Levenshtein（讀法可以落在 observation 任何位置，Faster 拖進來的鄰句不扣分），容忍
+`max(1, 長度 // 4)`。每個 component 三選一：
+
+1. **accept_replacement**（`dual_asr_consensus`）：單 cue，兩家都「偏好」同一個 audit 候選（在容忍內、
+   比 Memo 近、也比其他候選近）→ release 換成該候選原字串。major／non-major 同規則；跨 cue 不自動換。
+2. **flag_for_review**（`memo_unsupported`）：A 有標、B 有標（提案或 risk），且兩家都不支持 Memo
+   （「支持」＝在容忍內、且比**每個**候選都嚴格更近；平手不算支持——毛巾 cue 178 台語「看板」被聽成
+   「那邊行榜」，離 Memo「那天航班」和候選「那個看板」一樣遠）→
+   release 文字仍是 Memo，但列進 `review_items`，Resolve 主影片 clip 上會有紅色「字幕待確認」marker。
+3. **retain_memo_original**（`dual_asr_conflict`）：其餘一律保留 Memo。
+
+三種都寫 ledger 後繼續，不可由文字猜改或把普通衝突轉成人工逐句 gate。
+
+Release v3（`memo-dual-audit-release-v3`，新集預設；audio decisions 檔本身仍是上面的 v2 三選一）在
+finalize 時多做兩件事，目標是「有把握的就直接改進字幕」：
+
+- **待確認單句預設顯示候選**：`flag_for_review` 且單 cue、有 audit 候選時，release 文字換成
+  `dist(候選, Faster) + dist(候選, Qwen)` 最小的候選（target observation、同一個 `_asr_distance`；
+  沒聽到語音的一家算 `len(norm(候選))`；平手取 A 的）。仍列 `review_items`、仍打紅色 marker，
+  `shown_text`／`shown_source` 記錄畫面上是哪個字。跨 cue 仍顯示 Memo。
+- **Reader C 聽讀判斷**：每個不是 `accept_replacement` 的 component，由一個訂閱 worker 照
+  [`references/audio-reading-brief.md`](references/audio-reading-brief.md) 讀 Memo、前後各 3 句、
+  audit 候選與理由、兩家 ASR 完整 clip 逐字稿（s2tw），提出
+  `{proposed, confidence: high|medium|low, evidence, reason}`。程式只在 **`high`＋單 cue＋聽音支持**
+  時換字（`accept_audio_reading`／`reader_high_confidence`，不留 marker）。聽音支持＝至少一家的完整
+  逐字稿：`dist(proposed, 逐字稿) <= max(1, len // 4)`，且比 Memo 嚴格更近——平手只在該家
+  離 Memo 已超出 Memo 自己的容忍時才算（該家聽到了讀法、沒聽到 Memo）。Reader C 不能發明任何
+  一家都沒聽到的字（例：毛巾 cue 302「什麼影視颶風」兩家都沒聽到 → 不套用）。其餘
+  （medium／low／null／不支持）照舊：待確認顯示候選或 Memo＋marker、retain 保留 Memo；marker note
+  會附上 Reader C 的讀法與 confidence。
 
 當 `status` 是 `awaiting_major_dual_asr`，依固定順序執行以下四個 producer／decision commands；這是
 agent-owned deterministic work，不是 human gate：
@@ -319,10 +364,31 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py build-
 `subtitle-work/memo-dual-audit-v1/major-audio/plan.json`。每個 `run-major-asr` command 對該 family
 只載入模型一次；重跑會 exact-verify 並沿用已完成 provider outputs，只處理缺少的 clips。不要傳
 手寫 transcript／segments；runner 必須從 official provider output bytes derive。Faster 與 Qwen 都完成後，
-`build-audio-decisions` 只接受 A/B audit-derived exact candidate 且兩個 target observations normalization 後
-完全一致的修正；其他一律 retain Memo。
+`build-audio-decisions` 依 plan 版本產出：v2 plan → 上面三選一的 v2 decisions（只接受 A/B audit-derived
+candidate、且兩家都偏好它的修正）；v1 plan → 舊版 exact-match decisions。`prepare-major-audio` 預設產
+v2 plan（`--schema-version 1` 只給重建舊集用）。
 
-四步完成後執行 `seal`、再跑 `status`；不得先 finalize、不得要求使用者逐段確認。只有 status 進到
+四步完成後執行 `seal`、再跑 `status`；不得先 finalize、不得要求使用者逐段確認。v3 request 這時會是
+`awaiting_audio_reading`（下一節）；舊 request 直接進 `ready_to_finalize`。
+
+### Reader C audio reading（v3）
+
+當 `status` 是 `awaiting_audio_reading`：
+
+```powershell
+E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py prepare-audio-reading `
+  --request "<episode>\subtitle-release-request.v1.json"
+```
+
+它 deterministic 地寫出 `subtitle-work/memo-dual-audit-v1/audio-reading-input.json`
+（`podcast-subtitle-memo-dual-audit-audio-reading-input-v1`，以 sha256 綁 audio decisions 與每家 ASR
+evidence），stdout 回報 packet 的 `sha256` 與 component 數。接著派**一個**訂閱 worker 照
+[`references/audio-reading-brief.md`](references/audio-reading-brief.md)（填入 episode 路徑與 packet
+sha256）寫 `subtitle-work/memo-dual-audit-v1/audio-reading.json`
+（`podcast-subtitle-memo-dual-audit-audio-reading-v1`）。完成後 `seal`、`status`。Finalize 會重新推導
+packet 並逐項驗：packet sha256 相符、readings 剛好涵蓋 packet 每個 component、cue 編號相符、
+confidence 合法、單 cue 不得多行；任一不合就 fail closed。順序固定：dual ASR → `build-audio-decisions`
+→ `seal` → `prepare-audio-reading` → Reader C → `seal` → `status` → `finalize`。只有 status 進到
 `ready_to_finalize` 才執行下一節。
 
 ### Finalize
@@ -344,8 +410,8 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py finali
 <episode>/subtitle-release/memo-dual-audit-v1/STAGE5-HANDOFF.json
 ```
 
-Finalization 必須證明 100% text-audit coverage、major reviewed == major total、conflicts/non-major
-retention 明列、sequential/non-empty/positive/zero-overlap cues、hash／size／relative-path 互綁、fresh replay
+Finalization 必須證明 100% text-audit coverage、v2／v3 audio reviewed == 全部 unresolved（v1：major reviewed ==
+major total）、accept／Reader C 換字／retain／待確認逐項明列、sequential/non-empty/positive/zero-overlap cues、hash／size／relative-path 互綁、fresh replay
 byte-identical，以及 partial/destination collision fail closed。`release.srt` 存在本身不代表完成。
 
 ## S7–S8 — Resolve, Editorial Master, packaging, then Highlight shortlist
@@ -383,6 +449,20 @@ E:\nakama\.venv-v2\Scripts\python.exe -c `
 E:\nakama\.venv-v2\Scripts\python.exe `
   scripts\build_resolve_project.py "<episode>"
 ```
+
+### 字幕待確認 marker（release v2／v3）
+
+v2／v3 release 的 `review_items`（兩份 audit 都標、兩家 ASR 都不支持 Memo 的句子）在完整建置時自動打成
+**主影片 media-pool clip 上的紅色 clip marker**，名稱 `字幕待確認 cue <n>`，note 列 Memo／校對候選／
+Faster／Qwen 聽到的內容；v3 第一行是 `畫面字幕：<畫面上顯示的字>`，Reader C 有讀法就加
+`判讀：<讀法> (<confidence>)`。Reader C `high` 且通過聽音檢查而換掉的句子不會有 marker。用 clip marker 不用 timeline marker：修修會剪 timeline，clip marker 跟著素材走。
+同一 frame 已有 marker 就跳過（冪等）。專案已存在、只想補 marker：
+
+```powershell
+E:\nakama\.venv-v2\Scripts\python.exe scripts\build_resolve_project.py "<episode>" --review-markers
+```
+
+`--review-markers` 不建專案；專案不存在就拒絕。v1 release 沒有 `review_items`，不會打任何 marker。
 
 ### 字幕語助詞清理（修修 2026-09-03）
 
@@ -1028,7 +1108,8 @@ V2 模組，照常可用。legacy/degraded 與 `memo-dual-audit-v1` handoff rout
 
 - Wrong episode/audio、hash/path/receipt drift、coverage/timebase catastrophic：立即停，保留 exact state。
 - Status exit 3：執行列出的 next work，完成後重跑 status；不是 human gate。
-- Text/ASR conflict：retain Memo，寫 ledger，繼續。
+- Text/ASR conflict：retain Memo，寫 ledger，繼續。v2／v3 零支持項目同樣繼續，只是進 `review_items`＋Resolve marker。
+- Reader C 輸出被 finalize 拒絕（population／packet sha256／enum 不合）：照錯誤訊息重派 Reader C，不手改 JSON 湊過。
 - Partial output／destination collision：finalize fail closed，不得手動拼檔。
 - Provider failure：保存 resumable state；不可靜默改 paid API 或 data destination。
 - 同一失敗兩次：診斷三個新假設，不要重複盲跑。
