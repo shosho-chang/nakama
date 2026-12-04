@@ -38,7 +38,7 @@
 {% if nav_active == 'vault' %}{% set nav_active = '' %}{% endif %}
 {#-- active-group helpers --#}
 {% set _fleet = ['robin','nami','zoro','brook','sanji','franky','usopp','chopper'] %}
-{% set _ops   = ['cost','logs','memory','docs','progress','models','architecture','inventory'] %}
+{% set _ops   = ['cost','logs','memory','docs','progress','models','architecture','inventory','podcast-pipeline'] %}
 {% set _in_fleet = nav_active in _fleet %}
 {% set _in_ops   = nav_active in _ops %}
 <header class="chassis" role="banner">
@@ -109,6 +109,7 @@
         <a href="/bridge/models" role="menuitem"{% if nav_active == 'models' %} class="active" aria-current="page"{% endif %}>MODELS <span class="zh">模型</span></a>
         <a href="/architecture" role="menuitem"{% if nav_active == 'architecture' %} class="active" aria-current="page"{% endif %}>ARCHITECTURE <span class="zh">架構</span></a>
         <a href="/progress" role="menuitem"{% if nav_active == 'progress' %} class="active" aria-current="page"{% endif %}>PROGRESS <span class="zh">系統進度</span></a>
+        <a href="/bridge/podcast-pipeline" role="menuitem"{% if nav_active == 'podcast-pipeline' %} class="active" aria-current="page"{% endif %}>PIPELINE <span class="zh">Podcast 流程</span></a>
         <a href="/bridge/inventory" role="menuitem"{% if nav_active == 'inventory' %} class="active" aria-current="page"{% endif %}>INVENTORY <span class="zh">能力盤點</span></a>
       </div>
     </div>

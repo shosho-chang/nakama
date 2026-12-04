@@ -271,6 +271,7 @@ def _assert_canonical_chassis_nav(body: str, path: str, active_label: str) -> No
         ("/bridge/health", "FRANKY"),  # nav_active='health' normalizes → 'franky' (ADR-029 §6)
         ("/bridge/docs", "DOCS"),
         ("/bridge/logs", "LOGS"),
+        ("/bridge/podcast-pipeline", "PIPELINE"),
     ],
 )
 def test_chassis_nav_v2_dual_axis(client, path, active_label):
