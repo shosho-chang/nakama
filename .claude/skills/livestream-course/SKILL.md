@@ -54,6 +54,8 @@ description: >
 - **投影片**：
   - 背景模式：程式會先把投影片複製到 `<episode>\refs\slides.pptx`；**沒有這個檔＝沒找到投影片**，不要自己去找，
     少了投影片就照樣做，審核包裡講一聲。
+  - 背景模式：`refs` 裡的 `.pdf` 是**課程頁給會員下載的投影片**（程式用 PowerPoint 從 slides.pptx 轉的，或修修自己放的）。
+    建課後程式會自動掛到同章節的「投影片以及補充資料」單元。**不要刪、改、另存 `refs` 裡的 PDF**，也不要另外產 PDF。
   - 互動模式：修修之後會放固定資料夾（位置確定後更新這裡）；在那之前，找 `C:\Users\Shosho\Downloads` 裡
     **直播開始前最後修改**的那份 `.pptx`（同名多版時看修改時間，不看檔名版號），複製到 `<episode>\refs\`。
 - 建 `<episode>\refs\`：
@@ -183,6 +185,10 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\livestream_subtitle_burn.py burn -
 
 > **背景模式下這一節全部由 freedom-fleet 的固定程式做**（關卡 2 核准、Claude 回 `artifacts_ready` 之後上傳＋建草稿；
 > 修修說「可以上線」時 publish）。背景 Claude 不跑這一節的任何指令。以下是互動模式的做法。
+>
+> 投影片 PDF（修修 2026-12-04：課程頁的投影片要是 PDF）：背景模式程式會把 `refs\*.pdf` 掛到同章節的草稿單元
+> 「投影片以及補充資料」，`publish` 時一起上線（freedom-fleet `docs/runbooks/livestream-course.md`「投影片 PDF」）。
+> 互動模式沒有對應的 CLI 子指令：建課後到後台該章節加一課、上傳 PDF。
 
 ```powershell
 cd E:\freedom-fleet-runtime
