@@ -398,8 +398,8 @@ Director skill → DP skill → same-Director second-pass semantic audit → mat
 **miner 給的標題只是工作代號**（timeline 命名、報告索引用），**不是發布標題**。
 
 **執行權歸屬（ADR-054 D16①，packaging 段已上線）**：標題發想由 **packaging 段**
-（podcast-pipeline 末段）執行——長片走 `title-brainstorm --batch` 完整 7 步（深度
-不可簡化 — D13）、短片 LLM 直出不跑 panel（D4）、產物單一落點 `packages.json`。
+（podcast-pipeline 末段）執行——長片走 `title-brainstorm --batch` 完整 5 步（主張優先；
+2026-12-04 起不跑 persona panel，D13 修訂）、短片 LLM 直出（D4）、產物單一落點 `packages.json`。
 本 skill **不跑 title-brainstorm、不重跑**；miner 只產工作代號。長短片分流的完整
 規則與理由見 `podcast-pipeline` SKILL.md「Packaging 末段」與 ADR-054 D4/D13。
 

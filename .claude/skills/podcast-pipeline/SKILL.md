@@ -851,11 +851,13 @@ carousel）的唯一 media/timebase，檔名是 ADR-064 封存契約的一部分
 Editorial Master receipt 驗證成功後，**立刻**對 `cut_id=full` 啟動 `title-brainstorm` 與
 `thumbnail-brainstorm`——這是 seal 核准後的自動下一步，不是要另外徵詢的新工作，**不要問「要不要現在
 開始」**（2026-09-04 20260901 蘇予昕 agent 在這裡多問了一次；使用者回饋是每一步都問會累，這裡本就不
-該是決策點）。在開始 miners 前完成。產生完整節目的三組 title／thumbnail／description 草稿，這一步不依賴 Highlight winner；評審可與 S8 並行，未核准不得進完整節目發布，但不得阻塞 Highlight mining。
+該是決策點）。它和 S8 miners **同時開工、沒有先後**（見下方 §S8F 派工圖；
+`scripts/episode_fanout_status.py` 也是這樣派：「完整版跟 miners 沒有先後關係」）。產生完整節目的三組
+title／thumbnail／description 草稿，這一步不依賴 Highlight winner；評審可與 S8 並行，未核准不得進完整節目發布，但不得阻塞 Highlight mining。
 作者／新書訪談的完整節目封面，若有可驗證書封，必須使用 N1 的暗色書封中景；詳細參數以
 `thumbnail-brainstorm` 為準。
 
-完整節目 packaging staging 完成後，立即啟用 `highlight-cut` skill，完整執行 Step 1 到 Step 2.4，不得從
+Editorial Master 驗證成功後，與完整節目 packaging 同時，立即啟用 `highlight-cut` skill，完整執行 Step 1 到 Step 2.4，不得從
 `--mining-input` 直接跳 `--validate`。Exact routing 是：
 
 ```text
