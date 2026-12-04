@@ -210,7 +210,7 @@ exhausted / openrouter_* ──(resets_at 到了且探針成功 / 修修按「�
   - `pyproject.toml:141-145` 裡已刪腳本的 ruff ignore
   - `podcast_subtitles/production.py` 的 `ALLOW_PAID_GEMINI` guard（`:31`、`:196-200`）
 - **沒有 production caller 的 LLM 程式**（2026-09-24 用 grep 複核，panel reviewer B 抽查也通過）：
-  - **整支刪除**：`agents/brook/line1b_extractor.py`、`shared/coverage_classifier.py`、`shared/figure_triage.py`；`agents/brook/seo_narrow.py`、`agents/robin/style_extractor.py`。後兩支刪除時，一起改掉提到它們的 `thousand_sunny/templates/bridge/inventory.html`、`thousand_sunny/static/crew/index.html`、`CONTENT-PIPELINE.md`。
+  - **整支刪除**：`agents/brook/line1b_extractor.py`、`shared/coverage_classifier.py`、`shared/figure_triage.py`；`agents/brook/seo_narrow.py`、`agents/robin/style_extractor.py`。後兩支刪除時，一起改掉提到它們的 `docs/pages/inventory.html`、`docs/pages/crew.html`、`CONTENT-PIPELINE.md`。
   - **只刪 LLM 函式、模組保留**：`agents/brook/podcast_carousel_copy.py` 的 `generate_copy_spec` 等 LLM 函式、`agents/brook/podcast_carousel_panel.py` 的 LLM 評審函式。這兩個模組的其他部分仍被 `scripts/run_podcast_carousel.py:15-16`、`scripts/podcast_carousel_correction_job.py:20` 使用。
   - **分支與設定**：`agents/robin/kb_search.py` 的 `engine="haiku"` 分支；`podcast_subtitles/adapters/correction.py`、`semantic.py` 的付費 runner（production 固定 `allow_paid_api=False`）；registry 裡沒人用的 `project_angle_scan`、`project_mechanism`、`thumbnail_*`；`scripts/Invoke-IngestTextbook.ps1`（它呼叫的 `run_s8_batch.py` 已經不存在）。
 - **本機 LLM**：`shared/local_llm.py`、`config.yaml` 的 `local_llm` 區塊、`scripts/ab_ingest_bench.py`。Robin ingest 生成時早就一律走雲端（`agents/robin/ingest.py:510-519`），只剩估算等待時間時還在探測（`:79-85`），改成固定用雲端的估算區間。
@@ -218,7 +218,7 @@ exhausted / openrouter_* ──(resets_at 到了且探針成功 / 修修按「�
 - **縮圖 playbook 建置流程（Q6，修修裁決刪除）**：`scripts/extract_thumbnail_features.py`、`scripts/cluster_thumbnail_patterns.py`、`scripts/compose_playbook_v1.py`，以及同一條流程的 `scripts/splice_playbook_v1.py`、`scripts/fix_playbook_v1_to_v1_1.py`。
   - 刪除理由：五支都在 2026-05-27 跑過一次後就沒再動。原始素材 `E:\Thumbnail-example` 和中間產物 `thumbnail_reference_extraction_v1.json` 都已經不存在，又是直接呼叫 Anthropic API，現在根本跑不起來。
   - **保留**它們的產出 `prompts/thumbnail/playbook_v1.md`、`playbook_data_v1.json`，title-brainstorm / thumbnail-brainstorm 一直在用。
-  - 要一起改的地方：`playbook_v1.md` §8「When adding a new corpus row」改成「v2 時在 Claude Code 對話中看圖重建（走訂閱）」；清掉 `pyproject.toml` 和 `thousand_sunny/templates/bridge/inventory.html` 裡提到這些腳本的地方。
+  - 要一起改的地方：`playbook_v1.md` §8「When adding a new corpus row」改成「v2 時在 Claude Code 對話中看圖重建（走訂閱）」；清掉 `pyproject.toml` 和 `docs/pages/inventory.html` 裡提到這些腳本的地方。
 
 ### D10　SDK 自動升級：「最新版模型」不靠人維護
 

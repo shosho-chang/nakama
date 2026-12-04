@@ -178,7 +178,7 @@ app.include_router(progress.router)
 app.include_router(architecture.router)
 app.include_router(inventory.page_router)
 # /bridge/podcast-pipeline：Podcast 全流程圖＋開發進度（Ops 下拉，內容在
-# thousand_sunny/podcast_pipeline_map.py 手工維護）。
+# docs/pages/podcast_pipeline.yaml 手工維護，走 docs 快速通道）。
 app.include_router(podcast_pipeline.page_router)
 # Public, indexable crew/system-architecture showcase (linked from shosho.tw).
 app.include_router(crew.router)
