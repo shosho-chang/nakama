@@ -186,8 +186,8 @@ Orchestrator 必須平行 dispatch 三個互相隔離、不能讀彼此輸出的
 }
 ```
 
-`editorial_master_lineage` 是 mining-input 排除診斷欄位 `status`／`srt_path`／`elapsed_sec` 後的完整
-identity object；不得刪欄、自行重建，也不得把 `elapsed_sec` 這類執行耗時混入 identity。
+`editorial_master_lineage` 是 mining-input 排除 `status`／`srt_path`／`media_path`／`elapsed_sec` 後的完整
+identity object（2026-12-04 毛巾集：三個 miner 都把 `media_path` 帶進去，`--merge-miners` 報 lineage drift）；不得刪欄、自行重建，也不得把 `elapsed_sec` 這類執行耗時混入 identity。
 `source_srt_sha256` raw exact copy 其中的 `master_srt_sha256`。ID 固定以 miner role 開頭，避免
 跨 worker 撞名。`head_trim` 是 cue 內要去除的秒數或 `null`，不是文字。
 

@@ -789,6 +789,32 @@ for b in text.strip().split('\n\n'):
 且只掃 SRT 的文字行、不要連 timestamp 行的逗號（`00:00:00,000`）一起算進去）。列舉用的「、」
 （「國中、高中、大學」）不算違規；其餘任何標點都是清理沒跑到，seal 前先處理，不要留到封存後才發現。
 
+### 封存後的先後順序（修修 2026-12-04 裁決）
+
+> 「Editorial Master 確定之後，最緊要的是做標題、節目敘述以及 MP3，我要先上傳到 Podcast 平台上面；
+> 接下來才是 export MP4 跟做封面。」
+
+封存＋`verify --live` 一過，**同一輪、不問**，第一批三件平行：
+
+1. **MP3**——直接從 `master.mp4` 抽，不等 Resolve 算上傳版 mp4（mp4 要算十幾分鐘，mp3 一分鐘）：
+
+   ```powershell
+   E:\nakama\.venv-v2\Scripts\python.exe -c "import sys; sys.path.insert(0,'.'); from pathlib import Path; from scripts.publish_prep import _extract_podcast_mp3, _master_media; ep=Path(r'<episode>'); print(_extract_podcast_mp3(_master_media(ep), ep/'final'/(ep.name+'.mp3')))"
+   ```
+
+   之後 `publish_prep --cut full` 會再抽一次同一份（原子覆寫、內容相同），不衝突。
+2. **節目敘述（description）**——**跟標題無關，不要等標題**。開頭就是本集 TaskNote `## Intro` 講稿，
+   去掉第一段固定開場（「大家好！歡迎收聽…」），從「今天邀請到的來賓…」那段起**原文照放**；接著是
+   章節（`author_chapters.py --cut full`，切章是語意工作，派 subagent 讀完整 master.srt）；最後是固定段，
+   照上一集已上架完整版的 footer（2026-12-04 以 20261118 楊智鈞為準；`agents/usopp/video_description.py`
+   的 `load_footer()` 範本的訂閱連結是另一個頻道，不要直接用）。落檔 `<episode>\final\description-full.txt`。
+   Outro 講稿若答應「連結放在敘述區」（來賓的諮詢、講座、新書連結），那些網址**我沒有**——列出來問修修，
+   不要猜、不要留 `{{TODO}}` 上架。
+3. **標題**——`title-brainstorm --cut-id full` → emit，標題先出、先回報。
+
+第二批：上傳版 mp4（`publish_prep --cut full`，碰 Resolve）與封面（`thumbnail-brainstorm`）。
+精華開採不依賴以上任何一件，封存後就可以同時開跑。
+
 ### 定稿後立刻出完整版上傳檔＋上傳字幕（修修 2026-10-26 裁決）
 
 > 「我希望上傳檔以及上傳的字幕，都是在定稿之後就會直接做出來。」
@@ -909,10 +935,13 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
 ```
 Editorial Master 封存
  │
- ├─ [序列·Resolve] publish_prep.py --cut full —— 定稿後立刻出，不等任何人
- │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）＋ <episode>.mp3（podcast）
+ ├─【第一批·平行】podcast 平台要的三樣（見〈封存後的先後順序〉）
+ │     mp3（從 master.mp4 直接抽）＋ description（Intro 講稿＋章節＋固定段）＋ 標題
  │
- ├─【平行】完整節目 packaging（S7P）—— 一路跑到 gate，中間不要停下來問
+ ├─ [第二批·序列·Resolve] publish_prep.py --cut full
+ │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）
+ │
+ ├─【第二批·平行】完整節目封面（S7P）—— 一路跑到 gate，中間不要停下來問
  │     title-brainstorm --cut-id full → emit_packages
  │     cutout 抽格（麥克風能量取窗 → blendshape → vision 複驗）→ face_measure --write
  │     ⇒ 到 `/bridge/packaging/<slug>` **為止**；標題／臉／大字他在 gate 上挑，不在對話裡問
