@@ -23,10 +23,27 @@ AS_OF = "2026-12-04"
 #   t   標題（必填）          s   程式／skill 名（mono 小字）
 #   k   step | res（碰 Resolve，一次一支）| hum（修修動手）| gate（停點）
 #   lane 分支第一格的眉標      st／sc  狀態小字與色（w＝程式有、沒真的跑過；r＝沒有程式；m＝灰）
-# {"par": True, "branches": [...]} 是主軸上的分頭平行；branch 可設 dashed、join=False。
-# {"sub": True, "items": [...]} 是分支裡的小平行。
+# {"par": True, "branches": [...]} 是主軸上的分頭平行；branch 可設 dashed、join=False、
+#   weight（寬度比例，預設 1）。
+# {"sub": True, "items": [...]} 是分支裡的小平行；item 可以是字串或節點 dict。
+
+START_LABEL = "修修請 Nami 排訪談錄音"
 
 PHASES = [
+    (
+        "錄音前",
+        "排錄音",
+        "Nami 一次建好專案與任務",
+        [
+            {
+                "t": "建【Pod】來賓專案＋三個樣板任務：訪綱撰寫／節目錄製／後製與上架",
+                "s": "Nami schedule_podcast_recording",
+                "st": "沒真的跑過：12/04 才合併（#1462）",
+                "sc": "w",
+            },
+            {"t": "錄音：Live-Mix＋兩支 Combo", "k": "hum"},
+        ],
+    ),
     (
         "S0–S6",
         "字幕定版",
@@ -75,7 +92,7 @@ PHASES = [
     (
         "S7–S7E",
         "完整節目",
-        "修修剪；agent 只碰字幕軌",
+        "修修剪正片；片頭片尾也可交給 agent",
         [
             {
                 "t": "S7 建專案：主影片＋字幕軌＋「字幕待確認」marker",
@@ -84,7 +101,14 @@ PHASES = [
             },
             {"t": "看完整版、處理待確認 marker", "k": "hum"},
             {"t": "Intro／Outro 講稿草稿（修修開口才寫）", "s": "references/intro-outro-draft.md"},
-            {"t": "錄 Intro／Outro、剪進 timeline", "k": "hum"},
+            {"t": "錄 Intro／Outro", "k": "hum"},
+            {
+                "t": "剪片頭片尾、配音樂，接到正片前後（修修丟 raw 時由 agent 做）",
+                "s": "claps.py 挑拍手・另存「含片頭片尾」timeline",
+                "k": "res",
+                "st": "片頭音樂的淡出點仍由修修手拉",
+                "sc": "m",
+            },
             {"t": "S7E 片頭片尾字幕上 ST1", "s": "resolve_subtitle_rebuild.py", "k": "res"},
             {"t": "長句切分、補書名號", "s": "rebuild --split-file", "k": "res"},
             {"t": "剪完整節目（咳嗽、卡頓、不要的段落）", "k": "hum"},
@@ -103,38 +127,54 @@ PHASES = [
             {"t": "派工盤點（唯讀）", "s": "episode_fanout_status.py"},
             {
                 "par": True,
-                "label": "平行 ×4",
+                "label": "平行 ×3 條線・封存後同一輪開工，不問",
                 "branches": [
                     {
+                        "weight": 2,
                         "items": [
                             {
-                                "t": "render 完整版",
-                                "s": "publish_prep.py --cut full",
-                                "k": "res",
-                                "lane": "完整版上傳包",
+                                "sub": True,
+                                "label": "完整版第一批・podcast 平台要的三樣",
+                                "items": [
+                                    {"t": "MP3", "s": "從 master.mp4 直接抽"},
+                                    {"t": "節目敘述", "s": "Intro 講稿＋章節＋固定段"},
+                                    {
+                                        "t": "標題",
+                                        "s": "title-brainstorm --cut-id full → emit",
+                                    },
+                                ],
                             },
-                            {"t": "final 資料夾三個檔：.mp4 燒字幕・.srt CC・.mp3"},
-                            {"t": "登錄 draft Release"},
-                        ]
-                    },
-                    {
-                        "items": [
                             {
-                                "t": "標題發想",
-                                "s": "title-brainstorm --cut-id full",
-                                "lane": "完整節目包裝 S7P",
+                                "sub": True,
+                                "label": "第二批・平行 ×3",
+                                "items": [
+                                    {
+                                        "t": "上架 Podcast 平台",
+                                        "s": "Apple／Spotify",
+                                        "k": "hum",
+                                        "st": "沒有程式",
+                                        "sc": "r",
+                                    },
+                                    {
+                                        "t": "上傳版 mp4＋CC srt、登錄 draft Release",
+                                        "s": "publish_prep.py --cut full",
+                                        "k": "res",
+                                    },
+                                    {
+                                        "t": "去背抽格 → 封面 3 張",
+                                        "s": "thumbnail-brainstorm（吃已寫入的標題）",
+                                    },
+                                ],
                             },
-                            {"t": "寫入 packages.json", "s": "emit_packages"},
-                            {"t": "來賓去背抽格"},
-                            {"t": "封面 3 張", "s": "thumbnail-brainstorm"},
                             {
                                 "t": "Packaging gate（發布前要核，不擋選段）",
                                 "s": "/bridge/packaging",
                                 "k": "gate",
                             },
-                        ]
+                        ],
                     },
                     {
+                        "weight": 1.15,  # 盲審 ×4 的名字要擠得下
                         "items": [
                             {"t": "開採輸入", "s": "--mining-input", "lane": "選段 S8"},
                             {
@@ -149,11 +189,12 @@ PHASES = [
                                 "items": ["阿哲", "凱文", "淑芬", "Renee"],
                             },
                             {"t": "長＋短 shortlist → Vault 選段報告", "s": "run_cut_shortlist.py"},
-                        ]
+                        ],
                     },
                     {
                         "dashed": True,
                         "join": False,
+                        "weight": 0.85,
                         "items": [
                             {
                                 "t": "人讀逐字稿（圖卡也只吃這份）",
@@ -274,7 +315,11 @@ PHASES = [
                 "branches": [
                     {
                         "items": [
-                            {"t": "長片標題", "s": "title-brainstorm（完整 7 步）", "lane": "長片"},
+                            {
+                                "t": "長片標題",
+                                "s": "title-brainstorm（5 步・主張優先）",
+                                "lane": "長片",
+                            },
                             {"sub": True, "label": "×N", "items": ["長片 1", "長片 2", "…"]},
                             {"t": "寫入 packages.json（一支一支）", "s": "emit_packages"},
                             {"t": "封面（一支一支）", "s": "thumbnail-brainstorm"},
@@ -290,7 +335,7 @@ PHASES = [
             },
             {"t": "停點 3：包裝審查", "s": "/bridge/packaging", "k": "gate"},
             {
-                "t": "章節＋描述（每支，含完整版）",
+                "t": "章節＋描述（每支精華；完整版在封存後就寫好）",
                 "s": "author_chapters.py・publish_description.py",
             },
         ],
@@ -298,11 +343,11 @@ PHASES = [
     (
         "S11",
         "發布",
-        "五個通路各走各的",
+        "四個通路各走各的",
         [
             {
                 "par": True,
-                "label": "平行 ×5・共用一個發布時間（Campaign Anchor）",
+                "label": "平行 ×4・共用一個發布時間（Campaign Anchor）",
                 "branches": [
                     {
                         "items": [
@@ -353,17 +398,6 @@ PHASES = [
                                 "k": "hum",
                                 "lane": "FB 宣傳貼文",
                                 "st": "沒有程式：沒有程式讀 fb.md",
-                                "sc": "r",
-                            },
-                        ]
-                    },
-                    {
-                        "items": [
-                            {
-                                "t": "上架 Apple／Spotify（final 資料夾的 .mp3）",
-                                "k": "hum",
-                                "lane": "Podcast 音檔",
-                                "st": "沒有程式：repo 沒有上架程式",
                                 "sc": "r",
                             },
                         ]
@@ -423,8 +457,13 @@ PROGRESS: list[dict] = [
         "label": "做了，還沒跑順",
         "marker": "flight",
         "glyph": "◐",
-        "note": "程式都在，但三種情況之一：每集都跑但每次要手動繞路、真實集數停在半路，或只跑過一兩次。",
+        "note": "程式都在，但四種情況之一：每集都跑但每次要手動繞路、真實集數停在半路、只跑過一兩次，或剛合併還沒在真的一集用過。",
         "items": [
+            {
+                "stage": "錄音前",
+                "name": "Nami 排錄音時建【Pod】專案＋三個樣板任務",
+                "evidence": "12/04 合併（#1462）；VPS gateway log 當天 13:00 之後沒有呼叫紀錄，還沒排過下一場錄音。",
+            },
             {
                 "stage": "S4–S5",
                 "name": "字幕校對品質：雙審漏抓、聽音裁決",
@@ -436,9 +475,19 @@ PROGRESS: list[dict] = [
                 "evidence": "11/25 寫過一批三集初稿；寫法 12/04 才定成規則（#1461），還沒照新規則跑過。",
             },
             {
+                "stage": "S7E",
+                "name": "片頭片尾剪輯與配樂（agent 接手）",
+                "evidence": "12/04 毛巾第一次交給 agent 剪：拍手漏剪、片頭音樂沒淡出，修修手動補；之後把做法寫進 SKILL（#1464）。片頭音樂的淡出點仍由修修手拉，固定的 remix 音樂檔還沒有。",
+            },
+            {
+                "stage": "S7P",
+                "name": "封存後第一批：MP3＋節目敘述＋標題先出",
+                "evidence": "12/04 毛巾這集定的順序（#1464），毛巾 final 資料夾已有 description-full.txt；MP3 目前由 agent 跑一行指令抽，改成封存後自動出的 #1356 還沒合併。",
+            },
+            {
                 "stage": "S7P",
                 "name": "完整節目標題",
-                "evidence": "近 6 集有 4 集的標題被修修否決或改寫（程世嘉、何翩翩、楊智鈞、毛巾）；毛巾 5 條全被否決。",
+                "evidence": "近 6 集有 4 集的標題被修修否決或改寫（程世嘉、何翩翩、楊智鈞、毛巾）；毛巾 5 條全被否決，12/04 因此改成主張優先、不跑 persona panel（#1466）。",
             },
             {
                 "stage": "S7P",
@@ -680,7 +729,9 @@ class _Canvas:
         bottoms = []
         for xi, it in zip(xs, sp["items"]):
             self.arrow(xi, y + 3, top)
-            bottoms.append(self.node({"t": it, "k": sp.get("k", "step")}, xi, top, sw))
+            # 純字串＝只有標題的小格；dict＝跟一般節點一樣可帶 s／k／st
+            n = it if isinstance(it, dict) else {"t": it, "k": sp.get("k", "step")}
+            bottoms.append(self.node(n, xi, top, sw))
         jy = max(bottoms) + 16
         for xi, b in zip(xs, bottoms):
             self.arrow(xi, b, jy)
@@ -697,6 +748,8 @@ class _Canvas:
                 if is_sub:
                     self.text(cx + 6, prev + g - 7, it["label"], "pp-pl pp-s2")
                 y = prev + g
+            elif is_sub:  # 分支第一格就是小平行：標籤畫在進來的箭頭旁
+                self.text(cx + 6, y - 7, it["label"], "pp-pl pp-s2")
             if is_sub:
                 prev = self.subpar(it, cx, y, w)
             else:
@@ -708,21 +761,27 @@ class _Canvas:
         br = p["branches"]
         n = len(br)
         gap = p.get("gap", 16)
-        colw = p.get("colw") or min(270, (CW - (n - 1) * gap) / n)
-        total = n * colw + (n - 1) * gap
-        x0 = MAINX - total / 2
-        cs = [x0 + colw / 2 + i * (colw + gap) for i in range(n)]
+        # branch 可設 weight（預設 1）：分支裡還有小平行時給它多一點寬度
+        weights = [b.get("weight", 1) for b in br]
+        unit = p.get("colw") or min(270, (CW - (n - 1) * gap) / sum(weights))
+        widths = [unit * wt for wt in weights]
+        total = sum(widths) + (n - 1) * gap
+        cs = []
+        x = MAINX - total / 2
+        for cw in widths:
+            cs.append(x + cw / 2)
+            x += cw + gap
         fy = y_in + 30
         self.arrow(MAINX, y_in, fy)
         if p.get("label"):
             self.text(MAINX + 8, fy - 9, p["label"])
         self.bar(cs[0] - 14, cs[-1] + 14, fy)
         ends = []
-        for c, b in zip(cs, br):
+        for c, cw, b in zip(cs, widths, br):
             top = fy + 5 + 22
             dashed = b.get("dashed", False)
             self.arrow(c, fy + 5, top, dashed)
-            bottom = self.column(b["items"], c, top, colw - 8, dashed)
+            bottom = self.column(b["items"], c, top, cw - 8, dashed)
             ends.append((c, bottom, b.get("join", True)))
         joined = [e for e in ends if e[2]]
         jy = max(e[1] for e in joined) + 26
@@ -751,7 +810,7 @@ def render_svg() -> str:
     cv = _Canvas()
     y = 26.0
     cv.parts.append(f'<circle class="pp-start" cx="{MAINX:.1f}" cy="{y + 10:.1f}" r="9"/>')
-    cv.text(MAINX + 18, y + 14, "錄音檔進來（Live-Mix＋兩支 Combo）")
+    cv.text(MAINX + 18, y + 14, START_LABEL)
     y += 19
     bands = []
     for code, name, sub, rows in PHASES:
@@ -779,7 +838,7 @@ def render_svg() -> str:
 
     return (
         f'<svg class="pp-svg" viewBox="0 0 {W} {height:.0f}" role="img" '
-        'aria-label="Podcast Pipeline 活動圖：從錄音到發布的六段流程，含平行分支與停點">'
+        f'aria-label="Podcast Pipeline 活動圖：從排錄音到發布的 {len(PHASES)} 段流程，含平行分支與停點">'
         '<defs><marker id="pp-ah" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="7" '
         'markerHeight="7" orient="auto-start-reverse"><path class="pp-ahp" d="M0 0L10 5L0 10z"/>'
         "</marker></defs>" + "".join(band.parts) + "".join(cv.parts) + "</svg>"
