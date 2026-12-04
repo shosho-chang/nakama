@@ -942,7 +942,7 @@ Editorial Master 封存
  │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）
  │
  ├─【第二批·平行】完整節目封面（S7P）—— 一路跑到 gate，中間不要停下來問
- │     title-brainstorm --cut-id full → emit_packages
+ │     thumbnail-brainstorm（吃第一批已 emit 的標題）
  │     cutout 抽格（麥克風能量取窗 → blendshape → vision 複驗）→ face_measure --write
  │     ⇒ 到 `/bridge/packaging/<slug>` **為止**；標題／臉／大字他在 gate 上挑，不在對話裡問
  ▼
