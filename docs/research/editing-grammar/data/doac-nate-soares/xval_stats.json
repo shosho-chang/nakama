@@ -1,0 +1,282 @@
+[
+ {
+  "id": "RYn8d5hmKgw",
+  "title": "He Turned Down $200 Million To Warn You: They Hid The 60-Page AI Report! | Nate Soares",
+  "duration": 7379,
+  "upload_date": "20261130",
+  "chapters": 30,
+  "intro_end": 131,
+  "ads": [
+   [
+    2575,
+    2709
+   ],
+   [
+    4564,
+    4691
+   ]
+  ],
+  "overall": {
+   "n": 945,
+   "sec": 7379.4,
+   "asl": 7.81,
+   "median": 5.17,
+   "p10_p90": [
+    1.58,
+    15.99
+   ],
+   "max": 80.8,
+   "cuts_per_min": 7.68
+  },
+  "by_segment": {
+   "intro": {
+    "n": 81,
+    "sec": 131.0,
+    "asl": 1.62,
+    "median": 1.33,
+    "p10_p90": [
+     0.58,
+     3.04
+    ],
+    "max": 10.8,
+    "cuts_per_min": 37.1
+   },
+   "main": {
+    "n": 799,
+    "sec": 6988.9,
+    "asl": 8.75,
+    "median": 5.71,
+    "p10_p90": [
+     2.45,
+     17.85
+    ],
+    "max": 80.8,
+    "cuts_per_min": 6.86
+   },
+   "ads": {
+    "n": 65,
+    "sec": 259.5,
+    "asl": 3.99,
+    "median": 3.83,
+    "p10_p90": [
+     1.0,
+     7.42
+    ],
+    "max": 10.5,
+    "cuts_per_min": 15.03
+   }
+  },
+  "main_cut_in_gap>=0.6s": 0.728,
+  "random_in_gap>=0.6s": 0.447
+ },
+ {
+  "id": "FRoQOzZRcpw",
+  "title": "What Are The Five Lifestyle Habits Destroying Your Brain Right Now?",
+  "duration": 6945,
+  "upload_date": "20261112",
+  "chapters": 35,
+  "intro_end": 126,
+  "ads": [
+   [
+    3211,
+    3348
+   ],
+   [
+    4896,
+    5018
+   ]
+  ],
+  "overall": {
+   "n": 908,
+   "sec": 6945.2,
+   "asl": 7.65,
+   "median": 4.88,
+   "p10_p90": [
+    1.5,
+    17.05
+   ],
+   "max": 97.0,
+   "cuts_per_min": 7.84
+  },
+  "by_segment": {
+   "intro": {
+    "n": 69,
+    "sec": 126.0,
+    "asl": 1.83,
+    "median": 1.42,
+    "p10_p90": [
+     0.69,
+     3.46
+    ],
+    "max": 10.9,
+    "cuts_per_min": 32.85
+   },
+   "main": {
+    "n": 769,
+    "sec": 6561.5,
+    "asl": 8.53,
+    "median": 5.5,
+    "p10_p90": [
+     1.92,
+     18.88
+    ],
+    "max": 97.0,
+    "cuts_per_min": 7.03
+   },
+   "ads": {
+    "n": 70,
+    "sec": 257.6,
+    "asl": 3.68,
+    "median": 3.38,
+    "p10_p90": [
+     1.08,
+     5.94
+    ],
+    "max": 13.0,
+    "cuts_per_min": 16.3
+   }
+  },
+  "main_cut_in_gap>=0.6s": 0.526,
+  "random_in_gap>=0.6s": 0.468
+ },
+ {
+  "id": "H09zz0PMOIQ",
+  "title": "He Made 12 Predictions, Most Came True: Prepare For The Great AI Reckoning! | Michael Cembalest",
+  "duration": 7098,
+  "upload_date": "20261203",
+  "chapters": 30,
+  "intro_end": 130,
+  "ads": [
+   [
+    2945,
+    3063
+   ],
+   [
+    4696,
+    4819
+   ]
+  ],
+  "overall": {
+   "n": 984,
+   "sec": 7097.5,
+   "asl": 7.21,
+   "median": 5.12,
+   "p10_p90": [
+    1.67,
+    14.74
+   ],
+   "max": 53.0,
+   "cuts_per_min": 8.32
+  },
+  "by_segment": {
+   "intro": {
+    "n": 70,
+    "sec": 128.7,
+    "asl": 1.84,
+    "median": 1.4,
+    "p10_p90": [
+     0.54,
+     3.92
+    ],
+    "max": 10.6,
+    "cuts_per_min": 32.63
+   },
+   "main": {
+    "n": 848,
+    "sec": 6725.5,
+    "asl": 7.93,
+    "median": 5.79,
+    "p10_p90": [
+     2.08,
+     16.13
+    ],
+    "max": 53.0,
+    "cuts_per_min": 7.57
+   },
+   "ads": {
+    "n": 66,
+    "sec": 243.3,
+    "asl": 3.69,
+    "median": 3.21,
+    "p10_p90": [
+     1.44,
+     6.4
+    ],
+    "max": 11.4,
+    "cuts_per_min": 16.28
+   }
+  },
+  "main_cut_in_gap>=0.6s": 0.559,
+  "random_in_gap>=0.6s": 0.331
+ },
+ {
+  "id": "Uj81Qo15wBc",
+  "title": "The Hacker Who Hunts Predators: Do These 3 Things Before You Get Hacked! | Ryan \"0day\" Montgomery",
+  "duration": 6312,
+  "upload_date": "20261126",
+  "chapters": 30,
+  "intro_end": 147,
+  "ads": [
+   [
+    2887,
+    3016
+   ],
+   [
+    4323,
+    4439
+   ]
+  ],
+  "overall": {
+   "n": 1096,
+   "sec": 6312.3,
+   "asl": 5.76,
+   "median": 4.46,
+   "p10_p90": [
+    1.52,
+    11.6
+   ],
+   "max": 40.8,
+   "cuts_per_min": 10.42
+  },
+  "by_segment": {
+   "intro": {
+    "n": 101,
+    "sec": 147.4,
+    "asl": 1.46,
+    "median": 1.12,
+    "p10_p90": [
+     0.42,
+     2.25
+    ],
+    "max": 10.6,
+    "cuts_per_min": 41.11
+   },
+   "main": {
+    "n": 943,
+    "sec": 5920.0,
+    "asl": 6.28,
+    "median": 4.79,
+    "p10_p90": [
+     2.12,
+     12.16
+    ],
+    "max": 40.8,
+    "cuts_per_min": 9.56
+   },
+   "ads": {
+    "n": 52,
+    "sec": 244.9,
+    "asl": 4.71,
+    "median": 4.23,
+    "p10_p90": [
+     1.25,
+     8.5
+    ],
+    "max": 11.8,
+    "cuts_per_min": 12.74
+   }
+  },
+  "main_cut_in_gap>=0.6s": 0.516,
+  "random_in_gap>=0.6s": 0.341
+ }
+]
