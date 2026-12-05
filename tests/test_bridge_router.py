@@ -195,21 +195,22 @@ def test_logs_page_bad_fts5_syntax_soft_fails(client):
 
 
 # ── chassis-nav v2 regression (ADR-029) ─────────────────────────────────────
-# Validates the dual-axis nav: wordmark + Fleet▾ + DRAFTS + SEO + Ops▾.
+# Validates the dual-axis nav: wordmark + Fleet▾ + PACKAGING + SEO + Ops▾.
+# DRAFTS left the nav 2026-12-05 (修修: the queue sat empty); the route stays.
 # Replaces the old flat-12-item canonical check (pre-ADR-029).
-def _assert_canonical_chassis_nav(body: str, path: str, active_label: str) -> None:
+def _assert_canonical_chassis_nav(body: str, path: str, active_label: str | None) -> None:
     """Verify v2 nav entries present and active item highlighted correctly."""
     import re
 
     # Top-level direct links must be present
     for label, zh in [
-        ("DRAFTS", "待審"),
         # packaging gate（ADR-054 S7）2026-07-30 補進 nav — 在此之前 gate 做好了
         # 卻沒有入口，修修只能記網址
         ("PACKAGING", "封面標題"),
         ("SEO", "優化"),
     ]:
         assert f'{label} <span class="zh">{zh}' in body, f"{path} missing top-level {label}"
+    assert 'DRAFTS <span class="zh">' not in body, f"{path} nav still lists DRAFTS"
 
     # Fleet dropdown agents (8, no Sunny — ADR-029 §2)
     for label, zh in [
@@ -240,6 +241,8 @@ def _assert_canonical_chassis_nav(body: str, path: str, active_label: str) -> No
     assert "is-current" not in body, f"{path} still uses is-current taxonomy"
 
     # Active-state check
+    if active_label is None:
+        return  # page reachable by URL only — nothing in the nav to highlight
     if active_label == "BRIDGE":
         # Wordmark link is active — not a <label zh> pattern
         assert "chassis-wordmark" in body and 'aria-current="page"' in body, (
@@ -263,7 +266,7 @@ def _assert_canonical_chassis_nav(body: str, path: str, active_label: str) -> No
     "path,active_label",
     [
         ("/bridge", "BRIDGE"),
-        ("/bridge/drafts", "DRAFTS"),
+        ("/bridge/drafts", None),
         ("/bridge/seo", "SEO"),
         ("/bridge/memory", "MEMORY"),
         ("/bridge/cost", "COST"),
@@ -285,7 +288,7 @@ def test_chassis_nav_on_draft_detail_page(client):
     qid = _enqueue_draft(slug="nav-test", op_id="op_a1b2c3d4")
     r = client.get(f"/bridge/drafts/{qid}")
     assert r.status_code == 200
-    _assert_canonical_chassis_nav(r.text, f"/bridge/drafts/{qid}", "DRAFTS")
+    _assert_canonical_chassis_nav(r.text, f"/bridge/drafts/{qid}", None)
 
 
 def test_list_agents_returns_distinct_agents(client, seed_memories):
