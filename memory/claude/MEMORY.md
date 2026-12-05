@@ -1,5 +1,6 @@
 # Memory Index
 
+- [feedback_restart_bridge_via_schtasks.md](feedback_restart_bridge_via_schtasks.md) — **在 session 裡重啟本機 Bridge：`restart_thousand_sunny.ps1 -StopOnly` 再 `Start-ScheduledTask Nakama-ThousandSunny`**，不要直接跑重啟腳本——新行程繼承 pipe 讓指令卡住、還被關進 session 的 job object（2026-12-05）
 - [問修修之前先自己查到底](feedback_resolve_before_asking_shosho.md) — **subagent 的「待確認清單」不要直接轉給修修**（2026-11-20 直播字幕 14 處，13 處我自己查得到）：先 web search、查 repo 記憶、翻聊天室／投影片／前後文、截音檔重聽，只問真的只有他知道的；人馬筆記本＝Centaur 筆記系統、克朗＝LLM 比喻
 - [feedback_manual_version_history_at_end.md](feedback_manual_version_history_at_end.md) — **使用手冊：開頭不放「這一版更新了什麼」，每版更新內容寫進版本紀錄、版本紀錄放最後**（修修 2026-12-03）；改版必升版號、列更新、舊版整組歸檔
 - [feedback_design_iteration_converge.md](feedback_design_iteration_converge.md) — **跟修修調視覺設計：每輪只動他點名的那一處，不疊零件；越改越糟就退回他說過好的版本**（2026-11-15 書封五輪越改越糟）；ImageGen 不守品牌規則、會重畫真人，不拿來發想品牌元件
@@ -189,7 +190,7 @@
 - [project_robin_content_nature.md](project_robin_content_nature.md) — PR #12 已 merge：兩層分類、6 類別 prompt、取消按鈕
 - [project_deck_dashboard_idea.md](project_deck_dashboard_idea.md) — 甲板儀表板想法：Thousand Sunny 首頁變 multi-agent 控制台（待設計、下次展開）
 - [feedback_parallel_sub_agents.md](feedback_parallel_sub_agents.md) — 並行 sub-agent 優先（時間 > token 成本）+ worktree 污染陷阱
-- [reference_cloudflare_tunnel.md](reference_cloudflare_tunnel.md) — CF Tunnel 部署架構：nakama.shosho.tw → tunnel → VPS:8000，LiteSpeed 佔 80 port
+- [reference_cloudflare_tunnel.md](reference_cloudflare_tunnel.md) — CF Tunnel 部署架構：**兩條 tunnel**——nakama.shosho.tw → VPS:8000、nakama-desk.shosho.tw → 桌機 Bridge（2026-12-05，產出矩陣只有桌機算得出來）；都掛 Access app nakama-bridge；VPS 上對別的 tunnel 下 route dns／info 要帶空 `--config`，否則被劫持到 nakama
 - [feedback_code_review_borderline.md](feedback_code_review_borderline.md) — code-review score <80 但你確信真 bug → 向使用者報告、讓他決定
 - [feedback_test_realism.md](feedback_test_realism.md) — mock integration test 時輸入形狀要對齊真實契約，別為了測試好寫造不可能的資料
 - [feedback_mock_use_spec.md](feedback_mock_use_spec.md) — mock 第三方 SDK 要 `spec=` / `autospec=True`，否則 MagicMock 預設 truthy 會掩蓋 nonexistent-method bug
@@ -333,7 +334,7 @@
 - ADR：[docs/decisions/ADR-015-script-driven-video-production.md](../../docs/decisions/ADR-015-script-driven-video-production.md) — script-driven video 架構 7 grill 分岔凍結（不套 ADR-014 RepurposeEngine、Remotion 不 render 整片、FCPXML 1.10 → DaVinci）
 - Plan：[docs/plans/2026-05-02-script-driven-video-production.md](../../docs/plans/2026-05-02-script-driven-video-production.md) — Phase 1 5 slice 拆分 + 技術選型調研（Remotion / sqlite-vec / BGE-M3 / FCPXML / PyMuPDF4llm）
 - [project_session_2026_05_03_pr320_ship.md](project_session_2026_05_03_pr320_ship.md) — **收工 2026-05-03**：PR #320 Slice 1 ship + Usopp #270 VPS deploy（busy_timeout 30s active 10:54:08）+ sandcastle templates 桌機 sync + image v4 rebuild + Docker AutoStart=true + settings.json 砍 ssh/systemctl deny
-- [feedback_settings_deny_rule_blocks_explicit_auth.md](feedback_settings_deny_rule_blocks_explicit_auth.md) — settings.json deny rule 優先於 conversation explicit auth；命中 deny 三條退路（user 自跑 / 砍 deny / 加 specific allow）
+- [feedback_settings_deny_rule_blocks_explicit_auth.md](feedback_settings_deny_rule_blocks_explicit_auth.md) — settings.json deny rule 優先於 conversation explicit auth；命中 deny 三條退路（user 自跑 / 砍 deny / 加 specific allow）；**`scp` 仍在 deny**（2026-12-05）——被擋就直接給單行指令請修修貼，不要問「要不要授權我再試」
 - [feedback_status_cross_check_before_redispatch.md](feedback_status_cross_check_before_redispatch.md) — 看到「待跑 / pending」前必看 log.md + spot check artifact + count，不憑單一 timeline 字串 redispatch（Sport Nutrition Phase B 浪費 115K tokens 教訓）
 - [project_session_2026_05_03_evening_nami_polish.md](project_session_2026_05_03_evening_nami_polish.md) — **收工 2026-05-03 晚**：PR #329 merged f0e64dd（Nami Taiwan voice + capability boundaries + epistemic labels + ask_zoro tool）+ PR #330 cron cleanup dead nami stub；R2/xCloud backup hygiene closure
 - [feedback_identity_anchor_over_enumeration.md](feedback_identity_anchor_over_enumeration.md) — LLM voice drift / 風格 leak（簡中→繁中、AI slop、tone）用 positive identity anchor + 反向 sentinel keyword + 不確定 fallback 三層，**禁止窮舉表**（永遠補不完）
