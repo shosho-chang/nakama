@@ -8,6 +8,7 @@ Usage: python -I stats_edit.py <shots_annotated.json> <words.json> <out.json>
 import json
 import sys
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import numpy as np
 
@@ -23,6 +24,10 @@ def pct(a, q):
 def main():
     recs = json.load(open(sys.argv[1], encoding="utf-8"))
     words = json.load(open(sys.argv[2], encoding="utf-8"))
+    # speaker names (analysis/speakers.json next to words.json; default = the main sample)
+    sp = Path(sys.argv[2]).parent / "speakers.json"
+    names = json.load(open(sp)) if sp.exists() else {"0": "NATE", "1": "STEVEN"}
+    guest, host = names["0"], names["1"]
     out = {}
     main_ = [r for r in recs if r["segment"] == "main"]
     T = sum(r["dur"] for r in main_)
@@ -253,7 +258,7 @@ def main():
     gt = defaultdict(float)
     for r in main_:
         if (
-            r.get("speaker") == "NATE"
+            r.get("speaker") == guest
             and r.get("person") == "GUEST"
             and r.get("layout") in ("STUDIO_PLAIN", "STUDIO_OVERLAY", "STUDIO_CAPTION")
         ):
@@ -263,7 +268,7 @@ def main():
     h = Counter()
     for r in main_:
         if (
-            r.get("speaker") == "STEVEN"
+            r.get("speaker") == host
             and r.get("person") == "HOST"
             and r.get("layout") in ("STUDIO_PLAIN", "STUDIO_OVERLAY", "STUDIO_CAPTION")
         ):

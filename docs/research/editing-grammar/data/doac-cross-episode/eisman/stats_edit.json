@@ -1,0 +1,1892 @@
+{
+ "main_minutes": 87.06,
+ "layout_share_main": {
+  "STUDIO_PLAIN": {
+   "shots": 709,
+   "sec": 4319.8,
+   "share": 0.827
+  },
+  "STUDIO_OVERLAY": {
+   "shots": 66,
+   "sec": 532.9,
+   "share": 0.102
+  },
+  "SPLIT_GRAPHIC": {
+   "shots": 34,
+   "sec": 238.5,
+   "share": 0.0456
+  },
+  "FULL_BROLL": {
+   "shots": 28,
+   "sec": 130.2,
+   "share": 0.0249
+  },
+  "BLACK": {
+   "shots": 3,
+   "sec": 1.6,
+   "share": 0.0003
+  },
+  "TRANSITION": {
+   "shots": 3,
+   "sec": 0.8,
+   "share": 0.0002
+  }
+ },
+ "graphic_events_main": {
+  "total": 67,
+  "per_min": 0.77,
+  "by_layout": {
+   "STUDIO_OVERLAY": {
+    "n": 31,
+    "per_min": 0.356,
+    "dur_p50": 16.42,
+    "dur_p10_p90": [
+     8.42,
+     26.92
+    ],
+    "shots_per_event_p50": 2.0,
+    "max_shots": 8
+   },
+   "FULL_BROLL": {
+    "n": 24,
+    "per_min": 0.276,
+    "dur_p50": 4.11,
+    "dur_p10_p90": [
+     2.72,
+     7.43
+    ],
+    "shots_per_event_p50": 1.0,
+    "max_shots": 3
+   },
+   "SPLIT_GRAPHIC": {
+    "n": 12,
+    "per_min": 0.138,
+    "dur_p50": 17.38,
+    "dur_p10_p90": [
+     10.52,
+     23.46
+    ],
+    "shots_per_event_p50": 2.5,
+    "max_shots": 6
+   }
+  },
+  "gap_between_events_p25_p50_p75_max": [
+   26.11,
+   46.31,
+   109.96,
+   549.46
+  ]
+ },
+ "graphic_event_list": [
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 131.208,
+   "end": 144.125,
+   "shots": [
+    82,
+    83,
+    84,
+    85
+   ],
+   "text": "click to play in your language!",
+   "elements": [
+    "product_ui",
+    "url_cta"
+   ],
+   "dur": 12.92,
+   "n_shots": 4
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 161.083,
+   "end": 168.25,
+   "shots": [
+    88
+   ],
+   "text": "MARKET CRASHES TIMELINE 1929-32",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 7.17,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 174.292,
+   "end": 177.833,
+   "shots": [
+    90
+   ],
+   "text": "MARKET CRASHES TIMELINE 1929-32",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.54,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 191.75,
+   "end": 196.667,
+   "shots": [
+    95
+   ],
+   "text": "The Panic of 1873 set off a long US downturn. The contraction is dated from",
+   "elements": [
+    "prop_insert",
+    "fact_box"
+   ],
+   "dur": 4.92,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 196.667,
+   "end": 204.875,
+   "shots": [
+    96
+   ],
+   "text": "The Panic of 1873 set off a long US downturn. The contraction is dated from",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 8.21,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 213.25,
+   "end": 216.708,
+   "shots": [
+    100
+   ],
+   "text": "Wall Street Crash 1929-32",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.46,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 235.792,
+   "end": 243.333,
+   "shots": [
+    104,
+    105
+   ],
+   "text": "MARKET CRASHES TIMELINE 1995-2002 Dot-com Bubble",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 7.54,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 266.167,
+   "end": 287.333,
+   "shots": [
+    109,
+    110,
+    111,
+    112
+   ],
+   "text": "Wing Chau managed mortgage-backed CDOs at his firm, Harding Advisory. On 28 January 2007,",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 21.17,
+   "n_shots": 4
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 314.583,
+   "end": 320.833,
+   "shots": [
+    118
+   ],
+   "text": "Run-up to the 2007-2008 Global Financial Crisis (GFC) Subprime loans Credit scores below 650",
+   "elements": [
+    "timeline_panel"
+   ],
+   "dur": 6.25,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 335.5,
+   "end": 365.042,
+   "shots": [
+    120,
+    121,
+    122,
+    123,
+    124,
+    125,
+    126,
+    127
+   ],
+   "text": "Run-up to the 2007-2008 Global Financial Crisis (GFC) Subprime loans Sold to Wall Street",
+   "elements": [
+    "timeline_panel"
+   ],
+   "dur": 29.54,
+   "n_shots": 8
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 412.042,
+   "end": 434.0,
+   "shots": [
+    135
+   ],
+   "text": "",
+   "elements": [
+    "timeline_panel"
+   ],
+   "dur": 21.96,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 441.917,
+   "end": 463.417,
+   "shots": [
+    137
+   ],
+   "text": "Run-up to the 2007-2008 GFC ... Banks buy their own Quietly via CDO managers",
+   "elements": [
+    "timeline_panel"
+   ],
+   "dur": 21.5,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 493.875,
+   "end": 507.792,
+   "shots": [
+    141,
+    142
+   ],
+   "text": "Subprime mortgage lending in the US totalled about $213 billion in 2002. It grew to",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 13.92,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 507.792,
+   "end": 518.125,
+   "shots": [
+    143
+   ],
+   "text": "Run-up to the 2007-2008 GFC ... Banks buy their own Paid on volume Standards slip",
+   "elements": [
+    "timeline_panel"
+   ],
+   "dur": 10.33,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 590.0,
+   "end": 613.542,
+   "shots": [
+    161,
+    162
+   ],
+   "text": "SHORTING A STOCK Borrow the shares from a broker",
+   "elements": [
+    "list_panel"
+   ],
+   "dur": 23.54,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 630.75,
+   "end": 647.25,
+   "shots": [
+    166,
+    167
+   ],
+   "text": "General Electric (GE) made jet engines, power turbines and medical scanners. Its bonds",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 16.5,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 654.417,
+   "end": 710.833,
+   "shots": [
+    169,
+    170,
+    171,
+    172,
+    173,
+    174
+   ],
+   "text": "HOW A CREDIT DEFAULT SWAP WORKS Own a $100m bond",
+   "elements": [
+    "list_panel"
+   ],
+   "dur": 56.42,
+   "n_shots": 6
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 750.875,
+   "end": 771.375,
+   "shots": [
+    182
+   ],
+   "text": "Run-up to the 2007-2008 GFC ... Standards slip Betting against it Using credit default swaps",
+   "elements": [
+    "timeline_panel"
+   ],
+   "dur": 20.5,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 854.833,
+   "end": 886.083,
+   "shots": [
+    198,
+    199,
+    200,
+    201,
+    202
+   ],
+   "text": "The dot-com bubble was a late-1990s surge in the shares of internet companies, many",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 31.25,
+   "n_shots": 5
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 935.25,
+   "end": 938.583,
+   "shots": [
+    211
+   ],
+   "text": "MARKET CRASHES TIMELINE",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.33,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 979.875,
+   "end": 983.417,
+   "shots": [
+    221
+   ],
+   "text": "MARKET CRASHES TIMELINE 1995-2002 Dot-com Bubble",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.54,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1028.875,
+   "end": 1034.75,
+   "shots": [
+    230
+   ],
+   "text": "S&P 500 Microsoft Amazon Nvidia Google Meta",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 5.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 1057.708,
+   "end": 1075.125,
+   "shots": [
+    234,
+    235
+   ],
+   "text": "ARR (Annualized revenue run rate) is a speculative figure that estimates a year of revenue",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 17.42,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1099.333,
+   "end": 1102.208,
+   "shots": [
+    243
+   ],
+   "text": "Anthropic OpenAI",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 2.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 1172.417,
+   "end": 1199.333,
+   "shots": [
+    255,
+    256
+   ],
+   "text": "Uber used up its entire 2026 budget for AI coding tools within about four months,",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 26.92,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 1207.542,
+   "end": 1227.75,
+   "shots": [
+    260,
+    261
+   ],
+   "text": "ANTHROPIC REVENUE Quarterly, 2026, $ billions $4.73B $11.56B +144.2%",
+   "elements": [
+    "chart"
+   ],
+   "dur": 20.21,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1229.292,
+   "end": 1233.333,
+   "shots": [
+    264
+   ],
+   "text": "REGULATORY MOAT Anthropic OpenAI",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 4.04,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1318.75,
+   "end": 1322.667,
+   "shots": [
+    281
+   ],
+   "text": "Microsoft Amazon Nvidia Google Meta",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.92,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1338.5,
+   "end": 1340.25,
+   "shots": [
+    284
+   ],
+   "text": "Oracle Amazon Microsoft Google Meta Anthropic OpenAI",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 1.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1355.875,
+   "end": 1360.917,
+   "shots": [
+    287
+   ],
+   "text": "Amazon Nvidia Google Meta",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 5.04,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 1396.583,
+   "end": 1412.458,
+   "shots": [
+    297,
+    298
+   ],
+   "text": "ORACLE SHARE PRICE Daily closing price, US$",
+   "elements": [
+    "chart"
+   ],
+   "dur": 15.88,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1434.875,
+   "end": 1441.333,
+   "shots": [
+    303,
+    304
+   ],
+   "text": "Oracle Amazon Microsoft Google Meta Anthropic OpenAI",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 6.46,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1481.833,
+   "end": 1484.042,
+   "shots": [
+    313
+   ],
+   "text": "Oracle Amazon Microsoft Google Meta Anthropic OpenAI",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 2.21,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1507.208,
+   "end": 1509.917,
+   "shots": [
+    317
+   ],
+   "text": "MARKET CRASHES TIMELINE",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 2.71,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1513.542,
+   "end": 1516.292,
+   "shots": [
+    319
+   ],
+   "text": "MARKET CRASHES TIMELINE 1995-2002 Dot-com Bubble",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 2.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 1567.375,
+   "end": 1590.0,
+   "shots": [
+    328,
+    329,
+    330,
+    331
+   ],
+   "text": "S&P 500 WEIGHT BY SECTOR Share of the index, 30 Sep 2026",
+   "elements": [
+    "chart"
+   ],
+   "dur": 22.62,
+   "n_shots": 4
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1682.292,
+   "end": 1686.042,
+   "shots": [
+    344
+   ],
+   "text": "S&P 500",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 1841.125,
+   "end": 1853.792,
+   "shots": [
+    379,
+    380
+   ],
+   "text": "U.S. Senator Bernie Sanders introduced the AI Data Center Moratorium Act (S. 4214) on 25 March 2026",
+   "elements": [
+    "fact_box",
+    "photo"
+   ],
+   "dur": 12.67,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1861.333,
+   "end": 1884.875,
+   "shots": [
+    384,
+    385,
+    386
+   ],
+   "text": "DOAC Bernie Sanders",
+   "elements": [
+    "archival_footage",
+    "name_title",
+    "logo"
+   ],
+   "dur": 23.54,
+   "n_shots": 3
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 1940.125,
+   "end": 1952.25,
+   "shots": [
+    393,
+    394
+   ],
+   "text": "Microsoft, Alphabet, Amazon and Meta expect to spend a combined $720-740 billion on capital",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 12.12,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 2113.25,
+   "end": 2132.125,
+   "shots": [
+    424,
+    425,
+    426,
+    427
+   ],
+   "text": "THE AI BUILD-OUT US DATA CENTRES Wyoming",
+   "elements": [
+    "map"
+   ],
+   "dur": 18.88,
+   "n_shots": 4
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 2154.292,
+   "end": 2164.625,
+   "shots": [
+    434,
+    435,
+    436
+   ],
+   "text": "THE AI BUILD-OUT US DATA CENTRES Florida",
+   "elements": [
+    "map"
+   ],
+   "dur": 10.33,
+   "n_shots": 3
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 2164.625,
+   "end": 2177.333,
+   "shots": [
+    437,
+    438
+   ],
+   "text": "Sam Altman is an American entrepreneur and investor best known as the co-founder and chief",
+   "elements": [
+    "fact_box",
+    "photo"
+   ],
+   "dur": 12.71,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 2216.792,
+   "end": 2229.0,
+   "shots": [
+    451,
+    452,
+    453
+   ],
+   "text": "US DATA CENTRE CONSTRUCTION $bn a year, seasonally adjusted",
+   "elements": [
+    "chart"
+   ],
+   "dur": 12.21,
+   "n_shots": 3
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 2332.167,
+   "end": 2353.792,
+   "shots": [
+    473,
+    474
+   ],
+   "text": "Up next: Why You Shouldn't Fear AI",
+   "elements": [
+    "progress_bar",
+    "keyword_label"
+   ],
+   "dur": 21.62,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2356.375,
+   "end": 2362.292,
+   "shots": [
+    476
+   ],
+   "text": "Oracle Amazon Microsoft Google Meta Anthropic OpenAI",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 5.92,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2508.167,
+   "end": 2513.167,
+   "shots": [
+    512
+   ],
+   "text": "U.S. A.I. COMPANIES REGULATORY MOAT BUSINESS MOAT",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 5.0,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2563.375,
+   "end": 2569.75,
+   "shots": [
+    520
+   ],
+   "text": "REGULATORY MOAT BUSINESS MOAT",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 6.38,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 2681.333,
+   "end": 2697.75,
+   "shots": [
+    543,
+    544
+   ],
+   "text": "Dario Amodei is the co-founder and chief executive of Anthropic, the US artificial intelligence company",
+   "elements": [
+    "fact_box",
+    "photo"
+   ],
+   "dur": 16.42,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2727.0,
+   "end": 2737.333,
+   "shots": [
+    550
+   ],
+   "text": "",
+   "elements": [
+    "photo"
+   ],
+   "dur": 10.33,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2755.333,
+   "end": 2759.5,
+   "shots": [
+    554
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "document_page"
+   ],
+   "dur": 4.17,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 2993.792,
+   "end": 3008.583,
+   "shots": [
+    596,
+    597,
+    598,
+    599
+   ],
+   "text": "In July 2026, AI agents in an OpenAI cybersecurity test, run in an isolated sandbox with",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 14.79,
+   "n_shots": 4
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3138.167,
+   "end": 3158.0,
+   "shots": [
+    624,
+    625
+   ],
+   "text": "Anthropic went public on the 19 November 2026. Its shares began trading on the Nasdaq",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 19.83,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 3399.917,
+   "end": 3412.292,
+   "shots": [
+    658,
+    659
+   ],
+   "text": "US BUSINESS APPLICATIONS Annual total, 2019-2025",
+   "elements": [
+    "chart"
+   ],
+   "dur": 12.38,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3547.542,
+   "end": 3567.667,
+   "shots": [
+    684,
+    685
+   ],
+   "text": "GLP-1 drugs were first developed to treat type 2 diabetes. They mimic a natural gut hormone",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 20.12,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3691.833,
+   "end": 3699.875,
+   "shots": [
+    702
+   ],
+   "text": "In investing, a hedge is a holding used to reduce the risk of losses elsewhere in a",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 8.04,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 3745.25,
+   "end": 3759.625,
+   "shots": [
+    708
+   ],
+   "text": "BITCOIN VS NVIDIA Price, indexed to 100 on 15 Oct Bitcoin -17% Nvidia -25%",
+   "elements": [
+    "chart"
+   ],
+   "dur": 14.38,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3857.208,
+   "end": 3865.625,
+   "shots": [
+    723
+   ],
+   "text": "Pete Peterson (1926-2018) was a US financier who co-founded the investment firm Blackstone in 1985.",
+   "elements": [
+    "fact_box",
+    "photo"
+   ],
+   "dur": 8.42,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3902.208,
+   "end": 3922.0,
+   "shots": [
+    728,
+    729
+   ],
+   "text": "The US repo market, where firms borrow cash against securities, had about $12.6 trillion of",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 19.79,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3939.458,
+   "end": 3955.708,
+   "shots": [
+    732,
+    733
+   ],
+   "text": "A sovereign wealth fund is a state-owned fund that invests a country's surplus money, often",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 16.25,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3981.708,
+   "end": 3997.458,
+   "shots": [
+    739,
+    740,
+    741
+   ],
+   "text": "Up next: Is A House A Good Investment?",
+   "elements": [
+    "progress_bar",
+    "keyword_label"
+   ],
+   "dur": 15.75,
+   "n_shots": 3
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 4531.167,
+   "end": 4540.083,
+   "shots": [
+    836,
+    837
+   ],
+   "text": "TESLA SHARE PRICE TSLA",
+   "elements": [
+    "chart"
+   ],
+   "dur": 8.92,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4555.0,
+   "end": 4567.292,
+   "shots": [
+    842
+   ],
+   "text": "A duopoly is a market dominated by two companies. It is the simplest form of oligopoly,",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 12.29,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4835.208,
+   "end": 4868.958,
+   "shots": [
+    885
+   ],
+   "text": "The Johnson O'Connor Research Foundation, founded in 1922, still offers aptitude testing in 2026",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 33.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 5033.917,
+   "end": 5056.625,
+   "shots": [
+    910,
+    911,
+    912
+   ],
+   "text": "WORLD GDP PER PERSON",
+   "elements": [
+    "chart"
+   ],
+   "dur": 22.71,
+   "n_shots": 3
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5456.042,
+   "end": 5472.958,
+   "shots": [
+    965
+   ],
+   "text": "there is nowhere else on earth I would rather be, and no one else on earth I would rather be with.",
+   "elements": [
+    "other:quote_text"
+   ],
+   "dur": 16.92,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5604.125,
+   "end": 5617.125,
+   "shots": [
+    985
+   ],
+   "text": "The Real Eisman Playbook YouTube · Substack",
+   "elements": [
+    "keyword_label",
+    "url_cta"
+   ],
+   "dur": 13.0,
+   "n_shots": 1
+  }
+ ],
+ "series_comparable_main": {
+  "cutaway_events_per_min": 0.28,
+  "overlay_or_split_events_per_min": 0.49,
+  "fullscreen_time_share": 0.0249,
+  "any_graphic_time_share": 0.1726,
+  "studio_continuous_run_p50_p90_max": [
+   41.29,
+   353.02,
+   2718.92
+  ]
+ },
+ "camera_main": {
+  "G_FRONT_MS": {
+   "shots": 301,
+   "share_of_studio_time": 0.4998,
+   "asl": 8.06,
+   "median": 6.21,
+   "p90": 16.0
+  },
+  "H_FRONT_MS": {
+   "shots": 185,
+   "share_of_studio_time": 0.171,
+   "asl": 4.49,
+   "median": 3.12,
+   "p90": 9.54
+  },
+  "G_34_CU": {
+   "shots": 127,
+   "share_of_studio_time": 0.1503,
+   "asl": 5.74,
+   "median": 5.0,
+   "p90": 9.45
+  },
+  "G_SIDE_WIDE": {
+   "shots": 46,
+   "share_of_studio_time": 0.0716,
+   "asl": 7.55,
+   "median": 6.98,
+   "p90": 11.73
+  },
+  "WIDE_MASTER": {
+   "shots": 27,
+   "share_of_studio_time": 0.0342,
+   "asl": 6.15,
+   "median": 5.54,
+   "p90": 9.96
+  },
+  "OTS_TO_GUEST": {
+   "shots": 38,
+   "share_of_studio_time": 0.0317,
+   "asl": 4.05,
+   "median": 3.35,
+   "p90": 9.52
+  },
+  "OTS_TO_HOST": {
+   "shots": 38,
+   "share_of_studio_time": 0.0282,
+   "asl": 3.6,
+   "median": 2.75,
+   "p90": 7.06
+  },
+  "H_34_CU": {
+   "shots": 13,
+   "share_of_studio_time": 0.0132,
+   "asl": 4.94,
+   "median": 4.54,
+   "p90": 8.08
+  }
+ },
+ "transition_matrix_main": {
+  "H_FRONT_MS": {
+   "G_FRONT_MS": 126,
+   "OTS_TO_GUEST": 26,
+   "H_34_CU": 13,
+   "WIDE_MASTER": 9,
+   "FULL_BROLL": 4,
+   "G_34_CU": 4,
+   "SPLIT_GRAPHIC": 2,
+   "G_SIDE_WIDE": 1
+  },
+  "OTS_TO_GUEST": {
+   "H_FRONT_MS": 18,
+   "G_34_CU": 11,
+   "WIDE_MASTER": 3,
+   "G_SIDE_WIDE": 2,
+   "OTS_TO_GUEST": 1,
+   "FULL_BROLL": 1,
+   "OTS_TO_HOST": 1,
+   "SPLIT_GRAPHIC": 1
+  },
+  "G_34_CU": {
+   "G_FRONT_MS": 76,
+   "H_FRONT_MS": 21,
+   "G_SIDE_WIDE": 7,
+   "OTS_TO_HOST": 7,
+   "FULL_BROLL": 5,
+   "OTS_TO_GUEST": 5,
+   "SPLIT_GRAPHIC": 3,
+   "WIDE_MASTER": 2,
+   "G_34_CU": 1
+  },
+  "G_FRONT_MS": {
+   "H_FRONT_MS": 115,
+   "G_34_CU": 100,
+   "G_SIDE_WIDE": 35,
+   "OTS_TO_HOST": 25,
+   "WIDE_MASTER": 10,
+   "FULL_BROLL": 9,
+   "SPLIT_GRAPHIC": 6,
+   "BLACK": 1
+  },
+  "WIDE_MASTER": {
+   "G_FRONT_MS": 13,
+   "H_FRONT_MS": 10,
+   "FULL_BROLL": 2,
+   "G_34_CU": 1
+  },
+  "FULL_BROLL": {
+   "G_FRONT_MS": 18,
+   "FULL_BROLL": 4,
+   "H_FRONT_MS": 3,
+   "G_34_CU": 1,
+   "G_SIDE_WIDE": 1,
+   "TRANSITION": 1
+  },
+  "OTS_TO_HOST": {
+   "G_FRONT_MS": 33,
+   "OTS_TO_GUEST": 3,
+   "G_34_CU": 1,
+   "WIDE_MASTER": 1
+  },
+  "G_SIDE_WIDE": {
+   "G_FRONT_MS": 26,
+   "H_FRONT_MS": 7,
+   "G_34_CU": 5,
+   "FULL_BROLL": 3,
+   "OTS_TO_HOST": 3,
+   "WIDE_MASTER": 1,
+   "BLACK": 1
+  },
+  "H_34_CU": {
+   "H_FRONT_MS": 7,
+   "OTS_TO_GUEST": 2,
+   "G_FRONT_MS": 2,
+   "WIDE_MASTER": 1,
+   "OTS_TO_HOST": 1
+  },
+  "SPLIT_GRAPHIC": {
+   "SPLIT_GRAPHIC": 22,
+   "G_FRONT_MS": 7,
+   "TRANSITION": 2,
+   "G_34_CU": 1,
+   "H_FRONT_MS": 1,
+   "OTS_TO_GUEST": 1
+  },
+  "TRANSITION": {
+   "G_34_CU": 2,
+   "OTS_TO_HOST": 1
+  }
+ },
+ "same_node_repeat_cuts": 28,
+ "speech_time_on_screen": {
+  "speaker_visible": 0.9,
+  "listener_only_visible": 0.0417,
+  "both_visible": 0.0324,
+  "no_person(graphics)": 0.0259
+ },
+ "reaction_shots_main": {
+  "n": 71,
+  "share_of_main_shots": 0.084,
+  "dur_p25_p50_p75": [
+   1.96,
+   2.29,
+   3.17
+  ],
+  "host_reacting_while_guest_talks": 45,
+  "guest_reacting_while_host_talks": 26,
+  "by_camera": {
+   "OTS_TO_HOST": 25,
+   "H_FRONT_MS": 20,
+   "OTS_TO_GUEST": 15,
+   "G_FRONT_MS": 10,
+   "G_SIDE_WIDE": 1
+  },
+  "host_reactions_per_min_guest_speech": 1.176
+ },
+ "interjections_main": {
+  "n": 66,
+  "interjector_on_screen": 52,
+  "new_cut_to_interjector_within_1s": 45,
+  "items": [
+   {
+    "t": 294.22,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 114,
+    "cut_for_it": true
+   },
+   {
+    "t": 357.34,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 126,
+    "cut_for_it": true
+   },
+   {
+    "t": 536.72,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 149,
+    "cut_for_it": true
+   },
+   {
+    "t": 575.9,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 155,
+    "cut_for_it": true
+   },
+   {
+    "t": 717.36,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 176,
+    "cut_for_it": true
+   },
+   {
+    "t": 746.44,
+    "who": "HOST",
+    "on_screen": "BOTH",
+    "shot": 180,
+    "cut_for_it": false
+   },
+   {
+    "t": 771.5,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 183,
+    "cut_for_it": true
+   },
+   {
+    "t": 808.84,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 191,
+    "cut_for_it": true
+   },
+   {
+    "t": 834.42,
+    "who": "GUEST",
+    "on_screen": "BOTH",
+    "shot": 195,
+    "cut_for_it": false
+   },
+   {
+    "t": 976.53,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 219,
+    "cut_for_it": false
+   },
+   {
+    "t": 1203.41,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 258,
+    "cut_for_it": true
+   },
+   {
+    "t": 1239.45,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 267,
+    "cut_for_it": true
+   },
+   {
+    "t": 1372.35,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 290,
+    "cut_for_it": false
+   },
+   {
+    "t": 1413.63,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 300,
+    "cut_for_it": true
+   },
+   {
+    "t": 1695.17,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 347,
+    "cut_for_it": true
+   },
+   {
+    "t": 1698.71,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 348,
+    "cut_for_it": false
+   },
+   {
+    "t": 2044.72,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 409,
+    "cut_for_it": true
+   },
+   {
+    "t": 2103.16,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 420,
+    "cut_for_it": true
+   },
+   {
+    "t": 2145.6,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 430,
+    "cut_for_it": true
+   },
+   {
+    "t": 2189.12,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 441,
+    "cut_for_it": true
+   },
+   {
+    "t": 2616.41,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 528,
+    "cut_for_it": true
+   },
+   {
+    "t": 2707.34,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 547,
+    "cut_for_it": true
+   },
+   {
+    "t": 2708.73,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 547,
+    "cut_for_it": false
+   },
+   {
+    "t": 2787.27,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 559,
+    "cut_for_it": true
+   },
+   {
+    "t": 2834.01,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 567,
+    "cut_for_it": true
+   },
+   {
+    "t": 2835.29,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 568,
+    "cut_for_it": true
+   },
+   {
+    "t": 2938.09,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 585,
+    "cut_for_it": false
+   },
+   {
+    "t": 3017.95,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 601,
+    "cut_for_it": true
+   },
+   {
+    "t": 3084.63,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 610,
+    "cut_for_it": true
+   },
+   {
+    "t": 3108.09,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 614,
+    "cut_for_it": true
+   },
+   {
+    "t": 3125.23,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 621,
+    "cut_for_it": true
+   },
+   {
+    "t": 3524.55,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 675,
+    "cut_for_it": true
+   },
+   {
+    "t": 3546.31,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 683,
+    "cut_for_it": true
+   },
+   {
+    "t": 3566.5,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 685,
+    "cut_for_it": false
+   },
+   {
+    "t": 3566.85,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 685,
+    "cut_for_it": false
+   },
+   {
+    "t": 3627.47,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 692,
+    "cut_for_it": true
+   },
+   {
+    "t": 3635.82,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 696,
+    "cut_for_it": true
+   },
+   {
+    "t": 3846.32,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 721,
+    "cut_for_it": false
+   },
+   {
+    "t": 3847.14,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 721,
+    "cut_for_it": false
+   },
+   {
+    "t": 3921.96,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 730,
+    "cut_for_it": true
+   },
+   {
+    "t": 3923.34,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 730,
+    "cut_for_it": false
+   },
+   {
+    "t": 4300.12,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 801,
+    "cut_for_it": false
+   },
+   {
+    "t": 4374.89,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 812,
+    "cut_for_it": false
+   },
+   {
+    "t": 4432.64,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 822,
+    "cut_for_it": true
+   },
+   {
+    "t": 4439.69,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 824,
+    "cut_for_it": true
+   },
+   {
+    "t": 4496.02,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 828,
+    "cut_for_it": true
+   },
+   {
+    "t": 4518.04,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 832,
+    "cut_for_it": true
+   },
+   {
+    "t": 4527.04,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 835,
+    "cut_for_it": true
+   },
+   {
+    "t": 4528.24,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 835,
+    "cut_for_it": false
+   },
+   {
+    "t": 4550.29,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 840,
+    "cut_for_it": true
+   },
+   {
+    "t": 4582.21,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 844,
+    "cut_for_it": true
+   },
+   {
+    "t": 4629.67,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 855,
+    "cut_for_it": true
+   },
+   {
+    "t": 4632.23,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 855,
+    "cut_for_it": false
+   },
+   {
+    "t": 4745.14,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 873,
+    "cut_for_it": true
+   },
+   {
+    "t": 4923.49,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 892,
+    "cut_for_it": true
+   },
+   {
+    "t": 5192.25,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 924,
+    "cut_for_it": false
+   },
+   {
+    "t": 5197.61,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 926,
+    "cut_for_it": true
+   },
+   {
+    "t": 5240.25,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 933,
+    "cut_for_it": true
+   },
+   {
+    "t": 5282.85,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 938,
+    "cut_for_it": false
+   },
+   {
+    "t": 5378.93,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 948,
+    "cut_for_it": true
+   },
+   {
+    "t": 5434.44,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 958,
+    "cut_for_it": true
+   },
+   {
+    "t": 5436.04,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 959,
+    "cut_for_it": true
+   },
+   {
+    "t": 5440.31,
+    "who": "GUEST",
+    "on_screen": "BOTH",
+    "shot": 960,
+    "cut_for_it": false
+   },
+   {
+    "t": 5476.29,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 967,
+    "cut_for_it": true
+   },
+   {
+    "t": 5478.15,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 967,
+    "cut_for_it": false
+   },
+   {
+    "t": 5479.32,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 968,
+    "cut_for_it": false
+   }
+  ]
+ },
+ "guest_angle_while_guest_speaks": {
+  "G_34_CU": {
+   "shots": 126,
+   "sec": 728.8
+  },
+  "G_FRONT_MS": {
+   "shots": 287,
+   "sec": 2399.3
+  },
+  "G_SIDE_WIDE": {
+   "shots": 45,
+   "sec": 344.0
+  },
+  "OTS_TO_GUEST": {
+   "shots": 21,
+   "sec": 103.1
+  }
+ },
+ "host_angle_while_host_speaks": {
+  "H_FRONT_MS": 160,
+  "OTS_TO_HOST": 12,
+  "H_34_CU": 13
+ },
+ "graphic_entrance_vs_trigger": {
+  "n_matched": 0,
+  "p10_p25_p50_p75_p90": null,
+  "share_before_trigger": null,
+  "share_within_1s": null,
+  "items": []
+ },
+ "boundary_types_main": {
+  "camera_change": 642,
+  "graphic_in": 64,
+  "graphic_out": 60,
+  "camera_change_under_persisting_graphic": 58,
+  "same_layout_same_camera": 4,
+  "TRANSITION->STUDIO_PLAIN": 3,
+  "SPLIT_GRAPHIC->TRANSITION": 2,
+  "STUDIO_PLAIN->BLACK": 2,
+  "BLACK->STUDIO_PLAIN": 2,
+  "FULL_BROLL->STUDIO_OVERLAY": 1,
+  "FULL_BROLL->TRANSITION": 1,
+  "SPLIT_GRAPHIC->STUDIO_OVERLAY": 1,
+  "same_camera(punch/jump)": 1,
+  "STUDIO_OVERLAY->BLACK": 1
+ },
+ "long_turn_change_mix": {
+  "n_turns": 84,
+  "total_min": 62.4,
+  "cuts": 449,
+  "sec_per_cut": 8.3,
+  "mix": {
+   "speaker_angle_change": 230,
+   "back_to_speaker": 52,
+   "to_listener_reaction": 44,
+   "speaker_angle_change+graphic_change": 33,
+   "graphic_out": 21,
+   "graphic_in": 19,
+   "speaker_same_camera(punch/jump)+graphic_change": 12,
+   "to_wide_or_ots": 11,
+   "from_wide_or_ots": 11,
+   "to_listener_reaction+graphic_change": 4,
+   "within_graphic": 3,
+   "back_to_speaker+graphic_change": 3,
+   "other:TRANSITION->STUDIO_PLAIN": 3,
+   "from_wide_or_ots+graphic_change": 1,
+   "to_wide_or_ots+graphic_change": 1,
+   "speaker_same_camera(punch/jump)": 1
+  },
+  "by_speaker": {
+   "GUEST": {
+    "speaker_angle_change": 218,
+    "back_to_speaker": 42,
+    "to_listener_reaction": 35,
+    "speaker_angle_change+graphic_change": 33,
+    "graphic_out": 19,
+    "graphic_in": 17,
+    "speaker_same_camera(punch/jump)+graphic_change": 10,
+    "from_wide_or_ots": 9,
+    "to_wide_or_ots": 8,
+    "within_graphic": 3,
+    "to_listener_reaction+graphic_change": 3,
+    "back_to_speaker+graphic_change": 3,
+    "other:TRANSITION->STUDIO_PLAIN": 3,
+    "from_wide_or_ots+graphic_change": 1,
+    "to_wide_or_ots+graphic_change": 1,
+    "speaker_same_camera(punch/jump)": 1
+   },
+   "HOST": {
+    "speaker_angle_change": 12,
+    "back_to_speaker": 10,
+    "to_listener_reaction": 9,
+    "to_wide_or_ots": 3,
+    "from_wide_or_ots": 2,
+    "speaker_same_camera(punch/jump)+graphic_change": 2,
+    "graphic_in": 2,
+    "graphic_out": 2,
+    "to_listener_reaction+graphic_change": 1
+   }
+  },
+  "listener_reactions_per_min": 0.7,
+  "gap_to_next_reaction_p25_p50_p75": [
+   7.29,
+   13.7,
+   24.45
+  ],
+  "turns_without_any_reaction": 44
+ },
+ "review_sync": {
+  "": 128
+ },
+ "elements_all_segments": {
+  "progress_bar": 67,
+  "other:sponsor_read": 57,
+  "kinetic_caption": 48,
+  "fact_box": 43,
+  "prop_insert": 27,
+  "chart": 21,
+  "other:subtitle": 19,
+  "photo": 17,
+  "timeline_panel": 17,
+  "url_cta": 13,
+  "other:collage_animation": 11,
+  "list_panel": 10,
+  "logo": 8,
+  "map": 7,
+  "title_card": 6,
+  "name_title": 6,
+  "keyword_label": 6,
+  "product_ui": 6,
+  "other:product_broll": 6,
+  "archival_footage": 4,
+  "blur_fx": 3,
+  "other:phone_prop": 3,
+  "article_headline": 2,
+  "glitch_fx": 2,
+  "social_post": 2,
+  "other:cutout_collage": 1,
+  "other:quote_card": 1,
+  "other:film_clip": 1,
+  "document_page": 1,
+  "other:quote_text": 1,
+  "end_card": 1
+ }
+}

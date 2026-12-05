@@ -10,7 +10,8 @@ DOAC〈Nate Soares〉(RYn8d5hmKgw) 拆解的資料檔。產生方式見
 | `stats_edit.json` | 靠機位標籤的統計：版面時間佔比、圖卡事件、機位佔比、轉換矩陣、反應鏡頭、插話、長講段換畫面手段、圖卡進場 vs 觸發詞 |
 | `zoom_scale.json` | 每個棚內鏡頭相對機位參考幀的縮放、鏡頭內首尾縮放（ORB＋RANSAC） |
 | `xval_stats.json` | 四集（主樣本＋另 3 集）的節奏統計，只用切點與 YouTube 自動字幕（無說話者分離） |
-| `podcast_edit_template.v1.yaml` | 範本參數的機器可讀版 |
+| `micro_summary.json` | 逐格動畫審查（330 個事件）的統計：每種進出場幾格、緩動、動態模糊、比觸發詞早多少、誤報比例 |
+| `audio_summary.json` | 音樂床、壓低幾 dB、明顯音效的位置，以及圖卡進場和一般切點的非人聲音量比較（Demucs＋PANNs，CPU） |
 
 **不在 repo 的東西**（nakama 是公開 repo，這些是原節目的內容或畫面）放在本機
 `E:\video example\doac-20261130-nate-soares\analysis\`：
@@ -19,3 +20,6 @@ DOAC〈Nate Soares〉(RYn8d5hmKgw) 拆解的資料檔。產生方式見
 - `gallery/`：範例畫面拼圖、機位參考圖
 - `review/`：逐鏡描述原檔
 - 影片本體與抽幀
+
+範本參數的機器可讀版已改成四集版，移到 [`../podcast_edit_template.v2.yaml`](../podcast_edit_template.v2.yaml)；
+另 3 集的統計在 [`../doac-cross-episode/`](../doac-cross-episode/README.md)。
