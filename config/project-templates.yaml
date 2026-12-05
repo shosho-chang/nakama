@@ -35,7 +35,7 @@ templates:
   youtube-book:
     label: YouTube · 書籍介紹
     stages:
-      - { name: 前期研究, pomodoros: 6 }
+      - { name: 腳本撰寫, pomodoros: 6 }
       - { name: 拍攝, pomodoros: 3 }
       - { name: 後製, pomodoros: 8 }
       - { name: 上架, pomodoros: 2 }
