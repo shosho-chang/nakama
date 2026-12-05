@@ -1,0 +1,21 @@
+# data/doac-nate-soares
+
+DOAC〈Nate Soares〉(RYn8d5hmKgw) 拆解的資料檔。產生方式見
+[`scripts/editing_grammar/podcast_reference/`](../../../../../scripts/editing_grammar/podcast_reference/README.md)。
+
+| 檔案 | 內容 |
+|---|---|
+| `shots_annotated.csv` / `.json` | 945 個鏡頭的 EDL：時間、區段、章節、版面、機位、畫面人物、主講者、是否反應鏡頭、元素、畫面字、對應台詞（≤12 字）、同步、動態、來源（auto_clip／vision_review） |
+| `stats_timing.json` | 不靠機位標籤的節奏統計：ASL（分段、分章）、換人切點偏移、切點落在字中或停頓、長講段換畫面間隔 |
+| `stats_edit.json` | 靠機位標籤的統計：版面時間佔比、圖卡事件、機位佔比、轉換矩陣、反應鏡頭、插話、長講段換畫面手段、圖卡進場 vs 觸發詞 |
+| `zoom_scale.json` | 每個棚內鏡頭相對機位參考幀的縮放、鏡頭內首尾縮放（ORB＋RANSAC） |
+| `xval_stats.json` | 四集（主樣本＋另 3 集）的節奏統計，只用切點與 YouTube 自動字幕（無說話者分離） |
+| `podcast_edit_template.v1.yaml` | 範本參數的機器可讀版 |
+
+**不在 repo 的東西**（nakama 是公開 repo，這些是原節目的內容或畫面）放在本機
+`E:\video example\doac-20261130-nate-soares\analysis\`：
+
+- `annotated_transcript.md`：全集逐字稿＋每個剪點標記
+- `gallery/`：範例畫面拼圖、機位參考圖
+- `review/`：逐鏡描述原檔
+- 影片本體與抽幀
