@@ -1,7 +1,26 @@
 ---
 name: PCIe link instability blocks GPU refine on RTX 5070 Ti
-description: 2026-05-01 hard hang 至少 3 次（srt_refine × 2 + 第三次 session）→ 修修明令全面暫停 GPU 重工作；強制執行請見 feedback_no_gpu_heavy_work_until_user_ok.md
+description: 2026-05-01 hard hang 至少 3 次；2026-07-31 解禁後 2026-12-05 又一次黑屏（CLIP 批次推論、Gen 4 鎖住照樣掛）；WHEA 17 幾乎每天都有；跑長時間 GPU 批次前要先看 WHEA、先問
 type: project
+---
+
+## 2026-12-05 再發（Gen 4 鎖住照樣掛）
+
+- **工作負載**：Bartlett podcast 剪輯分析 session，當天第 4 個 GPU 工作——CLIP ViT-L/14 fp32、batch 64，連續對 ~9,000 張圖做 embedding（前三個是 WhisperX ASR、wespeaker 說話者 embedding、CLIP 945 張鏡頭圖，都跑完）。
+- **事件鏈（Windows 事件紀錄核對）**：
+  - Python 端報 `CUDA error: unknown error`，GPU 掉線。
+  - 13:12:35–39 WER 記下多筆 `LiveKernelEvent 141`（GPU engine timeout）、`LiveKernelEvent 1b8`、`BlueScreen 133`。
+  - 畫面全黑，修修按電源鍵。
+  - 13:13:38 開機記錄 `Kernel-Power 41`。
+- **當時 PCIe**：`nvidia-smi` 的 `pcie.link.gen.max = 4`，BIOS 的 Gen 4 鎖仍然有效。所以 **Gen 4 不是充分解法**。
+- **WHEA 17**（root port `DEV_A70D`，Receiver Error）近 60 天 218 筆，11-28～12-05 幾乎每天 1–5 筆。這是平常就在發生的 corrected error，不是只有當機那天。
+- **修修糾正（2026-12-05）**：「是你用 GPU 跑任務跑到一半畫面全黑，我才按電源重啟的……跟其他什麼線沒有插完全沒關係。」→ 直接原因就是我的 GPU 工作。**不要把當機推給線材／接頭，也不要叫他去檢查線。**
+
+**How to apply（2026-12-05 起）：**
+- 長時間、高佔用的 GPU 批次推論（數千張圖的 CLIP／ViT embedding、長音檔 ASR）跑之前，先 dump 近 7 天 WHEA 17 計數。有在發生就先問修修，或直接改用 CPU。
+- 圖片 embedding 這類工作，CPU 跑得動就用 CPU（ViT-L 跑 9k 張圖，CPU 約數十分鐘），不值得賭整機黑屏。
+- 同一 session 已經跑過幾個 GPU 工作，**不代表下一個安全**：12-05 是第 4 個才掛。
+
 ---
 
 **2026-05-01 update：第三次掛機（畫面全黑）後修修親口下令禁止任何 GPU 重工作直到他親自解禁。從這刻起的剛性禁令詳見 [feedback_no_gpu_heavy_work_until_user_ok.md](feedback_no_gpu_heavy_work_until_user_ok.md)。下方原 incident 紀錄保留作脈絡。**

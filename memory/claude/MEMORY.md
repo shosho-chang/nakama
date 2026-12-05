@@ -180,8 +180,8 @@
 - [feedback_search_skills_first.md](feedback_search_skills_first.md) — 開發前必須先搜尋現有 skills/MCP tools，不重複造輪子
 - [feedback_prior_art_includes_internal_setup.md](feedback_prior_art_includes_internal_setup.md) — Prior-art audit 必含 repo 既有 runbooks + env keys + GCP setup；新建是 exception 要論證
 - [user_hardware.md](user_hardware.md) — 開發機：RTX 5070 Ti 16GB VRAM + 64GB RAM
-- [project_pcie_link_instability_2026_05_01.md](project_pcie_link_instability_2026_05_01.md) — **第三次掛機 2026-05-01**：hard hang 累計 3 次，修修明令全面暫停 GPU 重工作；transcribe 路徑也納入禁區直到查清
-- [feedback_no_gpu_heavy_work_until_user_ok.md](feedback_no_gpu_heavy_work_until_user_ok.md) — **2026-07-31 已解禁**（原 P0 禁令）：GPU 重工作現在直接跑不用問；內含 whisperx 只在 `py -3.10` 的環境事實
+- [project_pcie_link_instability_2026_05_01.md](project_pcie_link_instability_2026_05_01.md) — 2026-05 掛 3 次；**2026-12-05 解禁後又黑屏**（CLIP 批次推論，Gen 4 鎖住照樣掛）；WHEA 17 幾乎天天有；長時間 GPU 批次前先看 WHEA／改 CPU；別推給線材
+- [feedback_no_gpu_heavy_work_until_user_ok.md](feedback_no_gpu_heavy_work_until_user_ok.md) — **2026-07-31 已解禁**（原 P0 禁令）；但 2026-12-05 又黑屏一次，長時間批次推論前看 project_pcie 檔；內含 whisperx 只在 `py -3.10` 的環境事實
 - [project_hardware_purchase_evaluation.md](project_hardware_purchase_evaluation.md) — GPU 升級評估：Pro 4500/5000/6000 ladder + 自架 vs 雲端 hybrid 框架；上限 NTD 50 萬；revenue 來源是自由艦隊千人社群
 - [feedback_avoid_one_shot_summit.md](feedback_avoid_one_shot_summit.md) — 修修自陳「一次攻頂」反射；採購 / phase / scope 決策前主動 reframe 成 incremental，等真實 bottleneck 浮現再升級
 - [reference_github_plan_branch_protection.md](reference_github_plan_branch_protection.md) — GH free + private repo 不 enforce branch protection（API 403）；Pro $4/月解鎖；enforce_admins + required_status_checks contexts 兩個 silent gap
@@ -399,3 +399,4 @@
 - [他動過的就是定案，不要偵測分岔](feedback_his_edit_wins_no_drift_checks.md) — 封存後他再改 timeline 就直接 overwrite 重封存，不比 uid／長度／hash；「一道永遠得到同一個答案的閘，價值是負的」；已在 seal 驗過的下游只讀不重驗
 - [遷移要帶走手藝](feedback_migration_must_carry_the_craft.md) — 系統取代系統時權威／資料模型會被搬、手藝（設計語彙、定版配方、內容標準、節奏規則）不會；先列舊系統的手藝清單逐項確認去向，否則新系統會重新發明而且更差（2026-09-08 蘇予昕長精華 ADR-066 對照）
 - [Podcast 片頭片尾音樂規則](reference_podcast_intro_outro_music_rules.md) — 8 集實測：畫面切在歌曲結尾前 **80 格**那記重拍（不是拜拜後固定格數）、最後 126 格拉高且接縫對齊「拜拜」、片頭音樂先出 0.5 秒（第 15 格）畫面＋人聲才進、開頭音樂大聲人聲一進就壓；片頭音樂要在正片開始後淡出（關鍵格不會跟著 Compound 走）
+- [Podcast 錄影機位](project_podcast_camera_rig.md) — 現在三機 CAM1 修修／CAM2 來賓／CAM3 全景，CAMERA 4–6 空；第四機 2026-12-05 修修裁決 **3/4 近景拍來賓**（不是過肩：DOAC 過肩不是獨立機）；錯開角度到位後試拍定
