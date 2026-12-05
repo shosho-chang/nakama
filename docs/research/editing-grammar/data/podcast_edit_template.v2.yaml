@@ -100,7 +100,7 @@ cameras:
     give_reaction_to_the_one_asked: true # single_episode: 10 of 13 host turns >= 30 s
   shosho_rig: # confirmed by Shosho 2026-12-05
     now: {CAM1: host, CAM2: guest, CAM3: wide_two_shot, CAMERA_4_6: empty}
-    planned_cam4: guest_over_shoulder # placement options A/B/C in template §9.0, pending decision
+    planned_cam4: {role: G_34_CU, framing: guest_three_quarter_cu, decided: 2026-12-05 option A, angle_offset_from_cam2: set_by_test_shoot}
 
 graphics:
   rules:
