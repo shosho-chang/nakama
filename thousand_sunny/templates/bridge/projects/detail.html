@@ -58,6 +58,54 @@
     </div>
   {% endmacro %}
 
+  {# ── 產出（修修 2026-12-05）── 一集 podcast 會發出去的每一樣東西。整列都能點：
+     標題是連結，::after 撐滿整列；手動標記的按鈕浮在上面，不包在連結裡。
+     縮圖框的比例就是格式（16:9 橫式／9:16 直式／方圖），進度條每一格一個步驟，
+     顏色只上在文字與線段上（.pjd-tone--*）。資料來源見 thousand_sunny/episode_deliverables.py。 #}
+  {% macro icon(name) -%}
+    {%- if name == 'play' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7l8 5-8 5z"/></svg>
+    {%- elif name == 'mic' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+    {%- elif name == 'cards' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/></svg>
+    {%- elif name == 'text' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 11h14M5 16h9"/></svg>
+    {%- elif name == 'arrow' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    {%- endif -%}
+  {%- endmacro %}
+
+  {% macro dl_row(d) %}
+    <div class="pjd-dl-row{{ ' is-link' if d.href }}" id="dl-{{ d.key }}" data-who="{{ d.who }}">
+      <span class="pjd-dl-th">
+        {%- if d.thumb_url %}<img src="{{ d.thumb_url }}" alt="" loading="lazy" width="104" height="59">
+        {%- else %}<span class="pjd-dl-fr pjd-dl-fr--{{ d.shape }}">{{ icon(d.icon) }}</span>{% endif -%}
+      </span>
+      <span class="pjd-dl-main">
+        <span class="pjd-dl-fmt">{{ d.fmt }}</span>
+        {% if d.href %}<a class="pjd-dl-t" href="{{ d.href }}">{{ d.title }}</a>
+        {% else %}<span class="pjd-dl-t">{{ d.title }}</span>{% endif %}
+        {% if d.meta %}<span class="pjd-dl-meta">{{ d.meta }}</span>{% endif %}
+        <span class="pjd-dl-tgs">
+          {%- for t in d.targets %}<span class="pjd-dl-tg"><b>{{ t.label }}</b><span class="pjd-tone--{{ t.tone }}">{{ t.text }}</span></span>{% endfor -%}
+        </span>
+      </span>
+      <span class="pjd-dl-trk" role="img" aria-label="進度：{% for s in d.stage_rows %}{{ s.name }}{{ '（完成）' if s.state == 'done' else ('（目前）' if s.state == 'cur' else '') }}{{ '、' if not loop.last }}{% endfor %}">
+        {%- for s in d.stage_rows %}<span class="pjd-st pjd-st--{{ s.state }}{{ (' pjd-tone--' ~ d.who) if s.state == 'cur' }}"><i></i><em>{{ s.name }}</em></span>{% endfor -%}
+      </span>
+      <span class="pjd-dl-nx">
+        <span class="pjd-who pjd-tone--{{ d.who }}">{{ d.who_label }}</span>
+        {% if d.action %}<span class="pjd-dl-act">{{ d.action }}{% if d.href %}{{ icon('arrow') }}{% endif %}</span>{% endif %}
+        {% if d.note %}<span class="pjd-dl-note">{{ d.note }}</span>{% endif %}
+        {% if d.mark %}
+          <form class="pjd-dl-mark" method="post" action="/bridge/projects/{{ p.name | urlencode }}/mark">
+            <input type="hidden" name="key" value="{{ d.mark }}">
+            <input type="hidden" name="done" value="{{ '0' if d.marked else '1' }}">
+            <button class="sho-btn sho-btn--ghost" type="submit">
+              {%- if d.marked %}取消標記{% elif d.mark == 'spotify' %}已上傳{% else %}已發布{% endif -%}
+            </button>
+          </form>
+        {% endif %}
+      </span>
+    </div>
+  {% endmacro %}
+
   <main class="pjd-main">
   <section class="pjd-screen">
 
@@ -98,6 +146,62 @@
         </form>
       </div>
     </header>
+
+    {% if show_deliverables %}
+    <section class="pjd-dl" id="deliverables" aria-labelledby="pjd-dl-h">
+      <p class="sho-kicker" id="pjd-dl-h"><span class="sho-kicker-n">[ 001 ]</span> 產出
+        {%- if episode %} <span class="pjd-dl-ep">{{ episode }}</span>{% endif %}</p>
+
+      {% if not episode %}
+        <form class="pjd-ep-form" method="post" action="/bridge/projects/{{ p.name | urlencode }}/episode">
+          <label class="pjd-ep-k" for="pjd-ep">集數資料夾</label>
+          {% if episode_choices %}
+            <select id="pjd-ep" name="episode" class="pj-new-kind" required>
+              <option value="">—</option>
+              {% for e in episode_choices %}<option{{ ' selected' if e == episode_suggest }}>{{ e }}</option>{% endfor %}
+            </select>
+          {% else %}
+            <input id="pjd-ep" name="episode" class="pj-new-input" required>
+          {% endif %}
+          <button class="sho-btn" type="submit">連結</button>
+        </form>
+      {% elif deliverables.error %}
+        <p class="pjd-dl-err" role="status">{{ deliverables.error }}</p>
+      {% else %}
+        <div class="pjd-dl-tabs" role="group" aria-label="依狀態篩選">
+          {% for f in deliverables.filters %}
+            <button type="button" class="pjd-dl-tab" data-whos="{{ f.whos }}"
+                    aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ f.label }}
+              <span class="pjd-dl-c pjd-dl-c--{{ f.key }}{{ ' zero' if not f.count }}">{{ f.count }}</span></button>
+          {% endfor %}
+        </div>
+        {% for g in deliverables.groups %}
+          <div class="pjd-dl-grp">
+            <p class="pjd-dl-gh">{{ g.name }}</p>
+            {% for d in g.items %}{{ dl_row(d) }}{% endfor %}
+          </div>
+        {% endfor %}
+        <p class="pjd-dl-empty" data-dl-empty hidden>沒有這個狀態的產出。</p>
+      {% endif %}
+
+      {% if episode %}
+        <details class="pjd-ep-change">
+          <summary>換集數</summary>
+          <form class="pjd-ep-form" method="post" action="/bridge/projects/{{ p.name | urlencode }}/episode">
+            {% if episode_choices %}
+              <select name="episode" class="pj-new-kind" aria-label="集數資料夾">
+                <option value="">（解除連結）</option>
+                {% for e in episode_choices %}<option{{ ' selected' if e == episode }}>{{ e }}</option>{% endfor %}
+              </select>
+            {% else %}
+              <input name="episode" class="pj-new-input" value="{{ episode }}" aria-label="集數資料夾">
+            {% endif %}
+            <button class="sho-btn sho-btn--ghost" type="submit">更新</button>
+          </form>
+        </details>
+      {% endif %}
+    </section>
+    {% endif %}
 
     {# ── 還剩多少 / 還差多久 ── #}
     <div class="pjd-stats">
@@ -237,7 +341,7 @@
 
     {% if notes_html %}
       <section class="pjd-notes">
-        <p class="sho-kicker"><span class="sho-kicker-n">[ 001 ]</span> 專案筆記
+        <p class="sho-kicker"><span class="sho-kicker-n">[ {{ '002' if show_deliverables else '001' }} ]</span> 專案筆記
           <span class="pjd-hint">（Obsidian 端編輯 Projects/{{ p.name }}.md）</span></p>
         <div class="pjd-notes-b">{{ notes_html | safe }}</div>
       </section>
@@ -274,6 +378,31 @@
       if (!window.confirm(f.getAttribute('data-confirm'))) e.preventDefault();
     });
   });
+
+  // 產出區的狀態篩選（沒有 JS 時全部列出，一樣能用）
+  var dl = document.getElementById('deliverables');
+  if (dl) {
+    var tabs = dl.querySelectorAll('.pjd-dl-tab');
+    var empty = dl.querySelector('[data-dl-empty]');
+    tabs.forEach(function (b) {
+      b.addEventListener('click', function () {
+        var whos = (b.dataset.whos || '').split(' ').filter(Boolean);
+        tabs.forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+        var shown = 0;
+        dl.querySelectorAll('.pjd-dl-grp').forEach(function (g) {
+          var n = 0;
+          g.querySelectorAll('.pjd-dl-row').forEach(function (r) {
+            var on = !whos.length || whos.indexOf(r.dataset.who) !== -1;
+            r.hidden = !on;
+            if (on) n++;
+          });
+          g.hidden = !n;
+          shown += n;
+        });
+        if (empty) empty.hidden = shown > 0;
+      });
+    });
+  }
 
   // live count in the attach panel's footer
   var box = document.querySelector('.pjd-attach');

@@ -1,0 +1,362 @@
+"""thousand_sunny.episode_deliverables — Project 頁「產出」區的狀態投影。
+
+每一條都對到一個檔或一個 Release Target 欄位：照著修修 2026-12-05 那集（毛巾）
+當下真實的樣子建 fixture，再推到後面幾個階段。DB 走 conftest 的 isolated_db。
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from shared import release_store
+from thousand_sunny import episode_deliverables as ed
+
+NOW = datetime(2026, 12, 5, 4, 0, tzinfo=UTC)  # 12/05 12:00 台北
+EP = "20261128 毛巾"
+
+
+def _write(path: Path, text: str = "x") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _json(path: Path, payload: object) -> Path:
+    return _write(path, json.dumps(payload, ensure_ascii=False))
+
+
+@pytest.fixture
+def episode(tmp_path: Path) -> Path:
+    d = tmp_path / "Footages" / EP
+    _write(d / "editorial-master" / "v1" / "EDITORIAL-MASTER.json", "{}")
+    return d
+
+
+@pytest.fixture
+def vault(tmp_path: Path) -> Path:
+    return tmp_path / "vault"
+
+
+def _approve_packaging(vault: Path, *cut_ids: str, titles: int = 5, packages: int = 3) -> None:
+    slug = vault / "Attachments" / "packaging" / "20261128-maojin"
+    cuts = [{"cut_id": c, "titles": [{}] * titles, "packages": [{}] * packages} for c in cut_ids]
+    _json(slug / "packages.json", {"episode": EP, "cuts": cuts})
+    _json(
+        slug / "approval.json",
+        {"episode": EP, "approvals": [{"cut_id": c, "approved": True} for c in cut_ids]},
+    )
+
+
+def _release(cut_id: str, fmt: str = "long", duration: float = 4476.0, **targets) -> None:
+    rid = release_store.register_release(
+        EP, cut_id, fmt, f"G:/x/{cut_id}.mp4", duration_sec=duration
+    )
+    for platform, fields in (targets or {"youtube": {}}).items():
+        tid = release_store.ensure_target(rid, platform)
+        if fields:
+            release_store.update_target(tid, **fields)
+
+
+def _collect(episode: Path, vault: Path | None = None, **kw) -> dict[str, ed.Deliverable]:
+    kw.setdefault("carousel_lookup", lambda _ep: None)
+    result = ed.collect(episode, vault=vault, now=NOW, **kw)
+    return {d.key: d for d in result.items}
+
+
+class TestFullEpisode:
+    def test_uploaded_private_without_schedule_is_your_move_in_studio(self, episode, vault):
+        """毛巾 12/05 的真實狀態：已上傳、私人、YouTube 處理中、沒排公開時間。"""
+        _approve_packaging(vault, "full")
+        _release(
+            "full",
+            youtube={
+                "status": "uploaded",
+                "platform_privacy_status": "private",
+                "video_processing_status": "processing",
+                "caption_status": "serving",
+                "thumbnail_status": "set",
+                "title": "AI 時代除了工作",
+                "thumbnail_path": "Attachments/packaging/20261128-maojin/pkg-full-1.png",
+            },
+        )
+        d = _collect(episode, vault)["full-youtube"]
+        assert d.stages[d.at] == "公開"
+        assert (d.who, d.action) == ("you", "到 YouTube Studio 設公開")
+        assert d.title == "AI 時代除了工作"
+        assert d.targets[0].text == "已上傳・私人・處理中"
+        assert "74.6 分" in d.meta and "字幕 CC 已上" in d.meta and "封面已設" in d.meta
+        assert d.href == "/bridge/publish/20261128%20%E6%AF%9B%E5%B7%BE/full"
+        assert d.thumb_url == "/bridge/publish/thumb/20261128%20%E6%AF%9B%E5%B7%BE/full"
+
+    def test_future_publish_time_waits(self, episode, vault):
+        _approve_packaging(vault, "full")
+        _release(
+            "full",
+            youtube={
+                "status": "uploaded",
+                "platform_privacy_status": "private",
+                "platform_publish_at": "2026-12-07T12:00:00+00:00",
+            },
+        )
+        d = _collect(episode, vault)["full-youtube"]
+        assert (d.who, d.action) == ("wait", "12/07 20:00 公開")
+
+    def test_public_is_done(self, episode, vault):
+        _approve_packaging(vault, "full")
+        _release("full", youtube={"status": "uploaded", "platform_privacy_status": "public"})
+        d = _collect(episode, vault)["full-youtube"]
+        assert d.at == len(d.stages) and d.who == "done"
+        assert d.targets[0].text == "已公開"
+
+    def test_later_evidence_covers_a_missing_packaging_record(self, episode, vault):
+        """舊集數沒有 approval.json，但影片早就上傳了——不能說它卡在標題封面。"""
+        _release("full", youtube={"status": "uploaded", "platform_privacy_status": "private"})
+        d = _collect(episode, vault)["full-youtube"]
+        assert d.stages[d.at] == "公開"
+
+    def test_packaging_ready_but_not_approved_points_to_the_gate(self, episode, vault):
+        slug = vault / "Attachments" / "packaging" / "20261128-maojin"
+        _json(
+            slug / "packages.json",
+            {"episode": EP, "cuts": [{"cut_id": "full", "titles": [{}] * 5, "packages": [{}] * 3}]},
+        )
+        d = _collect(episode, vault)["full-youtube"]
+        assert (d.stages[d.at], d.who, d.action) == ("標題封面", "you", "挑標題封面")
+        assert d.href == "/bridge/packaging/20261128-maojin?cut=full"
+
+    def test_before_the_master_is_sealed_everything_waits(self, tmp_path):
+        bare = tmp_path / "Footages" / EP
+        bare.mkdir(parents=True)
+        items = _collect(bare)
+        assert items["full-youtube"].who == "wait"
+        assert items["podcast-audio"].who == "wait"
+        assert items["long-pick"].who == "wait"
+
+
+class TestPodcastAudio:
+    def test_audio_and_description_ready_waits_for_spotify(self, episode):
+        _write(episode / "final" / f"{EP}.mp3")
+        _write(episode / "final" / "description-full.txt")
+        d = _collect(episode)["podcast-audio"]
+        assert (d.stages[d.at], d.who, d.action) == ("上傳", "you", "上傳 Spotify")
+        assert d.mark == "spotify" and not d.marked
+        assert d.targets[0].text == "沒有上傳紀錄"
+
+    def test_manual_mark_finishes_it(self, episode):
+        _write(episode / "final" / f"{EP}.mp3")
+        _write(episode / "final" / "description-full.txt")
+        ed.write_mark(episode, "spotify", True, now=NOW)
+        d = _collect(episode)["podcast-audio"]
+        assert d.who == "done" and d.marked
+        assert d.targets[0].text == "已上傳（12/05 你標記）"
+
+    def test_missing_description_is_my_job(self, episode):
+        _write(episode / "final" / f"{EP}.mp3")
+        d = _collect(episode)["podcast-audio"]
+        assert (d.stages[d.at], d.who) == ("節目敘述", "me")
+        assert d.mark is None
+
+
+class TestHighlights:
+    def _candidates(self, episode: Path, long: int, short: int) -> None:
+        rows = [{"format": "long"}] * long + [{"format": "short"}] * short
+        _json(episode / "highlights" / "candidates.json", {"candidates": rows})
+
+    def test_ranked_candidates_wait_for_your_pick(self, episode, monkeypatch):
+        self._candidates(episode, 15, 27)
+        monkeypatch.setattr(ed, "_panel_ready", lambda hl, fmt: True)
+        items = _collect(episode)
+        long, short = items["long-pick"], items["short-pick"]
+        assert (long.who, long.action, long.meta) == ("you", "挑選段", "15 個候選已排名")
+        assert long.href == "/bridge/highlights/20261128%20%E6%AF%9B%E5%B7%BE?format=long"
+        assert short.meta == "27 個候選已排名" and short.href.endswith("?format=short")
+        assert [t.label for t in short.targets] == ["YouTube Shorts", "IG Reels", "FB Reels"]
+
+    def test_unranked_candidates_are_still_in_review(self, episode, monkeypatch):
+        self._candidates(episode, 3, 0)
+        monkeypatch.setattr(ed, "_panel_ready", lambda hl, fmt: False)
+        items = _collect(episode)
+        assert (items["long-pick"].who, items["long-pick"].action) == ("me", "盲審中")
+        assert items["short-pick"].who == "idle"
+
+    def test_winners_become_one_row_each(self, episode, vault):
+        hl = episode / "highlights"
+        _json(hl / "winners.json", {"winners": [{"id": "story-L1", "title": "夫妻創業"}]})
+        _json(
+            hl / "winners.short.json",
+            {"winners": [{"id": "punch-S1", "title": "背對背砍怪"}, {"id": "value-S2"}]},
+        )
+        _write(hl / "exports" / "punch-S1.mp4")
+        _approve_packaging(vault, "punch-S1", titles=1, packages=0)
+        _release(
+            "punch-S1",
+            "short",
+            duration=108,
+            youtube={"status": "published"},
+            instagram_reels={"status": "uploaded"},
+            facebook_reels={},
+        )
+        items = _collect(episode, vault, anchor_lookup=lambda *_: None)
+        assert "long-pick" not in items and "short-pick" not in items
+        long = items["long:story-L1"]
+        assert (long.title, long.stages[long.at], long.who) == ("夫妻創業", "製作・看片", "me")
+        s1 = items["short:punch-S1"]
+        assert s1.title == "背對背砍怪" and s1.meta == "punch-S1 · 1:48"
+        assert [t.text for t in s1.targets] == ["已上線", "已上傳", "超過 60 秒・不發"]
+        assert (s1.stages[s1.at], s1.who) == ("發布", "me")  # FB 不算，IG 還在發
+        assert items["short:value-S2"].title == "value-S2"  # winners 沒寫標題就用 cut id
+
+    def test_short_draft_target_needs_your_approval(self, episode, vault):
+        hl = episode / "highlights"
+        _json(hl / "winners.short.json", {"winners": [{"id": "punch-S1", "title": "t"}]})
+        _approve_packaging(vault, "punch-S1", titles=1, packages=0)
+        _release("punch-S1", "short", duration=50, youtube={})
+        d = _collect(episode, vault, anchor_lookup=lambda *_: None)["short:punch-S1"]
+        assert (d.who, d.action) == ("you", "核准發布")
+        assert d.href == "/bridge/publish/20261128%20%E6%AF%9B%E5%B7%BE/punch-S1"
+
+
+class TestCarousel:
+    def _rendered(self, episode: Path, decision: str | None) -> None:
+        root = episode / "ig-carousel"
+        _write(episode / "transcript_prose.md")
+        _json(root / "editorial" / "r001" / "copy_spec.v1.json", {})
+        _json(root / "current.json", {"revision": "r001", "manifest_sha256": "abc"})
+        if decision:
+            _json(
+                root / "review_feedback.v1.json",
+                {
+                    "revisions": [
+                        {
+                            "carousel_revision": "r001",
+                            "manifest_sha256": "abc",
+                            "decision": decision,
+                        }
+                    ]
+                },
+            )
+
+    def test_no_prose_transcript_is_not_started(self, episode):
+        d = _collect(episode)["carousel"]
+        assert (d.at, d.who, d.note) == (0, "idle", "缺 transcript_prose.md")
+        assert d.href is None
+
+    def test_rendered_waits_for_your_review(self, episode):
+        self._rendered(episode, None)
+        d = _collect(episode)["carousel"]
+        assert (d.stages[d.at], d.who, d.action) == ("審核", "you", "審圖卡")
+        assert d.href == "/bridge/ig-cards/20261128%20%E6%AF%9B%E5%B7%BE"
+
+    def test_submitted_corrections_are_my_move(self, episode):
+        self._rendered(episode, "draft")
+        assert _collect(episode)["carousel"].who == "me"
+
+    def test_published_job_finishes_it(self, episode):
+        self._rendered(episode, "approved")
+        item = SimpleNamespace(
+            phase="published",
+            calendar_at=None,
+            targets=(
+                SimpleNamespace(platform="instagram", status="published"),
+                SimpleNamespace(platform="facebook_page", status="published"),
+            ),
+        )
+        d = _collect(episode, carousel_lookup=lambda _ep: item)["carousel"]
+        assert d.who == "done" and d.at == len(d.stages)
+        assert [t.text for t in d.targets] == ["已上線", "已上線", "手動"]
+
+    def test_approved_without_job_asks_you_to_create_one(self, episode):
+        self._rendered(episode, "approved")
+        d = _collect(episode)["carousel"]
+        assert (d.who, d.action) == ("you", "建立發布")
+        assert d.href.endswith("/publish")
+
+
+class TestFbPost:
+    def test_draft_waits_for_you_and_has_no_review_page(self, episode):
+        _write(episode / "transcript_prose.md")
+        _write(episode / "social_brief.md")
+        _write(episode / "repurpose" / "fb.md")
+        d = _collect(episode)["fb-post"]
+        assert (d.stages[d.at], d.who, d.mark) == ("發布", "you", "fb_post")
+        assert d.href is None and "審核頁：尚無" in d.note
+
+    def test_mark_publishes_it(self, episode):
+        _write(episode / "repurpose" / "fb.md")
+        ed.write_mark(episode, "fb_post", True, now=NOW)
+        d = _collect(episode)["fb-post"]
+        assert d.who == "done" and d.targets[0].text.startswith("已發布")
+
+
+class TestFiltersAndMarks:
+    def test_filter_counts_group_me_and_wait(self, episode, vault):
+        _approve_packaging(vault, "full")
+        _release(
+            "full",
+            youtube={
+                "status": "uploaded",
+                "platform_privacy_status": "private",
+                "platform_publish_at": "2026-12-07T12:00:00+00:00",
+            },
+        )
+        result = ed.collect(episode, vault=vault, now=NOW, carousel_lookup=lambda _ep: None)
+        counts = {f["key"]: f["count"] for f in result.filters}
+        assert counts["all"] == len(result.items) == 6
+        assert counts["doing"] >= 1  # 排程中的完整節目算在「進行中」
+
+    def test_unmark_and_unknown_key(self, episode):
+        ed.write_mark(episode, "spotify", True, now=NOW)
+        ed.write_mark(episode, "spotify", False)
+        assert ed.read_marks(episode) == {}
+        with pytest.raises(ValueError):
+            ed.write_mark(episode, "tiktok", True)
+
+    def test_episode_dir_rejects_path_syntax(self, tmp_path):
+        root = tmp_path / "Footages"
+        (root / EP).mkdir(parents=True)
+        assert ed.resolve_episode_dir(root, EP) == root / EP
+        for bad in ("..", "../x", "a/b", "C:x", ""):
+            assert ed.resolve_episode_dir(root, bad) is None
+        assert ed.resolve_episode_dir(None, EP) is None
+
+    def test_for_project_without_root_says_so(self, monkeypatch):
+        monkeypatch.delenv("PODCAST_EPISODES_ROOT", raising=False)
+        result = ed.for_project(EP, vault=None)
+        assert result is not None and "PODCAST_EPISODES_ROOT" in result.error
+
+    def test_for_project_missing_folder(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(tmp_path))
+        assert "找不到集數資料夾" in ed.for_project("不存在", vault=None).error
+
+    def test_episode_folders_newest_first(self, tmp_path):
+        for name in ("20260721 呂冠緯", "20261128 毛巾", "_work", ".tmp"):
+            (tmp_path / name).mkdir()
+        assert ed.list_episode_folders(tmp_path) == ["20261128 毛巾", "20260721 呂冠緯"]
+
+    def test_non_episode_folders_go_last(self, tmp_path):
+        # 真實 G:/Footages 底下有「直播錄影」「pipeline_out」這類不是集數的資料夾；
+        # 純字串倒序會把它們排到最前面（中文、英文字母都大於數字）。
+        for name in ("pipeline_out", "直播錄影", "20261128 毛巾", "20261201 初剪測試"):
+            (tmp_path / name).mkdir()
+        assert ed.list_episode_folders(tmp_path) == [
+            "20261201 初剪測試",
+            "20261128 毛巾",
+            "pipeline_out",
+            "直播錄影",
+        ]
+
+    def test_suggest_episode_matches_project_name(self):
+        folders = ["20261201 初剪測試", "20261128 毛巾", "20260721 呂冠緯"]
+        assert ed.suggest_episode("【Pod】毛巾", folders) == "20261128 毛巾"
+        assert ed.suggest_episode("毛巾", folders) == "20261128 毛巾"
+
+    def test_suggest_episode_never_guesses(self):
+        assert ed.suggest_episode("【Pod】毛巾", ["20261128 毛巾", "20261205 毛巾"]) == ""
+        assert ed.suggest_episode("【Pod】毛", ["20261128 毛巾"]) == ""
+        assert ed.suggest_episode("【Pod】", ["20261128 毛巾"]) == ""
+        assert ed.suggest_episode("直播錄影", ["直播錄影"]) == ""

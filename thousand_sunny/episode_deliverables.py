@@ -1,0 +1,936 @@
+"""Project 頁的「產出」區：一集 podcast 會發出去的每一樣東西，走到哪、輪到誰、點下去去哪。
+
+修修 2026-12-05：「Project 頁點進去之後，不只會顯示 Task，這裡會列出所有的 Deliverable
+（也就是會發出去的內容），並且標註它們的狀況，點下去之後就會到相應的審核頁面。」
+
+**唯讀投影**（ADR-068：read 時即時算，不存快照）。每一格進度都對到一個既有的檔或 DB 欄位：
+
+======================  =====================================================================
+完整節目 YouTube         Editorial Master（``editorial-master/*/EDITORIAL-MASTER.json``）→
+                         packaging 核准（vault ``Attachments/packaging/<slug>/approval.json``）→
+                         Release Target（state.db）的上傳狀態 → 公開／排程
+Podcast 音檔             ``final/<集數>.mp3`` → ``final/description-full.txt`` → 手動標記
+                         （Spotify 沒有上傳 API，修修 2026-12-05 決定維持手動上傳）
+長精華／短片             ``highlights/candidates.json`` → 盲審（``highlight_shortlist.collect``）→
+                         winners → 匯出（``export_paths.is_exported``，第二次「定稿」後才會有）→
+                         packages.json／approval.json → Release Target
+IG 圖卡                  ``transcript_prose.md`` → ``ig-carousel/editorial/*/copy_spec.v1.json`` →
+                         ``ig-carousel/current.json`` → ``review_feedback.v1.json`` →
+                         發布工作（``shared.publish_calendar``）
+FB 宣傳貼文              ``transcript_prose.md`` → ``social_brief.md`` → ``repurpose/fb.md`` →
+                         手動標記（沒有審核頁，也沒有發布紀錄）
+======================  =====================================================================
+
+讀不到的東西就照實說讀不到，不猜。集數資料夾在桌機的 G 槽（``PODCAST_EPISODES_ROOT``），
+所以這一區只有本機 Bridge 算得出來。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Callable, Optional
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+from shared.export_paths import FULL_CUT_ID, export_audio_path, is_exported
+from shared.log import get_logger
+
+logger = get_logger("nakama.web.episode_deliverables")
+
+TAIPEI = ZoneInfo("Asia/Taipei")
+
+_DATE_PREFIX = re.compile(r"^\d{8}[\s_-]+")  # 集數資料夾「20261128 毛巾」
+_BRACKET_PREFIX = re.compile(r"^【[^】]*】")  # 專案名「【Pod】毛巾」
+
+# 誰要動手。顏色只上在標籤文字上（bridge-projects.css 的 .pjd-who--*）。
+YOU, ME, WAIT, STUCK, DONE, IDLE = "you", "me", "wait", "stuck", "done", "idle"
+WHO_LABEL = {
+    YOU: "輪到你",
+    ME: "我在做",
+    WAIT: "等待中",
+    STUCK: "卡住",
+    DONE: "已上線",
+    IDLE: "未開始",
+}
+# 篩選分頁：我在做與等待中都是「不是你、也還沒好」，合成一頁。
+FILTERS = (
+    ("all", "全部", ()),
+    ("you", "輪到你", (YOU,)),
+    ("doing", "進行中", (ME, WAIT)),
+    ("stuck", "卡住", (STUCK,)),
+    ("done", "已上線", (DONE,)),
+)
+
+MARKS_PATH = Path("publish") / "manual-marks.v1.json"
+MARKS_SCHEMA = "nakama.manual_publish_marks.v1"
+#: 沒有 API、只能手動發的產出。key 寫進 ``MARKS_PATH``。
+MARK_KEYS = {"spotify": "Spotify", "fb_post": "FB 宣傳貼文"}
+
+_PRIVACY = {"private": "私人", "unlisted": "不公開", "public": "公開"}
+_SHORT_PLATFORMS = (
+    ("youtube", "YouTube Shorts"),
+    ("instagram_reels", "IG Reels"),
+    ("facebook_reels", "FB Reels"),
+)
+_CAROUSEL_PLATFORMS = (
+    ("instagram", "IG 輪播"),
+    ("facebook_page", "FB 相簿"),
+    ("youtube_community", "YT 社群"),
+)
+_FB_REELS_MAX_SEC = 60  # 同 thousand_sunny/routers/publish_review.py 的 Facebook Page Reels 限制
+
+
+@dataclass(frozen=True)
+class Target:
+    """一個平台的狀態，例如「YouTube · 已上傳・私人」。tone 決定文字顏色。"""
+
+    label: str
+    text: str
+    tone: str = IDLE
+
+
+@dataclass(frozen=True)
+class Deliverable:
+    key: str
+    group: str  # 完整節目 | 精華 | 社群
+    shape: str  # r169 | r916 | r11 —— 縮圖框的比例就是格式
+    icon: str  # play | mic | cards | text
+    fmt: str
+    title: str
+    stages: tuple[str, ...]
+    at: int  # 目前在第幾段；== len(stages) 表示全部做完
+    who: str
+    action: str = ""
+    href: Optional[str] = None
+    meta: str = ""
+    note: str = ""
+    targets: tuple[Target, ...] = ()
+    thumb_url: Optional[str] = None
+    mark: Optional[str] = None  # MARK_KEYS 的 key：列上給一顆手動標記按鈕
+    marked: bool = False
+
+    @property
+    def who_label(self) -> str:
+        return WHO_LABEL[self.who]
+
+    @property
+    def stage_rows(self) -> list[dict[str, str]]:
+        rows = []
+        for i, name in enumerate(self.stages):
+            state = "done" if i < self.at else ("cur" if i == self.at else "todo")
+            rows.append({"name": name, "state": state})
+        return rows
+
+
+@dataclass(frozen=True)
+class DeliverableGroup:
+    name: str
+    items: tuple[Deliverable, ...]
+
+
+@dataclass(frozen=True)
+class EpisodeDeliverables:
+    episode: str
+    groups: tuple[DeliverableGroup, ...] = ()
+    error: str = ""  # 讀不到集數時的原因（照實顯示，不吞）
+    warnings: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def items(self) -> list[Deliverable]:
+        return [d for g in self.groups for d in g.items]
+
+    @property
+    def filters(self) -> list[dict[str, Any]]:
+        items = self.items
+        out = []
+        for key, label, whos in FILTERS:
+            n = len(items) if not whos else sum(d.who in whos for d in items)
+            out.append({"key": key, "label": label, "count": n, "whos": " ".join(whos)})
+        return out
+
+
+# ── 小工具 ──────────────────────────────────────────────────────────────────
+
+
+def _load_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+
+def _ep(episode: str) -> str:
+    return quote(episode, safe="")
+
+
+def _taipei(value: object) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        moment = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            moment = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    if moment.tzinfo is None:
+        return None  # 沒時區的時間不知道是哪裡的幾點，不顯示比顯示錯好
+    return moment.astimezone(TAIPEI)
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.strftime("%m/%d %H:%M")
+
+
+def _at(done: list[bool]) -> int:
+    """目前在第幾段。後面的證據蓋過前面的缺口：已經上傳的影片，就算 packaging 核准
+    沒留紀錄（舊集數），也不會被說成還卡在「標題封面」。"""
+    return max((i + 1 for i, ok in enumerate(done) if ok), default=0)
+
+
+def episodes_root() -> Optional[Path]:
+    value = os.environ.get("PODCAST_EPISODES_ROOT", "").strip()
+    return Path(value) if value else None
+
+
+def list_episode_folders(root: Optional[Path], limit: int = 60) -> list[str]:
+    """給 Project 頁連結集數用：日期開頭的資料夾（``YYYYMMDD 名字``，同
+    ``shared.vault_interviews`` 的規則）新的在前；其他資料夾（直播錄影、工具輸出、
+    素材庫）不是集數，排到最後，不拿掉——萬一真有一集沒照命名也還選得到。"""
+    if root is None or not root.is_dir():
+        return []
+    names = [p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))]
+    dated = sorted((n for n in names if _DATE_PREFIX.match(n)), reverse=True)
+    other = sorted(n for n in names if not _DATE_PREFIX.match(n))
+    return (dated + other)[:limit]
+
+
+def suggest_episode(project_name: str, folders: list[str]) -> str:
+    """專案名去掉開頭的【Pod】這類標記後，剛好只有一個日期資料夾的名字部分跟它一樣
+    → 回傳那個資料夾（Project 頁預選用）。對不到或不只一個就回空字串，不猜。"""
+    bare = _BRACKET_PREFIX.sub("", project_name or "").strip()
+    if not bare:
+        return ""
+    hits = [f for f in folders if _DATE_PREFIX.match(f) and _DATE_PREFIX.sub("", f).strip() == bare]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def resolve_episode_dir(root: Optional[Path], episode: str) -> Optional[Path]:
+    """``root/episode``，只接受單一層資料夾名（同 highlight_review 的規則）。"""
+    if root is None or not episode or episode in {".", ".."}:
+        return None
+    if any(ch in episode for ch in ("/", "\\", ":", "\x00")) or len(episode) > 120:
+        return None
+    candidate = root / episode
+    try:
+        candidate.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return None
+    return candidate if candidate.is_dir() else None
+
+
+# ── 手動標記（Spotify、FB 貼文：沒有 API，修修發完按一下） ───────────────────
+
+
+def read_marks(episode_dir: Path) -> dict[str, str]:
+    doc = _load_json(episode_dir / MARKS_PATH)
+    if not isinstance(doc, dict) or doc.get("schema") != MARKS_SCHEMA:
+        return {}
+    marks = doc.get("marks")
+    if not isinstance(marks, dict):
+        return {}
+    return {str(k): str(v) for k, v in marks.items() if k in MARK_KEYS and v}
+
+
+def write_mark(episode_dir: Path, key: str, done: bool, *, now: Optional[datetime] = None) -> None:
+    if key not in MARK_KEYS:
+        raise ValueError(f"unknown mark: {key!r}")
+    marks = read_marks(episode_dir)
+    if done:
+        moment = (now or datetime.now(UTC)).astimezone(UTC).replace(microsecond=0)
+        marks[key] = moment.isoformat().replace("+00:00", "Z")
+    else:
+        marks.pop(key, None)
+    path = episode_dir / MARKS_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"schema": MARKS_SCHEMA, "marks": marks}
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def _mark_text(marks: dict[str, str], key: str) -> str:
+    moment = _taipei(marks.get(key))
+    return f"已上傳（{moment.strftime('%m/%d')} 你標記）" if moment else "已上傳（你標記）"
+
+
+# ── packaging（vault 那份才是 gate 在讀的） ──────────────────────────────────
+
+
+@dataclass(frozen=True)
+class _Packaging:
+    slug: Optional[str]
+    cuts: dict[str, dict]
+    approved: set[str]
+
+
+def _packaging(vault: Optional[Path], episode_dir: Path) -> _Packaging:
+    episode = episode_dir.name
+    root = vault / "Attachments" / "packaging" if vault else None
+    if root is not None and root.is_dir():
+        for slug_dir in sorted(p for p in root.iterdir() if p.is_dir()):
+            doc = _load_json(slug_dir / "packages.json")
+            if not isinstance(doc, dict) or doc.get("episode") != episode:
+                continue
+            approvals = _load_json(slug_dir / "approval.json") or {}
+            approved = {
+                str(a.get("cut_id"))
+                for a in (approvals.get("approvals") or [] if isinstance(approvals, dict) else [])
+                if isinstance(a, dict) and a.get("approved") is True
+            }
+            return _Packaging(slug_dir.name, _cuts_of(doc), approved)
+    # 還沒進 gate：只看集數資料夾裡那份（gate 沒有就沒有核准）
+    local = _load_json(episode_dir / "packaging" / "packages.json")
+    return _Packaging(None, _cuts_of(local), set())
+
+
+def _cuts_of(doc: Any) -> dict[str, dict]:
+    if not isinstance(doc, dict):
+        return {}
+    return {
+        str(c.get("cut_id")): c
+        for c in doc.get("cuts") or []
+        if isinstance(c, dict) and c.get("cut_id")
+    }
+
+
+def _packaging_href(pkg: _Packaging, cut_id: str) -> Optional[str]:
+    if not pkg.slug:
+        return None
+    return f"/bridge/packaging/{quote(pkg.slug, safe='')}?cut={quote(cut_id, safe='')}"
+
+
+# ── Release Target → 上傳／公開 ──────────────────────────────────────────────
+
+
+def _youtube_target(release: Optional[dict]) -> Optional[dict]:
+    if not release:
+        return None
+    return next((t for t in release.get("targets") or [] if t.get("platform") == "youtube"), None)
+
+
+def _schedule_of(target: dict, now: datetime) -> Optional[datetime]:
+    """未來的公開時間（YouTube 端回報的優先，其次是我們送出的）。"""
+    for key in ("platform_publish_at", "publish_at"):
+        moment = _taipei(target.get(key))
+        if moment is not None and moment > now:
+            return moment
+    return None
+
+
+def _youtube_text(target: Optional[dict], now: datetime) -> Target:
+    if target is None:
+        return Target("YouTube", "—")
+    status = str(target.get("status") or "draft")
+    privacy = target.get("platform_privacy_status")
+    if status == "published" or privacy == "public":
+        return Target("YouTube", "已公開", DONE)
+    if status in {"failed", "needs_restart"}:
+        return Target("YouTube", "上傳失敗", STUCK)
+    if status == "uploading":
+        return Target("YouTube", "上傳中", ME)
+    if status == "approved":
+        return Target("YouTube", "等上傳", ME)
+    if status == "uploaded":
+        bits = ["已上傳"]
+        if privacy in _PRIVACY:
+            bits.append(_PRIVACY[privacy])
+        if target.get("video_processing_status") == "processing":
+            bits.append("處理中")
+        scheduled = _schedule_of(target, now)
+        if scheduled is not None:
+            bits.append(f"{_stamp(scheduled)} 公開")
+        return Target("YouTube", "・".join(bits), "plain")
+    if status == "ineligible":
+        return Target("YouTube", "不發", IDLE)
+    return Target("YouTube", "還沒上傳", IDLE)
+
+
+def _youtube_stage(target: Optional[dict], now: datetime) -> tuple[bool, bool, str, str]:
+    """(上傳完成, 公開完成, who, action) —— 給完整節目與長精華共用。"""
+    if target is None:
+        return False, False, ME, "匯出上傳檔"
+    status = str(target.get("status") or "draft")
+    if status == "published" or target.get("platform_privacy_status") == "public":
+        return True, True, DONE, ""
+    if status in {"failed", "needs_restart"}:
+        return False, False, STUCK, "上傳失敗"
+    if status in {"uploading", "approved"}:
+        return False, False, ME, "上傳中"
+    if status == "uploaded":
+        scheduled = _schedule_of(target, now)
+        if scheduled is not None:
+            return True, False, WAIT, f"{_stamp(scheduled)} 公開"
+        # 上傳時沒排公開時間＝先私人；上傳後 Bridge 不再能改排程（Campaign Anchor 已鎖），
+        # 公開要到 YouTube Studio 設。
+        return True, False, YOU, "到 YouTube Studio 設公開"
+    if status == "ineligible":
+        return False, False, IDLE, "不發"
+    return False, False, YOU, "核准上傳"
+
+
+def _publish_href(episode: str, cut_id: str) -> str:
+    return f"/bridge/publish/{_ep(episode)}/{quote(cut_id, safe='')}"
+
+
+def _thumb_href(episode: str, cut_id: str, target: Optional[dict]) -> Optional[str]:
+    if target and target.get("thumbnail_path"):
+        return f"/bridge/publish/thumb/{_ep(episode)}/{quote(cut_id, safe='')}"
+    return None
+
+
+# ── 各產出 ───────────────────────────────────────────────────────────────────
+
+
+def _master_sealed(episode_dir: Path) -> bool:
+    return any((episode_dir / "editorial-master").glob("*/EDITORIAL-MASTER.json"))
+
+
+def _full_youtube(ctx: "_Ctx") -> Deliverable:
+    ep = ctx.episode
+    release = ctx.release(ep, FULL_CUT_ID)
+    target = _youtube_target(release)
+    sealed = _master_sealed(ctx.dir)
+    approved = FULL_CUT_ID in ctx.pkg.approved
+    uploaded, public, up_who, up_action = _youtube_stage(target, ctx.now)
+
+    title_file = ctx.dir / "final" / "title-full.txt"
+    title = ""
+    if target and target.get("title"):
+        title = str(target["title"])
+    elif title_file.is_file():
+        title = title_file.read_text(encoding="utf-8").strip()
+    meta = []
+    if release and release.get("duration_sec"):
+        meta.append(f"{float(release['duration_sec']) / 60:.1f} 分")
+    if target and target.get("caption_status") == "serving":
+        meta.append("字幕 CC 已上")
+    if target and target.get("thumbnail_status") == "set":
+        meta.append("封面已設")
+
+    stages = ("剪輯", "標題封面", "上傳", "公開")
+    at = _at([sealed, approved, uploaded, public])
+    href = _publish_href(ep, FULL_CUT_ID) if release else _packaging_href(ctx.pkg, FULL_CUT_ID)
+    if at == 0:
+        who, action, href = WAIT, "等完整版定稿", None
+    elif at == 1:
+        cut = ctx.pkg.cuts.get(FULL_CUT_ID) or {}
+        ready = len(cut.get("titles") or []) >= 5 and len(cut.get("packages") or []) >= 3
+        who, action = (YOU, "挑標題封面") if ready else (ME, "做標題封面")
+        href = _packaging_href(ctx.pkg, FULL_CUT_ID) or href
+    else:
+        who, action = up_who, up_action
+    return Deliverable(
+        key="full-youtube",
+        group="完整節目",
+        shape="r169",
+        icon="play",
+        fmt="YouTube · 橫式",
+        title=title or "完整節目",
+        stages=stages,
+        at=at,
+        who=who,
+        action=action,
+        href=href,
+        meta=" · ".join(meta),
+        targets=(_youtube_text(target, ctx.now),),
+        thumb_url=_thumb_href(ep, FULL_CUT_ID, target),
+    )
+
+
+def _podcast_audio(ctx: "_Ctx") -> Deliverable:
+    audio = export_audio_path(ctx.dir).is_file()
+    description = (ctx.dir / "final" / "description-full.txt").is_file()
+    marked = "spotify" in ctx.marks
+    stages = ("音檔", "節目敘述", "上傳")
+    at = _at([audio, description, marked])
+    if at == 3:
+        who, action = DONE, ""
+    elif at == 2:
+        who, action = YOU, "上傳 Spotify"
+    elif at == 0 and not _master_sealed(ctx.dir):
+        who, action = WAIT, "等完整版定稿"
+    else:
+        who, action = ME, ("抽音檔" if at == 0 else "寫節目敘述")
+    meta = [
+        "音檔已匯出" if audio else "還沒有音檔",
+        "節目敘述已寫好" if description else "還沒有節目敘述",
+    ]
+    spotify = (
+        Target("Spotify", _mark_text(ctx.marks, "spotify"), DONE)
+        if marked
+        else Target("Spotify", "沒有上傳紀錄")
+    )
+    return Deliverable(
+        key="podcast-audio",
+        group="完整節目",
+        shape="r11",
+        icon="mic",
+        fmt="Podcast · 音檔",
+        title="MP3＋節目敘述",
+        stages=stages,
+        at=at,
+        who=who,
+        action=action,
+        meta=" · ".join(meta),
+        targets=(spotify,),
+        mark="spotify" if at >= 2 else None,
+        marked=marked,
+    )
+
+
+def _candidate_counts(hl: Path) -> dict[str, int]:
+    doc = _load_json(hl / "candidates.json") or {}
+    counts: dict[str, int] = {}
+    for row in doc.get("candidates") or [] if isinstance(doc, dict) else []:
+        if isinstance(row, dict):
+            fmt = str(row.get("format"))
+            counts[fmt] = counts.get(fmt, 0) + 1
+    return counts
+
+
+def _winners(hl: Path, fmt: str) -> list[dict]:
+    from shared.highlight_shortlist import winners_path
+
+    doc = _load_json(winners_path(hl, fmt)) or {}
+    rows = doc.get("winners") if isinstance(doc, dict) else None
+    return [w for w in rows or [] if isinstance(w, dict) and w.get("id")]
+
+
+def _panel_ready(hl: Path, fmt: str) -> bool:
+    from shared.highlight_shortlist import HighlightDataError, collect
+
+    try:
+        return bool(collect(hl, fmt))
+    except HighlightDataError:
+        return False
+    except Exception:  # noqa: BLE001 — 壞檔不該讓整頁 500；記下來、當成還沒好
+        logger.exception("highlight shortlist unreadable: %s %s", hl, fmt)
+        return False
+
+
+_FMT = {
+    "long": ("長精華", "r169", "YouTube · 橫式"),
+    "short": ("短片", "r916", "直式短片"),
+}
+
+
+def _highlight_pick(ctx: "_Ctx", fmt: str, counts: dict[str, int]) -> Deliverable:
+    """還沒挑段：一種格式一列。"""
+    name, shape, fmt_label = _FMT[fmt]
+    n = counts.get(fmt, 0)
+    hl = ctx.dir / "highlights"
+    stages = (
+        ("選段", "製作・看片", "標題封面", "上傳", "公開")
+        if fmt == "long"
+        else ("選段", "製作・看片", "標題", "發布")
+    )
+    href = None
+    meta = ""
+    if n and _panel_ready(hl, fmt):
+        who, action = YOU, "挑選段"
+        meta = f"{n} 個候選已排名"
+        href = f"/bridge/highlights/{_ep(ctx.episode)}?format={fmt}"
+    elif n:
+        who, action = ME, "盲審中"
+        meta = f"{n} 個候選"
+    elif not _master_sealed(ctx.dir):
+        who, action = WAIT, "等完整版定稿"
+    else:
+        who, action = IDLE, ""
+    if fmt == "long":
+        targets: tuple[Target, ...] = (Target("YouTube", "—"),)
+    else:
+        targets = tuple(Target(label, "—") for _, label in _SHORT_PLATFORMS)
+    return Deliverable(
+        key=f"{fmt}-pick",
+        group="精華",
+        shape=shape,
+        icon="play",
+        fmt=fmt_label,
+        title=name,
+        stages=stages,
+        at=0,
+        who=who,
+        action=action,
+        href=href,
+        meta=meta,
+        targets=targets,
+    )
+
+
+def _long_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
+    ep = ctx.episode
+    cut_id = str(winner["id"])
+    release = ctx.release(ep, cut_id)
+    target = _youtube_target(release)
+    exported = is_exported(ctx.dir, cut_id) or release is not None
+    approved = cut_id in ctx.pkg.approved
+    uploaded, public, up_who, up_action = _youtube_stage(target, ctx.now)
+    stages = ("選段", "製作・看片", "標題封面", "上傳", "公開")
+    at = _at([True, exported, approved, uploaded, public])
+    href = _publish_href(ep, cut_id) if release else None
+    if at == 1:
+        # 製作與 timeline review（停點 2）都在 Resolve 裡，Bridge 分不出現在是哪一段，
+        # 只知道還沒出成品——不替修修決定是輪到誰。
+        who, action = ME, "製作中"
+    elif at == 2:
+        cut = ctx.pkg.cuts.get(cut_id) or {}
+        ready = len(cut.get("titles") or []) >= 5 and len(cut.get("packages") or []) >= 3
+        who, action = (YOU, "挑標題封面") if ready else (ME, "做標題封面")
+        href = _packaging_href(ctx.pkg, cut_id) or href
+    else:
+        who, action = up_who, up_action
+    return Deliverable(
+        key=f"long:{cut_id}",
+        group="精華",
+        shape="r169",
+        icon="play",
+        fmt=f"長精華 #{rank} · YouTube 橫式",
+        title=str(winner.get("title") or cut_id),
+        stages=stages,
+        at=at,
+        who=who,
+        action=action,
+        href=href,
+        meta=cut_id,
+        targets=(_youtube_text(target, ctx.now),),
+        thumb_url=_thumb_href(ep, cut_id, target),
+    )
+
+
+def _short_target_text(status: str, platform: str, duration: float) -> Target:
+    label = dict(_SHORT_PLATFORMS)[platform]
+    if platform == "facebook_reels" and duration > _FB_REELS_MAX_SEC:
+        return Target(label, f"超過 {_FB_REELS_MAX_SEC} 秒・不發")
+    return {
+        "published": Target(label, "已上線", DONE),
+        "failed": Target(label, "失敗", STUCK),
+        "needs_restart": Target(label, "要重來", STUCK),
+        "uploading": Target(label, "上傳中", ME),
+        "uploaded": Target(label, "已上傳", "plain"),
+        "approved": Target(label, "已核准", "plain"),
+        "ineligible": Target(label, "不發"),
+    }.get(status, Target(label, "—"))
+
+
+def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
+    ep = ctx.episode
+    cut_id = str(winner["id"])
+    release = ctx.release(ep, cut_id)
+    exported = is_exported(ctx.dir, cut_id) or release is not None
+    titled = bool((ctx.pkg.cuts.get(cut_id) or {}).get("titles"))
+    duration = float(release.get("duration_sec") or 0) if release else 0.0
+    by_platform = {t.get("platform"): t for t in (release or {}).get("targets") or []}
+    statuses = {
+        p: str((by_platform.get(p) or {}).get("status") or "draft") for p, _ in _SHORT_PLATFORMS
+    }
+    eligible = {
+        p: s
+        for p, s in statuses.items()
+        if s != "ineligible" and not (p == "facebook_reels" and duration > _FB_REELS_MAX_SEC)
+    }
+    published = bool(release and eligible) and all(s == "published" for s in eligible.values())
+    stages = ("選段", "製作・看片", "標題", "發布")
+    at = _at([True, exported, titled, published])
+    href = _publish_href(ep, cut_id) if release else None
+    if at == 1:
+        who, action = ME, "製作中"
+    elif at == 2:
+        who, action = ME, "想標題"
+    elif at == 3 and release is None:
+        who, action = ME, "匯出上傳檔"
+    elif at == 3:
+        values = set(eligible.values())
+        anchor = ctx.anchor(ep, cut_id)
+        future = anchor is not None and anchor > ctx.now
+        if values & {"failed", "needs_restart"}:
+            who, action = STUCK, "發布失敗"
+        elif "draft" in values:
+            who, action = YOU, "核准發布"
+        elif future:
+            who, action = WAIT, f"{_stamp(anchor)} 發布"
+        else:
+            who, action = ME, "發布中"
+    else:
+        who, action = DONE, ""
+    meta = cut_id + (f" · {int(duration // 60)}:{int(duration % 60):02d}" if duration else "")
+    return Deliverable(
+        key=f"short:{cut_id}",
+        group="精華",
+        shape="r916",
+        icon="play",
+        fmt=f"短片 #{rank} · 直式",
+        title=str(winner.get("title") or cut_id),
+        stages=stages,
+        at=at,
+        who=who,
+        action=action,
+        href=href,
+        meta=meta,
+        targets=tuple(
+            _short_target_text(statuses[p], p, duration) if release else Target(label, "—")
+            for p, label in _SHORT_PLATFORMS
+        ),
+    )
+
+
+def _highlights(ctx: "_Ctx") -> list[Deliverable]:
+    hl = ctx.dir / "highlights"
+    counts = _candidate_counts(hl)
+    rows: list[Deliverable] = []
+    for fmt in ("long", "short"):
+        winners = _winners(hl, fmt)
+        if not winners:
+            rows.append(_highlight_pick(ctx, fmt, counts))
+            continue
+        make = _long_cut if fmt == "long" else _short_cut
+        rows.extend(make(ctx, w, i) for i, w in enumerate(winners, start=1))
+    return rows
+
+
+def _carousel_review(package_root: Path) -> Optional[str]:
+    """目前這一版的審核結果：approved | draft（送了修改）| None（還沒審）。"""
+    current = _load_json(package_root / "current.json")
+    feedback = _load_json(package_root / "review_feedback.v1.json")
+    if not isinstance(current, dict) or not isinstance(feedback, dict):
+        return None
+    matching = [
+        r
+        for r in feedback.get("revisions") or []
+        if isinstance(r, dict)
+        and r.get("carousel_revision") == current.get("revision")
+        and r.get("manifest_sha256") == current.get("manifest_sha256")
+    ]
+    return str(matching[-1].get("decision")) if matching else None
+
+
+_CAROUSEL_PHASE = {
+    "published": (DONE, ""),
+    "scheduled": (WAIT, "已排程"),
+    "in_progress": (ME, "發布中"),
+    "attention": (STUCK, "發布要處理"),
+    "ready_to_schedule": (YOU, "排發布時間"),
+    "needs_review": (YOU, "核准發布"),
+}
+
+
+def _carousel(ctx: "_Ctx") -> Deliverable:
+    ep = ctx.episode
+    root = ctx.dir / "ig-carousel"
+    prose = (ctx.dir / "transcript_prose.md").is_file()
+    copy = any(root.glob("editorial/*/copy_spec.v1.json"))
+    rendered = (root / "current.json").is_file()
+    review = _carousel_review(root) if rendered else None
+    # 發布工作要先核准才建得出來；沒核准就不用去掃整個月曆
+    item = ctx.carousel_item(ep) if review == "approved" else None
+    published = item is not None and item.phase == "published"
+    stages = ("逐字稿", "文案", "渲染", "審核", "發布")
+    at = _at([prose, copy, rendered, review == "approved", published])
+    review_href = f"/bridge/ig-cards/{_ep(ep)}"
+    href: Optional[str] = review_href if rendered else None
+    note = ""
+    if at == 0:
+        who, action = IDLE, ""
+        note = "缺 transcript_prose.md"
+    elif at == 1:
+        who, action = IDLE, ""
+    elif at == 2:
+        who, action = ME, "渲染中"
+    elif at == 3:
+        who, action = (ME, "依修改重做") if review == "draft" else (YOU, "審圖卡")
+    elif at == 4:
+        if item is None:
+            who, action = YOU, "建立發布"
+            href = f"{review_href}/publish"
+        else:
+            who, action = _CAROUSEL_PHASE.get(item.phase, (STUCK, "發布要處理"))
+            if item.phase == "scheduled" and item.calendar_at is not None:
+                action = f"{_stamp(item.calendar_at.astimezone(TAIPEI))} 發布"
+            href = f"{review_href}/publish"
+    else:
+        who, action = DONE, ""
+    by_platform = {t.platform: t for t in (item.targets if item else ())}
+    targets = []
+    for platform, label in _CAROUSEL_PLATFORMS:
+        view = by_platform.get(platform)
+        if view is None:
+            targets.append(Target(label, "手動" if platform == "youtube_community" else "—"))
+        elif view.status == "published":
+            targets.append(Target(label, "已上線", DONE))
+        elif view.status == "failed":
+            targets.append(Target(label, "失敗", STUCK))
+        else:
+            targets.append(Target(label, "等發布", "plain"))
+    return Deliverable(
+        key="carousel",
+        group="社群",
+        shape="r11",
+        icon="cards",
+        fmt="1080 方圖輪播",
+        title="IG 圖卡",
+        stages=stages,
+        at=at,
+        who=who,
+        action=action,
+        href=href,
+        note=note,
+        targets=tuple(targets),
+    )
+
+
+def _fb_post(ctx: "_Ctx") -> Deliverable:
+    prose = (ctx.dir / "transcript_prose.md").is_file()
+    brief = (ctx.dir / "social_brief.md").is_file()
+    draft = (ctx.dir / "repurpose" / "fb.md").is_file()
+    marked = "fb_post" in ctx.marks
+    stages = ("逐字稿", "對方向", "草稿", "發布")
+    at = _at([prose, brief, draft, marked])
+    note = ""
+    if at == 0:
+        who, action, note = IDLE, "", "缺 transcript_prose.md"
+    elif at in (1, 2):
+        who, action = IDLE, ""
+    elif at == 3:
+        who, action = YOU, "看草稿、發布"
+    else:
+        who, action = DONE, ""
+    if at < 4:
+        note = "　".join(x for x in (note, "審核頁：尚無") if x)
+    fb = (
+        Target("FB 粉專", _mark_text(ctx.marks, "fb_post").replace("已上傳", "已發布"), DONE)
+        if marked
+        else Target("FB 粉專", "—")
+    )
+    return Deliverable(
+        key="fb-post",
+        group="社群",
+        shape="r11",
+        icon="text",
+        fmt="FB 粉專 · 文字",
+        title="FB 宣傳貼文",
+        stages=stages,
+        at=at,
+        who=who,
+        action=action,
+        note=note,
+        targets=(fb,),
+        mark="fb_post" if at >= 3 else None,
+        marked=marked,
+    )
+
+
+# ── 組起來 ───────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class _Ctx:
+    episode: str
+    dir: Path
+    now: datetime
+    pkg: _Packaging
+    marks: dict[str, str]
+    release: Callable[[str, str], Optional[dict]]
+    anchor: Callable[[str, str], Optional[datetime]]
+    carousel_item: Callable[[str], Any]
+
+
+def _default_release(episode: str, cut_id: str) -> Optional[dict]:
+    from shared.release_store import get_release
+
+    return get_release(episode, cut_id)
+
+
+def _default_anchor(episode: str, cut_id: str) -> Optional[datetime]:
+    from shared.release_store import get_release_campaign_anchor
+
+    anchor = get_release_campaign_anchor(episode, cut_id)
+    if anchor.state != "shared" or anchor.anchor_at is None:
+        return None
+    return anchor.anchor_at.astimezone(TAIPEI)
+
+
+def _default_carousel_item(root: Optional[Path]) -> Callable[[str], Any]:
+    def lookup(episode: str) -> Any:
+        from shared.publish_calendar import build_publish_calendar
+
+        items = [
+            item
+            for item in build_publish_calendar(root).items
+            if item.episode == episode and item.content_type == "carousel"
+        ]
+        return items[-1] if items else None
+
+    return lookup
+
+
+def collect(
+    episode_dir: Path,
+    *,
+    vault: Optional[Path] = None,
+    now: Optional[datetime] = None,
+    release_lookup: Optional[Callable[[str, str], Optional[dict]]] = None,
+    anchor_lookup: Optional[Callable[[str, str], Optional[datetime]]] = None,
+    carousel_lookup: Optional[Callable[[str], Any]] = None,
+) -> EpisodeDeliverables:
+    """一集的全部產出。``*_lookup`` 讓測試不用真的 DB；正式呼叫時全部留空。"""
+    episode_dir = Path(episode_dir)
+    ctx = _Ctx(
+        episode=episode_dir.name,
+        dir=episode_dir,
+        now=(now or datetime.now(UTC)).astimezone(TAIPEI),
+        pkg=_packaging(vault, episode_dir),
+        marks=read_marks(episode_dir),
+        release=release_lookup or _default_release,
+        anchor=anchor_lookup or _default_anchor,
+        carousel_item=carousel_lookup or _default_carousel_item(episode_dir.parent),
+    )
+    groups: dict[str, list[Deliverable]] = {"完整節目": [], "精華": [], "社群": []}
+    for build in (_full_youtube, _podcast_audio):
+        groups["完整節目"].append(build(ctx))
+    groups["精華"].extend(_highlights(ctx))
+    for build in (_carousel, _fb_post):
+        groups["社群"].append(build(ctx))
+    return EpisodeDeliverables(
+        episode=ctx.episode,
+        groups=tuple(DeliverableGroup(name, tuple(items)) for name, items in groups.items()),
+    )
+
+
+def for_project(episode: str, *, vault: Optional[Path]) -> Optional[EpisodeDeliverables]:
+    """Project 頁用：找不到集數時回一個帶原因的空結果，不丟例外讓整頁 500。"""
+    if not episode:
+        return None
+    root = episodes_root()
+    if root is None or not root.is_dir():
+        return EpisodeDeliverables(
+            episode=episode,
+            error=(
+                "這台 Bridge 讀不到集數資料夾（PODCAST_EPISODES_ROOT），產出狀態只在本機算得出來。"
+            ),
+        )
+    episode_dir = resolve_episode_dir(root, episode)
+    if episode_dir is None:
+        return EpisodeDeliverables(episode=episode, error=f"找不到集數資料夾「{episode}」。")
+    try:
+        return collect(episode_dir, vault=vault)
+    except Exception as error:  # noqa: BLE001 — 讀狀態失敗要照實顯示，不能讓任務區一起消失
+        logger.exception("episode deliverables failed: %s", episode_dir)
+        return EpisodeDeliverables(
+            episode=episode, error=f"產出狀態讀取失敗：{type(error).__name__}: {error}"
+        )
