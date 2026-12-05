@@ -10,6 +10,12 @@ This router replaces the retired ADR-031 7-stage workspace with two thin pages:
 - ``POST /bridge/projects/{name}/delete``   — project + member tasks → recycle bin
 - ``POST /bridge/projects/{name}/attach``   — bulk-assign existing tasks into it
 - ``POST /bridge/projects/{name}/task/{slug}/done`` — tick a task off in place
+- ``POST /bridge/projects/{name}/episode``  — link a podcast project to its episode folder
+- ``POST /bridge/projects/{name}/mark``     — 手動標記 Spotify／FB 貼文已發（沒有 API）
+
+A podcast project linked to an episode also shows 產出 — every deliverable of that
+episode, its stage and who moves next (``thousand_sunny.episode_deliverables``,
+修修 2026-12-05). Like the task rollups, it is computed on read, never stored.
 
 Every number is computed on read (ADR-068: no stats snapshots). Task membership
 and 🍅 semantics are shared with the Weekly dashboard: tasks come from
@@ -42,6 +48,7 @@ from shared.project_index import (
     delete_project_file,
     find_project,
     list_projects,
+    set_project_episode,
     set_project_status,
     tasks_for,
 )
@@ -60,6 +67,7 @@ from shared.weekly_writer import (
     delete_task,
     set_task_done,
 )
+from thousand_sunny import episode_deliverables
 from thousand_sunny.auth import check_auth
 
 logger = get_logger("nakama.web.bridge_projects")
@@ -103,6 +111,8 @@ _ERRORS = {
         "戰線名稱不可含 [ ] # ^ —— Obsidian 的 [[連結]] 沒有辦法跳脫它，"
         "任務歸屬與反向連結都會壞掉。改用全形版本即可，例如「【Pod】蘇予昕」。"
     ),
+    "episode": "找不到這個集數資料夾，專案沒有變動。",
+    "mark": "標記沒有寫進去——這個專案還沒連結集數，或集數資料夾讀不到。",
 }
 
 
@@ -274,6 +284,75 @@ def _project_view(p: ProjectEntry, members: list[WeeklyTask], actual: dict[str, 
     }
 
 
+def _is_podcast(entry: ProjectEntry) -> bool:
+    # 【Pod】蘇予昕 的專案筆記沒有 kind，名字上標了【Pod】也算
+    return entry.kind == "podcast" or bool(entry.episode) or entry.name.startswith("【Pod】")
+
+
+def _episode_date(episode: str) -> str:
+    d = episode[:8]
+    return f"{d[:4]}-{d[4:6]}-{d[6:]}" if d.isdigit() else ""
+
+
+def _overview(active: list[dict], entries: dict[str, ProjectEntry], vault: Path) -> dict:
+    """專案總覽（修修 2026-12-05）：連好集數的 podcast 專案一列一集、一欄一種產出；
+    還沒連結的、其他專案照舊一行一個。每一格都是讀的時候即時算（ADR-068）。"""
+    podcast = [v for v in active if _is_podcast(entries[v["name"]])]
+    others = [{"v": v, "note": ""} for v in active if not _is_podcast(entries[v["name"]])]
+    out: dict = {
+        "rows": [],
+        "unlinked": [],
+        "others": others,
+        "pod_plain": [],
+        "error": "",
+        "you_items": 0,
+        "you_rows": 0,
+        "done_rows": 0,
+    }
+    if not podcast:
+        return out
+
+    root = episode_deliverables.episodes_root()
+    if root is None or not root.is_dir():
+        # VPS：算不出產出，podcast 專案照舊一行一個，連了哪一集照實寫
+        out["error"] = episode_deliverables.NO_ROOT_ERROR
+        out["pod_plain"] = [
+            {"v": v, "note": entries[v["name"]].episode or "還沒連結集數"} for v in podcast
+        ]
+        return out
+
+    folders = episode_deliverables.list_episode_folders(root, limit=500)
+    for v in podcast:
+        entry = entries[v["name"]]
+        if not entry.episode:
+            hit = episode_deliverables.suggest_episode(entry.name, folders)
+            note = f"有資料夾「{hit}」，還沒連結" if hit else "還沒有對得上的集數資料夾"
+            out["unlinked"].append({"v": v, "note": note})
+            continue
+        result = episode_deliverables.for_project(entry.episode, vault=vault)
+        if result is None or result.error:
+            out["unlinked"].append({"v": v, "note": result.error if result else ""})
+            continue
+        cells = episode_deliverables.overview_cells(result, f"/bridge/projects/{quote(entry.name)}")
+        out["rows"].append(
+            {
+                "v": v,
+                "episode": entry.episode,
+                "date": _episode_date(entry.episode),
+                "cells": cells,
+                "you": sum(1 for c in cells.values() if c.who == episode_deliverables.YOU),
+                "done": bool(cells)
+                and all(c.who == episode_deliverables.DONE for c in cells.values()),
+            }
+        )
+    rows = sorted(out["rows"], key=lambda r: r["episode"], reverse=True)
+    out["rows"] = rows
+    out["you_items"] = sum(r["you"] for r in rows)
+    out["you_rows"] = sum(1 for r in rows if r["you"])
+    out["done_rows"] = sum(1 for r in rows if r["done"])
+    return out
+
+
 # ── routes ───────────────────────────────────────────────────────────────────
 
 
@@ -307,6 +386,7 @@ async def projects_index(
     archived = sorted(
         [v for v in views if v["status"] == "archived"], key=lambda v: v["last"], reverse=True
     )
+    overview = _overview(active, {p.name: p for p in projects}, vault)
 
     return _templates.TemplateResponse(
         request,
@@ -314,6 +394,8 @@ async def projects_index(
         {
             "active": active,
             "archived": archived,
+            "ov": overview,
+            "columns": episode_deliverables.OVERVIEW_COLUMNS,
             "kinds": [(k, t.label) for k, t in sorted(load_templates().items())],
             "error_msg": _ERRORS.get(err) if err else None,
             "saved_msg": saved_msg,
@@ -392,11 +474,33 @@ async def project_detail(
                 f"（檔名衝突或已在 Obsidian 改名／移動）——這個專案沒有變動。"
             )
 
+    # 產出區：podcast 專案一律出現（還沒連結集數時給一個選單），其他專案有連結才出現。
+    show_deliverables = entry.kind == "podcast" or bool(entry.episode)
+    deliverables = (
+        episode_deliverables.for_project(entry.episode, vault=vault) if entry.episode else None
+    )
+    # 集數選單只在還沒連結時出現（連好之後不在頁面上換——修修 2026-12-05）。
+    episode_choices: list[str] = []
+    episode_suggest = ""
+    if show_deliverables and not entry.episode:
+        episode_choices = episode_deliverables.list_episode_folders(
+            episode_deliverables.episodes_root()
+        )
+        episode_suggest = episode_deliverables.suggest_episode(entry.name, episode_choices)
+    if saved == "episode":
+        saved_msg = f"已連結集數「{entry.episode}」。" if entry.episode else "已解除集數連結。"
+
     return _templates.TemplateResponse(
         request,
         "projects/detail.html",
         {
             "p": view,
+            "episode": entry.episode,
+            "show_deliverables": show_deliverables,
+            "deliverables": deliverables,
+            "episode_choices": episode_choices,
+            "episode_suggest": episode_suggest,
+            "mark_labels": episode_deliverables.MARK_KEYS,
             "candidates": candidates,
             "notes_html": render_markdown(entry.body) if entry.body else "",
             "error_msg": (_ERRORS.get(err) if err else None) or error_msg_extra,
@@ -441,6 +545,66 @@ async def project_attach_tasks(
             logger.exception("attach failed: %s → %s", slug, name)
             failed += 1
     return RedirectResponse(f"{back}?saved=attached&n={ok}&failed={failed}", status_code=303)
+
+
+@page_router.post("/projects/{name}/episode")
+async def project_link_episode(
+    name: str,
+    episode: str = Form(""),
+    nakama_auth: str | None = Cookie(None),
+):
+    """把 podcast 專案連到它的集數資料夾（寫 ``episode:`` frontmatter）。空字串＝解除。
+
+    這台 Bridge 看得到集數根目錄時，先確認資料夾真的在——選單選錯字會讓產出區
+    整片讀不到；看不到根目錄（VPS）就只驗名字形狀，照寫。"""
+    if not check_auth(nakama_auth):
+        return RedirectResponse("/login?next=/bridge/projects", status_code=302)
+    name = unicodedata.normalize("NFC", name)
+    episode = unicodedata.normalize("NFC", episode).strip()
+    back = f"/bridge/projects/{quote(name)}"
+    root = episode_deliverables.episodes_root()
+    if (
+        episode
+        and root is not None
+        and root.is_dir()
+        and episode_deliverables.resolve_episode_dir(root, episode) is None
+    ):
+        return RedirectResponse(f"{back}?err=episode", status_code=303)
+    try:
+        set_project_episode(get_vault_path(), name, episode)
+    except ProjectError as e:
+        code = e.code if e.code == "missing" else "episode"
+        return RedirectResponse(f"{back}?err={code}", status_code=303)
+    logger.info("project episode linked: %s → %r", name, episode)
+    return RedirectResponse(f"{back}?saved=episode#deliverables", status_code=303)
+
+
+@page_router.post("/projects/{name}/mark")
+async def project_mark_deliverable(
+    name: str,
+    key: str = Form(""),
+    done: int = Form(1),
+    nakama_auth: str | None = Cookie(None),
+):
+    """Spotify、FB 宣傳貼文沒有發布 API：修修自己發完，在產出列上按一下記下來。"""
+    if not check_auth(nakama_auth):
+        return RedirectResponse("/login?next=/bridge/projects", status_code=302)
+    name = unicodedata.normalize("NFC", name)
+    back = f"/bridge/projects/{quote(name)}"
+    entry = find_project(get_vault_path(), name)
+    if entry is None:
+        return RedirectResponse("/bridge/projects?err=missing", status_code=303)
+    episode_dir = episode_deliverables.resolve_episode_dir(
+        episode_deliverables.episodes_root(), entry.episode
+    )
+    if episode_dir is None or key not in episode_deliverables.MARK_KEYS:
+        return RedirectResponse(f"{back}?err=mark", status_code=303)
+    try:
+        episode_deliverables.write_mark(episode_dir, key, bool(done))
+    except OSError:
+        logger.exception("mark failed: %s %s", episode_dir, key)
+        return RedirectResponse(f"{back}?err=mark", status_code=303)
+    return RedirectResponse(f"{back}#deliverables", status_code=303)
 
 
 @page_router.post("/projects/{name}/task/{slug}/done")

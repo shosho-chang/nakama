@@ -9,6 +9,10 @@ password, no server-side change.
 
 Audit that established the state: `docs/research/2026-06-08-vps-syncthing-exposure-audit.md`.
 
+**Second hostname (2026-12-05):** the same Access application also covers
+`nakama-desk.shosho.tw` — the desktop Bridge exposed through its own tunnel
+(`nakama-desk`). Setup and teardown: `docs/runbooks/desk-bridge-tunnel.md`.
+
 Prereq: you already run Cloudflare WAF skip rules (see `cf-waf-skip-rules.md`),
 so the Zero Trust dashboard + `shosho.tw` zone are set up.
 
