@@ -13,7 +13,8 @@
 
 $ErrorActionPreference = 'Stop'
 
-$repo = 'E:\nakama'
+# repo 跟著這支腳本所在的 checkout 走：排程指的是 E:\nakama\scripts\，合併前也能在 worktree 試跑。
+$repo = Split-Path -Parent $PSScriptRoot
 $exe = if ($env:NAKAMA_CLOUDFLARED) { $env:NAKAMA_CLOUDFLARED } else { Join-Path $env:LOCALAPPDATA 'Programs\cloudflared\cloudflared.exe' }
 $config = Join-Path $repo 'config\cloudflared-desk.yml'
 $logDir = Join-Path $repo 'logs'

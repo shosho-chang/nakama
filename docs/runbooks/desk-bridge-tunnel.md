@@ -67,7 +67,10 @@ VPS 的 `nakama.shosho.tw` 不受影響：那是另一條 tunnel（`nakama`，`/
 - 未登入：`curl -s -o NUL -w "%{http_code} %{redirect_url}" -A "Mozilla/5.0" https://nakama-desk.shosho.tw/bridge/projects`
   → `302`，導向 `*.cloudflareaccess.com`。不是 302 到 Access 就**立刻停掉 tunnel**。
 - 登入後：先過 Access，再過 Bridge 的 WEB_PASSWORD，專案總覽看得到產出矩陣。
-- tunnel 狀態：`cloudflared tunnel info nakama-desk`（在 VPS 跑）會列出桌機的 connector。
+- tunnel 狀態：在 VPS 跑 `cloudflared tunnel --config /tmp/cf-empty.yml info nakama-desk`，
+  會列出 `windows_amd64` 的 connector。**一樣要帶空設定檔**——不帶的話 `info` 也會被
+  `/etc/cloudflared/config.yml` 劫持，印出的是 `nakama`（VPS）那條。
+- 桌機端：`E:\nakama\logs\desk-tunnel.log` 要有四行 `Registered tunnel connection`。
 
 ## 停用／撤銷
 
