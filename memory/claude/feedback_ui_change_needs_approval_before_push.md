@@ -1,6 +1,6 @@
 ---
 name: feedback_ui_change_needs_approval_before_push
-description: UI 變更（含小調整）先給修修看過、他說 OK 才 push；且必須重用既有元件而非另造一套
+description: UI 變更（含小調整）先給修修看過、他說 OK 才 push；要他決定前先給現況再給成果、附可點連結；且必須重用既有元件而非另造一套
 metadata:
   type: feedback
 ---
