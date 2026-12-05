@@ -671,3 +671,78 @@ class TestDeliverables:
         html = client.get(f"/bridge/projects/{name}").text
         assert "PODCAST_EPISODES_ROOT" in html
         assert "後製與上架" in html
+
+
+class TestOverview:
+    """專案總覽（修修 2026-12-05）：連好集數的 podcast 專案一列一集、一欄一種產出；
+    還沒連結的、其他專案照舊一行一個。"""
+
+    EP = "20261128 毛巾"
+
+    def _project(self, tmp_path, name, *, kind="podcast", episode=""):
+        d = tmp_path / "Projects"
+        d.mkdir(parents=True, exist_ok=True)
+        extra = (f"kind: {kind}\n" if kind else "") + (f"episode: {episode}\n" if episode else "")
+        (d / f"{name}.md").write_text(
+            f"---\ntype: project\nstatus: active\ncreated: 2026-12-04T05:53:12Z\n{extra}---\n",
+            encoding="utf-8",
+        )
+
+    def _root(self, monkeypatch, tmp_path):
+        root = tmp_path / "Footages"
+        (root / self.EP / "editorial-master" / "v1").mkdir(parents=True)
+        (root / self.EP / "editorial-master" / "v1" / "EDITORIAL-MASTER.json").write_text("{}")
+        (root / "20261118 何翩翩").mkdir()
+        monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(root))
+
+    def test_linked_episode_is_a_matrix_row_and_the_rest_stay_lists(
+        self, client, tmp_path, monkeypatch
+    ):
+        self._root(monkeypatch, tmp_path)
+        self._project(tmp_path, "【Pod】毛巾", episode=self.EP)
+        self._project(tmp_path, "【Pod】何翩翩")
+        self._project(tmp_path, "【Pod】Manny")
+        self._project(tmp_path, "【Pod】蘇予昕", kind="")  # 沒有 kind，名字標了【Pod】
+        _write_project(tmp_path, "自由艦隊")
+        _write_task(tmp_path, "【Pod】毛巾 - 後製與上架", project="【Pod】毛巾", done=True)
+        html = client.get("/bridge/projects").text
+
+        table = html.index('role="table"')
+        unlinked = html.index("還沒連結集數")
+        others = html.index("其他專案")
+        assert table < unlinked < others
+        matrix = html[table:unlinked]
+        for label in ("完整影片", "Podcast", "知識型圖卡", "社群貼文", "精華影片", "短影片"):
+            assert label in matrix
+        assert "【Pod】毛巾" in matrix and "2026-11-28" in matrix and "任務 1/1" in matrix
+        assert matrix.count('role="cell"') == 6
+        # FB 宣傳貼文沒有審核頁 → 回專案頁的那一列
+        assert "/bridge/projects/%E3%80%90Pod%E3%80%91%E6%AF%9B%E5%B7%BE#dl-fb-post" in matrix
+        lists = html[unlinked:]
+        assert "有資料夾「20261118 何翩翩」，還沒連結" in lists
+        assert lists.count("還沒有對得上的集數資料夾") == 2  # Manny、蘇予昕
+        assert "自由艦隊" in html[others:]
+        assert 'data-f="you"' in html and 'data-f="done"' in html
+
+    def test_broken_link_is_listed_with_the_reason(self, client, tmp_path, monkeypatch):
+        self._root(monkeypatch, tmp_path)
+        self._project(tmp_path, "【Pod】打錯", episode="20990101 沒有")
+        html = client.get("/bridge/projects").text
+        assert 'role="table"' not in html
+        assert "找不到集數資料夾「20990101 沒有」" in html
+
+    def test_without_episode_root_says_so_and_still_lists(self, client, tmp_path, monkeypatch):
+        """VPS：沒有 G 槽。照實說算不出產出，podcast 專案照舊一行一個。"""
+        monkeypatch.delenv("PODCAST_EPISODES_ROOT", raising=False)
+        self._project(tmp_path, "【Pod】毛巾", episode=self.EP)
+        html = client.get("/bridge/projects").text
+        assert "PODCAST_EPISODES_ROOT" in html
+        assert 'role="table"' not in html
+        assert "【Pod】毛巾" in html and self.EP in html
+
+    def test_plain_projects_only_has_no_matrix(self, client, tmp_path):
+        _write_project(tmp_path, "自由艦隊")
+        html = client.get("/bridge/projects").text
+        assert 'role="table"' not in html
+        assert "Podcast 訪談集" not in html
+        assert "自由艦隊" in html

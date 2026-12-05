@@ -52,8 +52,9 @@ body.sho .pj-new-input {
 }
 body.sho .pj-new-input:focus-visible { outline: none; box-shadow: var(--sho-focus); }
 
-/* ── list rows (shared by index projects & detail tasks) ── */
-body.sho .pj-list { margin: 0 0 16px; }
+/* ── list rows (shared by index projects & detail tasks) ──
+   總覽頁的清單一行一個、只靠髮絲線分開，不包卡片（修修 2026-12-05）。 */
+body.sho .pj-list { margin: 12px 0 0; }
 body.sho .pj-row,
 body.sho .pj-task {
   display: flex;
@@ -65,7 +66,8 @@ body.sho .pj-task {
   color: var(--sho-text);
   transition: background var(--sho-t-fast) var(--sho-ease);
 }
-body.sho .pj-row:last-child,
+body.sho .pj-row { padding: 11px 0; border-bottom: 0; border-top: 1px solid var(--sho-line); }
+body.sho .pj-row:last-child { border-bottom: 1px solid var(--sho-line); }
 body.sho .pj-task:last-child { border-bottom: 0; }
 body.sho .pj-row:hover,
 body.sho .pj-task:hover { background: var(--sho-bg-2); }
@@ -76,10 +78,11 @@ body.sho .pj-row-name {
   font-size: 15px;
   font-weight: 600;
   color: var(--sho-ink);
-  flex: 1;
   min-width: 0;
 }
+body.sho .pj-row-note { font-size: 12.5px; color: var(--sho-muted); }
 body.sho .pj-row-meta {
+  margin-left: auto;
   display: inline-flex;
   gap: 14px;
   align-items: baseline;
@@ -139,10 +142,12 @@ body.sho .pj-empty { padding: 18px 16px; font-size: 12.5px; }
 @media (max-width: 640px) {
   body.sho .pj-main { padding: 0 14px 32px; }
   body.sho .pj-head { align-items: stretch; flex-direction: column; }
-  body.sho .pj-new-input { flex: 1; min-width: 0; }
+  /* 輸入框自己一行：三個並排的最小寬度加起來 448px，390px 寬會整頁橫捲 */
+  body.sho .pj-new { flex-wrap: wrap; }
+  body.sho .pj-new-input { flex: 1 1 100%; min-width: 0; }
   body.sho .pj-row,
   body.sho .pj-task { flex-wrap: wrap; }
-  body.sho .pj-row-meta { width: 100%; justify-content: flex-end; }
+  body.sho .pj-row-meta { width: 100%; margin-left: 0; }
 }
 
 
@@ -409,9 +414,8 @@ body.sho .pj-new-kind {
 }
 body.sho .pj-new-kind:focus-visible { outline: none; box-shadow: var(--sho-focus); }
 body.sho .pj-row-kind {
-  font-family: var(--sho-font-mono); font-size: 10.5px; color: var(--sho-muted);
-  border: 1px solid var(--sho-line-2); border-radius: var(--sho-r-1);
-  padding: 1px 6px; white-space: nowrap;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: var(--sho-muted);
+  white-space: nowrap;
 }
 
 /* ── 產出 deliverables (修修 2026-12-05) ──────────────────────────────────────
@@ -579,4 +583,85 @@ body.sho .pjd-ep-k { font-size: 12.5px; color: var(--sho-text-2); }
   body.sho .pjd-dl-trk { padding-top: 0; }
   body.sho .pjd-dl-nx { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
   body.sho .pjd-dl-mark { margin: 0; }
+}
+
+/* ══ 專案總覽：產出矩陣（修修 2026-12-05）═══════════════════════════════════════
+   一列一集、一欄一種產出（欄位照修修列的產出清單）。每格：一段一條髮絲線的進度、
+   輪到誰、下一步。顏色只上在字與目前那一段線上，沿用產出區的 .pjd-who／.pjd-tone--*；
+   分組靠髮絲線，不包卡片。手機（≤760px）攤成「一集一塊、一種產出一行」。 */
+.pj-screen--wide { max-width: 74rem; }
+body.sho .pjo { margin-top: 44px; }
+body.sho .pjo-sec {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 0;
+  font-size: 17px; font-weight: 800; line-height: 1.4; color: var(--sho-ink);
+}
+body.sho .pjo-sec .sho-kicker-n { font-family: var(--sho-font-mono); font-weight: 500; align-self: center; }
+body.sho .pjo-side {
+  margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 16px;
+  font-size: 12.5px; font-weight: 400; color: var(--sho-text-2);
+}
+body.sho .pjo-side b { font-weight: 700; }
+
+body.sho .pjo-mx { --pjo-cols: minmax(11.5rem, 1.3fr) repeat(6, minmax(0, 1fr)); }
+body.sho .pjo-mhead,
+body.sho .pjo-row { display: grid; grid-template-columns: var(--pjo-cols); gap: 0 16px; }
+body.sho .pjo-mhead { padding: 16px 0 8px; border-bottom: 1px solid var(--sho-line-2); }
+body.sho .pjo-ch b { display: block; font-size: 12.5px; font-weight: 700; line-height: 1.4; color: var(--sho-ink); }
+body.sho .pjo-ch small { display: block; font-size: 11px; line-height: 1.4; color: var(--sho-muted); }
+body.sho .pjo-row {
+  padding-block: 16px; border-bottom: 1px solid var(--sho-line);
+  transition: background var(--sho-t-fast) var(--sho-ease);
+}
+body.sho .pjo-row:hover { background: var(--sho-bg-2); }
+body.sho .pjo-row[hidden] { display: none; }
+
+body.sho .pjo-pcell { min-width: 0; }
+body.sho .pjo-name {
+  font-size: 15px; font-weight: 700; line-height: 1.45; color: var(--sho-ink);
+  text-decoration: underline; text-decoration-color: var(--sho-line-2);
+  text-decoration-thickness: 1px; text-underline-offset: 4px;
+}
+body.sho .pjo-name:hover { text-decoration-color: var(--sho-accent); }
+body.sho .pjo-name:active { color: var(--sho-accent); }
+body.sho .pjo-meta {
+  display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 4px;
+  font-size: 12px; line-height: 1.6; color: var(--sho-muted);
+}
+body.sho .pjo-num { font-variant-numeric: tabular-nums; }
+body.sho .pjo-meta b { font-weight: 700; }
+
+body.sho .pjo-cell { min-width: 0; }
+body.sho .pjo-c {
+  display: flex; flex-direction: column; gap: 3px; padding-top: 4px;
+  color: inherit; text-decoration: none;
+}
+body.sho .pjo-name:focus-visible,
+body.sho .pjo-c:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+body.sho .pjo-trk { display: flex; gap: 2px; margin-bottom: 5px; }
+body.sho .pjo-st { flex: 1; height: 2px; background: var(--sho-line); }
+body.sho .pjo-st--done { background: var(--sho-text-2); }
+/* 目前這一段跟著「輪到誰」上色：顏色來自同一個元素上的 .pjd-tone--* */
+body.sho .pjo-st--cur { height: 3px; margin-top: -1px; background: currentColor; }
+body.sho .pjo-ct { font-size: 12.5px; line-height: 1.45; color: var(--sho-text-2); overflow-wrap: anywhere; }
+body.sho a.pjo-c:hover .pjo-ct {
+  color: var(--sho-ink); text-decoration: underline;
+  text-decoration-color: var(--sho-line-2); text-underline-offset: 3px;
+}
+body.sho a.pjo-c:active .pjo-ct { color: var(--sho-accent); }
+body.sho .pjo-c--none { font-size: 12.5px; color: var(--sho-muted); }
+/* 「輪到你」：只留有輪到你的集數，其他格淡掉 */
+body.sho .pjo-mx[data-f="you"] .pjo-cell:not([data-who="you"]) { opacity: 0.28; }
+
+@media (max-width: 760px) {
+  body.sho .pjo { margin-top: 36px; }
+  body.sho .pjo-side { margin-left: 0; width: 100%; }
+  body.sho .pjo-mhead { display: none; }
+  body.sho .pjo-row { display: block; }
+  body.sho .pjo-pcell { margin-bottom: 8px; }
+  body.sho .pjo-c {
+    display: grid; grid-template-columns: 5.6rem 3.6rem minmax(0, 1fr);
+    align-items: baseline; gap: 0 8px; padding-top: 6px;
+  }
+  body.sho .pjo-c::before { content: attr(data-col); font-size: 12.5px; color: var(--sho-text-2); }
+  body.sho .pjo-trk { display: none; }
 }

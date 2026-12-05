@@ -71,6 +71,11 @@ MARKS_SCHEMA = "nakama.manual_publish_marks.v1"
 #: 沒有 API、只能手動發的產出。key 寫進 ``MARKS_PATH``。
 MARK_KEYS = {"spotify": "Spotify", "fb_post": "FB 宣傳貼文"}
 
+NOTE_SEP = "　"  # 一列有好幾句備註時用全形空白隔開
+NO_REVIEW_PAGE = "審核頁：尚無"  # FB 貼文還沒有審核頁，列上照實說
+# VPS 沒有 G 槽：Project 頁與專案總覽都照這句說，不各寫一份
+NO_ROOT_ERROR = "這台 Bridge 讀不到集數資料夾（PODCAST_EPISODES_ROOT），產出狀態只在本機算得出來。"
+
 _PRIVACY = {"private": "私人", "unlisted": "不公開", "public": "公開"}
 _SHORT_PLATFORMS = (
     ("youtube", "YouTube Shorts"),
@@ -811,7 +816,7 @@ def _fb_post(ctx: "_Ctx") -> Deliverable:
     else:
         who, action = DONE, ""
     if at < 4:
-        note = "　".join(x for x in (note, "審核頁：尚無") if x)
+        note = NOTE_SEP.join(x for x in (note, NO_REVIEW_PAGE) if x)
     fb = (
         Target("FB 粉專", _mark_text(ctx.marks, "fb_post").replace("已上傳", "已發布"), DONE)
         if marked
@@ -918,12 +923,7 @@ def for_project(episode: str, *, vault: Optional[Path]) -> Optional[EpisodeDeliv
         return None
     root = episodes_root()
     if root is None or not root.is_dir():
-        return EpisodeDeliverables(
-            episode=episode,
-            error=(
-                "這台 Bridge 讀不到集數資料夾（PODCAST_EPISODES_ROOT），產出狀態只在本機算得出來。"
-            ),
-        )
+        return EpisodeDeliverables(episode=episode, error=NO_ROOT_ERROR)
     episode_dir = resolve_episode_dir(root, episode)
     if episode_dir is None:
         return EpisodeDeliverables(episode=episode, error=f"找不到集數資料夾「{episode}」。")
@@ -934,3 +934,83 @@ def for_project(episode: str, *, vault: Optional[Path]) -> Optional[EpisodeDeliv
         return EpisodeDeliverables(
             episode=episode, error=f"產出狀態讀取失敗：{type(error).__name__}: {error}"
         )
+
+
+# ── 專案總覽：一列一集、一欄一種產出（修修 2026-12-05） ─────────────────────
+#
+# 欄位照修修列的產出清單：完整影片（YouTube）＋Podcast 平台、知識型圖卡、社群貼文、
+# 精華影片、短影片。長片／短片一集有好幾支，一格只放「最需要人的那一支」當代表。
+
+OVERVIEW_COLUMNS = (
+    ("full", "完整影片", "YouTube"),
+    ("pod", "Podcast", "Spotify"),
+    ("card", "知識型圖卡", "IG・FB・YT 社群"),
+    ("post", "社群貼文", "FB 粉專"),
+    ("long", "精華影片", "YouTube 橫式"),
+    ("short", "短影片", "Shorts・Reels"),
+)
+# 一格裡有好幾支時，誰當代表：先看要不要你動手，再看卡住，最後才是做完。
+_URGENCY = (YOU, STUCK, ME, WAIT, IDLE, DONE)
+
+
+def overview_column(key: str) -> Optional[str]:
+    """Deliverable.key → 總覽的欄位 key；認不得的回 None（不硬塞進某一欄）。"""
+    if key == "full-youtube":
+        return "full"
+    if key == "podcast-audio":
+        return "pod"
+    if key == "carousel":
+        return "card"
+    if key == "fb-post":
+        return "post"
+    if key == "long-pick" or key.startswith("long:"):
+        return "long"
+    if key == "short-pick" or key.startswith("short:"):
+        return "short"
+    return None
+
+
+@dataclass(frozen=True)
+class OverviewCell:
+    who: str
+    text: str  # 下一步；沒有下一步時是備註或目前那一段的名字
+    stages: tuple[str, ...]
+    at: int
+    href: str  # 審核頁；沒有審核頁就回專案頁的那一列
+    cuts: int = 0  # 長片／短片已經選出幾支（0 = 還在選段，或不是長短片）
+
+    @property
+    def who_label(self) -> str:
+        return WHO_LABEL[self.who]
+
+    @property
+    def stage_rows(self) -> list[dict[str, str]]:
+        return [
+            {"name": n, "state": "done" if i < self.at else ("cur" if i == self.at else "todo")}
+            for i, n in enumerate(self.stages)
+        ]
+
+
+def overview_cells(result: EpisodeDeliverables, project_href: str) -> dict[str, OverviewCell]:
+    """一集的產出收成總覽的一列。``project_href`` 是專案頁網址，給沒有審核頁的格子用。"""
+    by_col: dict[str, list[Deliverable]] = {}
+    for d in result.items:
+        col = overview_column(d.key)
+        if col:
+            by_col.setdefault(col, []).append(d)
+    cells: dict[str, OverviewCell] = {}
+    for col, items in by_col.items():
+        items = sorted(items, key=lambda d: _URGENCY.index(d.who))
+        top = items[0]
+        who = DONE if all(d.who == DONE for d in items) else top.who
+        note = " ".join(x for x in top.note.split(NOTE_SEP) if x and x != NO_REVIEW_PAGE)
+        stage = top.stages[top.at] if top.at < len(top.stages) else ""
+        text = top.action or note or ("" if who == DONE else stage)
+        cuts = sum(1 for d in items if ":" in d.key)
+        if cuts:
+            text = f"{cuts} 支 · {text}" if text else f"{cuts} 支"
+        href = top.href or f"{project_href}#dl-{quote(top.key, safe='')}"
+        cells[col] = OverviewCell(
+            who=who, text=text, stages=top.stages, at=top.at, href=href, cuts=cuts
+        )
+    return cells

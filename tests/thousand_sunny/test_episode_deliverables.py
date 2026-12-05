@@ -360,3 +360,83 @@ class TestFiltersAndMarks:
         assert ed.suggest_episode("【Pod】毛", ["20261128 毛巾"]) == ""
         assert ed.suggest_episode("【Pod】", ["20261128 毛巾"]) == ""
         assert ed.suggest_episode("直播錄影", ["直播錄影"]) == ""
+
+
+def _d(key: str, who: str, *, at: int = 1, action: str = "", note: str = "", href=None):
+    return ed.Deliverable(
+        key=key,
+        group="x",
+        shape="r169",
+        icon="play",
+        fmt="x",
+        title=key,
+        stages=("選段", "剪輯", "標題封面", "上架"),
+        at=at,
+        who=who,
+        action=action,
+        href=href,
+        note=note,
+    )
+
+
+def _result(*items: ed.Deliverable) -> ed.EpisodeDeliverables:
+    return ed.EpisodeDeliverables(episode=EP, groups=(ed.DeliverableGroup("x", items),))
+
+
+class TestOverview:
+    """專案總覽（修修 2026-12-05）：一列一集、一欄一種產出。"""
+
+    def test_columns_follow_the_deliverable_list(self):
+        assert [c[1] for c in ed.OVERVIEW_COLUMNS] == [
+            "完整影片",
+            "Podcast",
+            "知識型圖卡",
+            "社群貼文",
+            "精華影片",
+            "短影片",
+        ]
+        keys = {
+            "full-youtube": "full",
+            "podcast-audio": "pod",
+            "carousel": "card",
+            "fb-post": "post",
+            "long-pick": "long",
+            "long:punch-L5": "long",
+            "short-pick": "short",
+            "short:hook-S2": "short",
+            "longform": None,  # 認不得的不硬塞
+        }
+        for key, col in keys.items():
+            assert ed.overview_column(key) == col
+
+    def test_most_urgent_cut_speaks_for_the_cell(self):
+        cells = ed.overview_cells(
+            _result(
+                _d("short:a", ed.DONE, at=4),
+                _d("short:b", ed.YOU, at=2, action="選封面", href="/bridge/x"),
+                _d("short:c", ed.ME, at=1),
+            ),
+            "/bridge/projects/P",
+        )
+        c = cells["short"]
+        assert (c.who, c.text, c.href, c.cuts) == (ed.YOU, "3 支 · 選封面", "/bridge/x", 3)
+        assert [s["state"] for s in c.stage_rows] == ["done", "done", "cur", "todo"]
+
+    def test_done_only_when_every_cut_is_done(self):
+        cells = ed.overview_cells(
+            _result(_d("long:a", ed.DONE, at=4), _d("long:b", ed.DONE, at=4)),
+            "/bridge/projects/P",
+        )
+        assert cells["long"].who == ed.DONE
+        assert cells["long"].text == "2 支"  # 做完了不再寫目前那一段
+
+    def test_without_review_page_links_back_to_the_project_row(self):
+        note = ed.NOTE_SEP.join(("還沒有貼文", ed.NO_REVIEW_PAGE))
+        cells = ed.overview_cells(
+            _result(_d("fb-post", ed.IDLE, at=0, note=note), _d("long-pick", ed.ME, at=0)),
+            "/bridge/projects/%E3%80%90Pod%E3%80%91%E6%AF%9B%E5%B7%BE",
+        )
+        assert cells["post"].href.endswith("#dl-fb-post")
+        assert cells["post"].text == "還沒有貼文"  # 「審核頁：尚無」不擠進小格子
+        assert cells["long"].text == "選段"  # 沒有下一步、沒有備註 → 目前那一段
+        assert cells["long"].cuts == 0

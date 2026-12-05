@@ -1,7 +1,9 @@
 <!DOCTYPE html>
-{# ── 戰線清單 (ADR-068) ────────────────────────────────────────────────────────
-   Project = 長期戰線：任務的分組鍵。這頁只做三件事：看每條戰線的 live 進度、
-   開新戰線、進詳情。所有數字 read 時從任務即時算，沒有快照。 #}
+{# ── 專案總覽 (ADR-068；修修 2026-12-05 改成產出矩陣) ─────────────────────────────
+   Podcast 專案連好集數後一列一集、一欄一種產出（欄位照修修列的產出清單），一眼看
+   出哪幾集還沒完成、每一樣卡在哪、輪到誰。還沒連結集數的、其他專案照舊一行一個。
+   所有數字 read 時即時算（任務：WeeklyIndexer；產出：thousand_sunny/episode_deliverables.py），
+   沒有快照。 #}
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
@@ -18,7 +20,7 @@
   {{ chassis_nav(nav_active='projects') }}
 
   <main class="pj-main">
-  <section class="pj-screen">
+  <section class="pj-screen pj-screen--wide">
 
     {% if error_msg %}
       <div class="pj-toast" role="alert">⚠ {{ error_msg }}</div>
@@ -29,9 +31,8 @@
 
     <header class="pj-head">
       <div>
-        <p class="sho-kicker"><span class="sho-kicker-n">[ 001 ]</span> PROJECTS</p>
+        <p class="sho-kicker">PROJECTS</p>
         <h1 class="pj-title">專案</h1>
-        <p class="pj-sub sho-mono">一組任務的集合 — 點進去看進度、剩餘工作與排程</p>
       </div>
       <form class="pj-new" method="post" action="/bridge/projects/new">
         <input class="pj-new-input" type="text" name="name" maxlength="80" required
@@ -45,11 +46,12 @@
       </form>
     </header>
 
-    {% macro project_row(v) %}
+    {% macro project_row(v, note='') %}
       <a class="pj-row{% if v.status == 'archived' %} pj-row--archived{% endif %}"
          href="/bridge/projects/{{ v.name | urlencode }}">
         <span class="pj-row-name">{{ v.name }}</span>
         {% if v.kind_label %}<span class="pj-row-kind">{{ v.kind_label }}</span>{% endif %}
+        {% if note %}<span class="pj-row-note">{{ note }}</span>{% endif %}
         <span class="pj-row-meta sho-mono">
           {% if v.open_count or v.done_count %}
             <span class="pj-stat" title="完成任務／全部任務">✓ {{ v.done_count }}<span class="pj-frac">/{{ v.done_count + v.open_count }}</span></span>
@@ -62,24 +64,144 @@
       </a>
     {% endmacro %}
 
-    <section class="sho-panel pj-list" aria-label="進行中戰線">
-      {% for v in active %}
-        {{ project_row(v) }}
+    {# 一格＝一種產出。長片／短片一集好幾支時，放最需要人的那一支當代表。
+       整格是連結：有審核頁進審核頁，沒有就回專案頁的那一列。 #}
+    {% macro ov_cell(c, label) %}
+      {% if c %}
+        <div class="pjo-cell" role="cell" data-who="{{ c.who }}">
+          <a class="pjo-c" href="{{ c.href }}" data-col="{{ label }}">
+            <span class="pjo-trk" aria-hidden="true">
+              {%- for s in c.stage_rows %}<i class="pjo-st pjo-st--{{ s.state }}{{ (' pjd-tone--' ~ c.who) if s.state == 'cur' }}"></i>{% endfor -%}
+            </span>
+            <span class="pjd-who pjd-tone--{{ c.who }}">{{ c.who_label }}</span>
+            {% if c.text %}<span class="pjo-ct">{{ c.text }}</span>{% endif %}
+          </a>
+        </div>
       {% else %}
-        <p class="pj-empty sho-mono">還沒有專案 — 開一個，選類型就會自動把該類型的任務建好。</p>
-      {% endfor %}
-    </section>
+        <div class="pjo-cell" role="cell" data-who="none"><span class="pjo-c pjo-c--none" data-col="{{ label }}">—</span></div>
+      {% endif %}
+    {% endmacro %}
+
+    {% set sec = namespace(n=0) %}
+
+    {% if ov.rows or ov.error %}
+      {% set sec.n = sec.n + 1 %}
+      <section class="pjo" id="podcast" aria-labelledby="pjo-pod-h">
+        <h2 class="pjo-sec" id="pjo-pod-h">
+          <span class="sho-kicker-n">[ {{ '%03d' % sec.n }} ]</span>Podcast 訪談集
+          {% if ov.rows %}
+            <span class="pjo-side">
+              <span>{{ ov.rows | length - ov.done_rows }} 集製作中</span>
+              {% if ov.you_items %}<b class="pjd-tone--you">輪到你 {{ ov.you_items }} 項</b>{% endif %}
+            </span>
+          {% endif %}
+        </h2>
+
+        {% if ov.error %}
+          <p class="pjd-dl-err" role="status">{{ ov.error }}</p>
+          <div class="pj-list">
+            {% for r in ov.pod_plain %}{{ project_row(r.v, r.note) }}{% endfor %}
+          </div>
+        {% else %}
+          <div class="pjd-dl-tabs" role="group" aria-label="篩選">
+            <button class="pjd-dl-tab" type="button" data-f="all" aria-pressed="true">全部 <span class="pjd-dl-c">{{ ov.rows | length }}</span></button>
+            <button class="pjd-dl-tab" type="button" data-f="you" aria-pressed="false"
+                    data-empty="沒有輪到你的集數。">輪到你 <span class="pjd-dl-c pjd-dl-c--you{{ ' zero' if not ov.you_rows }}">{{ ov.you_rows }}</span></button>
+            <button class="pjd-dl-tab" type="button" data-f="done" aria-pressed="false"
+                    data-empty="沒有全部上線的集數。">全部上線 <span class="pjd-dl-c pjd-dl-c--done{{ ' zero' if not ov.done_rows }}">{{ ov.done_rows }}</span></button>
+          </div>
+
+          <div class="pjo-mx" role="table" aria-label="每一集的產出狀態" data-f="all">
+            <div class="pjo-mhead" role="row">
+              <span class="pjo-ch" role="columnheader"><b>集數</b><small>專案</small></span>
+              {% for key, label, sub in columns %}<span class="pjo-ch" role="columnheader"><b>{{ label }}</b><small>{{ sub }}</small></span>{% endfor %}
+            </div>
+            {% for r in ov.rows %}
+              <div class="pjo-row" role="row" data-you="{{ r.you }}" data-done="{{ 1 if r.done else 0 }}">
+                <div class="pjo-pcell" role="rowheader">
+                  <a class="pjo-name" href="/bridge/projects/{{ r.v.name | urlencode }}">{{ r.v.name }}</a>
+                  <span class="pjo-meta">
+                    {% if r.date %}<span class="pjo-num">{{ r.date }}</span>{% endif %}
+                    <span class="pjo-num">{% if r.v.total_count %}任務 {{ r.v.done_count }}/{{ r.v.total_count }}{% else %}尚無任務{% endif %}</span>
+                    {% if r.you %}<b class="pjd-tone--you">輪到你 {{ r.you }}</b>{% endif %}
+                  </span>
+                </div>
+                {% for key, label, sub in columns %}{{ ov_cell(r.cells.get(key), label) }}{% endfor %}
+              </div>
+            {% endfor %}
+          </div>
+          <p class="pjd-dl-empty" data-pjo-empty hidden></p>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    {% if ov.unlinked %}
+      {% set sec.n = sec.n + 1 %}
+      <section class="pjo" aria-labelledby="pjo-unl-h">
+        <h2 class="pjo-sec" id="pjo-unl-h">
+          <span class="sho-kicker-n">[ {{ '%03d' % sec.n }} ]</span>還沒連結集數
+          <span class="pjo-side"><span>{{ ov.unlinked | length }} 個</span></span>
+        </h2>
+        <div class="pj-list">
+          {% for r in ov.unlinked %}{{ project_row(r.v, r.note) }}{% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    {% if ov.others %}
+      {% set sec.n = sec.n + 1 %}
+      <section class="pjo" aria-labelledby="pjo-oth-h">
+        <h2 class="pjo-sec" id="pjo-oth-h">
+          <span class="sho-kicker-n">[ {{ '%03d' % sec.n }} ]</span>{{ '其他專案' if sec.n > 1 else '專案' }}
+          <span class="pjo-side"><span>{{ ov.others | length }} 個</span></span>
+        </h2>
+        <div class="pj-list">
+          {% for r in ov.others %}{{ project_row(r.v) }}{% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    {% if not active %}
+      <p class="pj-empty sho-mono">還沒有專案 — 開一個，選類型就會自動把該類型的任務建好。</p>
+    {% endif %}
 
     {% if archived %}
       <details class="pj-archived">
         <summary class="sho-mono-up">已封存 · {{ archived | length }}</summary>
-        <section class="sho-panel pj-list">
+        <div class="pj-list">
           {% for v in archived %}{{ project_row(v) }}{% endfor %}
-        </section>
+        </div>
       </details>
     {% endif %}
 
   </section>
   </main>
+
+<script>
+(function () {
+  // 篩選（沒有 JS 時全部列出，一樣能用）：輪到你＝只留有輪到你的集數、其他格淡掉；
+  // 全部上線＝只留六樣都上線的集數。
+  var mx = document.querySelector('.pjo-mx');
+  if (!mx) return;
+  var tabs = document.querySelectorAll('.pjo .pjd-dl-tab');
+  var rows = mx.querySelectorAll('.pjo-row');
+  var empty = document.querySelector('[data-pjo-empty]');
+  tabs.forEach(function (b) {
+    b.addEventListener('click', function () {
+      var f = b.dataset.f;
+      mx.dataset.f = f;
+      tabs.forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      var shown = 0;
+      rows.forEach(function (r) {
+        var on = f === 'all' || (f === 'you' && r.dataset.you !== '0') || (f === 'done' && r.dataset.done === '1');
+        r.hidden = !on;
+        if (on) shown++;
+      });
+      empty.textContent = b.dataset.empty || '';
+      empty.hidden = shown > 0;
+    });
+  });
+})();
+</script>
 </body>
 </html>

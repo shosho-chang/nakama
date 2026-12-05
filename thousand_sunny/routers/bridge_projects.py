@@ -284,6 +284,75 @@ def _project_view(p: ProjectEntry, members: list[WeeklyTask], actual: dict[str, 
     }
 
 
+def _is_podcast(entry: ProjectEntry) -> bool:
+    # 【Pod】蘇予昕 的專案筆記沒有 kind，名字上標了【Pod】也算
+    return entry.kind == "podcast" or bool(entry.episode) or entry.name.startswith("【Pod】")
+
+
+def _episode_date(episode: str) -> str:
+    d = episode[:8]
+    return f"{d[:4]}-{d[4:6]}-{d[6:]}" if d.isdigit() else ""
+
+
+def _overview(active: list[dict], entries: dict[str, ProjectEntry], vault: Path) -> dict:
+    """專案總覽（修修 2026-12-05）：連好集數的 podcast 專案一列一集、一欄一種產出；
+    還沒連結的、其他專案照舊一行一個。每一格都是讀的時候即時算（ADR-068）。"""
+    podcast = [v for v in active if _is_podcast(entries[v["name"]])]
+    others = [{"v": v, "note": ""} for v in active if not _is_podcast(entries[v["name"]])]
+    out: dict = {
+        "rows": [],
+        "unlinked": [],
+        "others": others,
+        "pod_plain": [],
+        "error": "",
+        "you_items": 0,
+        "you_rows": 0,
+        "done_rows": 0,
+    }
+    if not podcast:
+        return out
+
+    root = episode_deliverables.episodes_root()
+    if root is None or not root.is_dir():
+        # VPS：算不出產出，podcast 專案照舊一行一個，連了哪一集照實寫
+        out["error"] = episode_deliverables.NO_ROOT_ERROR
+        out["pod_plain"] = [
+            {"v": v, "note": entries[v["name"]].episode or "還沒連結集數"} for v in podcast
+        ]
+        return out
+
+    folders = episode_deliverables.list_episode_folders(root, limit=500)
+    for v in podcast:
+        entry = entries[v["name"]]
+        if not entry.episode:
+            hit = episode_deliverables.suggest_episode(entry.name, folders)
+            note = f"有資料夾「{hit}」，還沒連結" if hit else "還沒有對得上的集數資料夾"
+            out["unlinked"].append({"v": v, "note": note})
+            continue
+        result = episode_deliverables.for_project(entry.episode, vault=vault)
+        if result is None or result.error:
+            out["unlinked"].append({"v": v, "note": result.error if result else ""})
+            continue
+        cells = episode_deliverables.overview_cells(result, f"/bridge/projects/{quote(entry.name)}")
+        out["rows"].append(
+            {
+                "v": v,
+                "episode": entry.episode,
+                "date": _episode_date(entry.episode),
+                "cells": cells,
+                "you": sum(1 for c in cells.values() if c.who == episode_deliverables.YOU),
+                "done": bool(cells)
+                and all(c.who == episode_deliverables.DONE for c in cells.values()),
+            }
+        )
+    rows = sorted(out["rows"], key=lambda r: r["episode"], reverse=True)
+    out["rows"] = rows
+    out["you_items"] = sum(r["you"] for r in rows)
+    out["you_rows"] = sum(1 for r in rows if r["you"])
+    out["done_rows"] = sum(1 for r in rows if r["done"])
+    return out
+
+
 # ── routes ───────────────────────────────────────────────────────────────────
 
 
@@ -317,6 +386,7 @@ async def projects_index(
     archived = sorted(
         [v for v in views if v["status"] == "archived"], key=lambda v: v["last"], reverse=True
     )
+    overview = _overview(active, {p.name: p for p in projects}, vault)
 
     return _templates.TemplateResponse(
         request,
@@ -324,6 +394,8 @@ async def projects_index(
         {
             "active": active,
             "archived": archived,
+            "ov": overview,
+            "columns": episode_deliverables.OVERVIEW_COLUMNS,
             "kinds": [(k, t.label) for k, t in sorted(load_templates().items())],
             "error_msg": _ERRORS.get(err) if err else None,
             "saved_msg": saved_msg,
