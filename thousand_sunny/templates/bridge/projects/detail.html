@@ -147,62 +147,6 @@
       </div>
     </header>
 
-    {% if show_deliverables %}
-    <section class="pjd-dl" id="deliverables" aria-labelledby="pjd-dl-h">
-      <p class="sho-kicker" id="pjd-dl-h"><span class="sho-kicker-n">[ 001 ]</span> 產出
-        {%- if episode %} <span class="pjd-dl-ep">{{ episode }}</span>{% endif %}</p>
-
-      {% if not episode %}
-        <form class="pjd-ep-form" method="post" action="/bridge/projects/{{ p.name | urlencode }}/episode">
-          <label class="pjd-ep-k" for="pjd-ep">集數資料夾</label>
-          {% if episode_choices %}
-            <select id="pjd-ep" name="episode" class="pj-new-kind" required>
-              <option value="">—</option>
-              {% for e in episode_choices %}<option{{ ' selected' if e == episode_suggest }}>{{ e }}</option>{% endfor %}
-            </select>
-          {% else %}
-            <input id="pjd-ep" name="episode" class="pj-new-input" required>
-          {% endif %}
-          <button class="sho-btn" type="submit">連結</button>
-        </form>
-      {% elif deliverables.error %}
-        <p class="pjd-dl-err" role="status">{{ deliverables.error }}</p>
-      {% else %}
-        <div class="pjd-dl-tabs" role="group" aria-label="依狀態篩選">
-          {% for f in deliverables.filters %}
-            <button type="button" class="pjd-dl-tab" data-whos="{{ f.whos }}"
-                    aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ f.label }}
-              <span class="pjd-dl-c pjd-dl-c--{{ f.key }}{{ ' zero' if not f.count }}">{{ f.count }}</span></button>
-          {% endfor %}
-        </div>
-        {% for g in deliverables.groups %}
-          <div class="pjd-dl-grp">
-            <p class="pjd-dl-gh">{{ g.name }}</p>
-            {% for d in g.items %}{{ dl_row(d) }}{% endfor %}
-          </div>
-        {% endfor %}
-        <p class="pjd-dl-empty" data-dl-empty hidden>沒有這個狀態的產出。</p>
-      {% endif %}
-
-      {% if episode %}
-        <details class="pjd-ep-change">
-          <summary>換集數</summary>
-          <form class="pjd-ep-form" method="post" action="/bridge/projects/{{ p.name | urlencode }}/episode">
-            {% if episode_choices %}
-              <select name="episode" class="pj-new-kind" aria-label="集數資料夾">
-                <option value="">（解除連結）</option>
-                {% for e in episode_choices %}<option{{ ' selected' if e == episode }}>{{ e }}</option>{% endfor %}
-              </select>
-            {% else %}
-              <input name="episode" class="pj-new-input" value="{{ episode }}" aria-label="集數資料夾">
-            {% endif %}
-            <button class="sho-btn sho-btn--ghost" type="submit">更新</button>
-          </form>
-        </details>
-      {% endif %}
-    </section>
-    {% endif %}
-
     {# ── 還剩多少 / 還差多久 ── #}
     <div class="pjd-stats">
       <div class="pjd-stat">
@@ -338,6 +282,47 @@
         {% endif %}
       </div>
     </div>
+
+    {# 修修 2026-12-05：任務區留在最上面，產出接在後面。一個專案就是一集，
+       連好之後不在頁面上換集數——真的連錯，改專案筆記的 episode:。 #}
+    {% if show_deliverables %}
+    <section class="pjd-dl" id="deliverables" aria-labelledby="pjd-dl-h">
+      <p class="sho-kicker" id="pjd-dl-h"><span class="sho-kicker-n">[ 001 ]</span> 產出
+        {%- if episode %} <span class="pjd-dl-ep">{{ episode }}</span>{% endif %}</p>
+
+      {% if not episode %}
+        <form class="pjd-ep-form" method="post" action="/bridge/projects/{{ p.name | urlencode }}/episode">
+          <label class="pjd-ep-k" for="pjd-ep">集數資料夾</label>
+          {% if episode_choices %}
+            <select id="pjd-ep" name="episode" class="pj-new-kind" required>
+              <option value="">—</option>
+              {% for e in episode_choices %}<option{{ ' selected' if e == episode_suggest }}>{{ e }}</option>{% endfor %}
+            </select>
+          {% else %}
+            <input id="pjd-ep" name="episode" class="pj-new-input" required>
+          {% endif %}
+          <button class="sho-btn" type="submit">連結</button>
+        </form>
+      {% elif deliverables.error %}
+        <p class="pjd-dl-err" role="status">{{ deliverables.error }}</p>
+      {% else %}
+        <div class="pjd-dl-tabs" role="group" aria-label="依狀態篩選">
+          {% for f in deliverables.filters %}
+            <button type="button" class="pjd-dl-tab" data-whos="{{ f.whos }}"
+                    aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ f.label }}
+              <span class="pjd-dl-c pjd-dl-c--{{ f.key }}{{ ' zero' if not f.count }}">{{ f.count }}</span></button>
+          {% endfor %}
+        </div>
+        {% for g in deliverables.groups %}
+          <div class="pjd-dl-grp">
+            <p class="pjd-dl-gh">{{ g.name }}</p>
+            {% for d in g.items %}{{ dl_row(d) }}{% endfor %}
+          </div>
+        {% endfor %}
+        <p class="pjd-dl-empty" data-dl-empty hidden>沒有這個狀態的產出。</p>
+      {% endif %}
+    </section>
+    {% endif %}
 
     {% if notes_html %}
       <section class="pjd-notes">

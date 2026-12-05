@@ -616,6 +616,9 @@ class TestDeliverables:
             assert f'id="dl-{key}"' in html
         assert "審核頁：尚無" in html  # FB 宣傳貼文沒有審核頁，照實說
         assert "筆記" in html  # body survives the frontmatter rewrite
+        # 修修 2026-12-05：任務區在最上面、產出接在後面；連好之後不在頁面上換集數
+        assert html.index('class="pjd-stats"') < html.index('id="deliverables"')
+        assert 'name="episode"' not in html
 
     def test_link_rejects_a_folder_that_is_not_there(self, client, tmp_path, monkeypatch):
         self._root(monkeypatch, tmp_path)

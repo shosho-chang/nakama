@@ -407,13 +407,13 @@ async def project_detail(
     deliverables = (
         episode_deliverables.for_project(entry.episode, vault=vault) if entry.episode else None
     )
-    episode_choices = (
-        episode_deliverables.list_episode_folders(episode_deliverables.episodes_root())
-        if show_deliverables
-        else []
-    )
+    # 集數選單只在還沒連結時出現（連好之後不在頁面上換——修修 2026-12-05）。
+    episode_choices: list[str] = []
     episode_suggest = ""
-    if not entry.episode:
+    if show_deliverables and not entry.episode:
+        episode_choices = episode_deliverables.list_episode_folders(
+            episode_deliverables.episodes_root()
+        )
         episode_suggest = episode_deliverables.suggest_episode(entry.name, episode_choices)
     if saved == "episode":
         saved_msg = f"已連結集數「{entry.episode}」。" if entry.episode else "已解除集數連結。"
