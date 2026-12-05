@@ -177,6 +177,23 @@ body.sho .icon-btn.is-queued:focus-visible {
 /* Inbox link rendered as an <a> with .icon-btn — kill the anchor underline. */
 body.sho a.icon-btn { text-decoration: none; }
 
+/* ── 補英文原檔按鈕 ─────────────────────────────────────────────────
+   沿用 .icon-btn 的 default / hover / focus / disabled；這裡只補「上傳中」游標與
+   上傳失敗的 error 狀態（error 色只走 1px border + 字色，不大面積填色）。 */
+body.sho .original-wrap { display: inline-flex; }
+body.sho .icon-btn[aria-busy="true"],
+body.sho .icon-btn[aria-busy="true"]:hover { cursor: progress; }
+body.sho .icon-btn.is-error {
+  border-color: var(--sho-error);
+  color: var(--sho-error);
+}
+body.sho .icon-btn.is-error:hover,
+body.sho .icon-btn.is-error:focus-visible {
+  border-color: var(--sho-error);
+  color: var(--sho-error);
+  background: color-mix(in oklch, var(--sho-error) 8%, var(--sho-bg));
+}
+
 /* ── Ingest wrap tooltip ────────────────────────────────────────────── */
 body.sho .ingest-wrap {
   position: relative;
@@ -725,6 +742,8 @@ body.sho #ann-toast {
               transform var(--sho-t-base) var(--sho-ease);
   pointer-events: none;
 }
+/* 成功訊息（例如補英文原檔完成）——預設 toast 是錯誤紅底 */
+body.sho #ann-toast.is-ok { background: var(--sho-success); }
 body.sho #ann-toast.show {
   opacity: 1;
   transform: translateY(0);
