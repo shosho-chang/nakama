@@ -41,3 +41,7 @@ type: feedback
 
 **現在的規則**：GPU 工作直接跑，不用問。只留一條務實紀律 —— 第一次跑沒跑過的長音檔
 （>30 min）留意 `nvidia-smi`，其餘照常。
+
+> **2026-12-05 補記**：解禁後又黑屏一次——CLIP ViT-L 對 ~9k 張圖連續批次推論（Gen 4 鎖住照樣掛）。
+> 修修沒有重新下禁令；但長時間、高佔用的 GPU 批次推論前，先看近 7 天 WHEA 17 計數，
+> 圖片 embedding 這類 CPU 跑得動的優先用 CPU。細節見 [project_pcie_link_instability_2026_05_01.md](project_pcie_link_instability_2026_05_01.md)。
