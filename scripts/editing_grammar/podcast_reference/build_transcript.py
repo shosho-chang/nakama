@@ -47,6 +47,8 @@ PERSON_OF = {
     "OTS_TO_HOST": "HOST",
     "OTS_TO_GUEST": "GUEST",
 }
+# speaker 0 = guest (assign_speakers orders by talk time), 1 = host; names per episode in
+# <episode>/analysis/speakers.json {"0": "NATE", "1": "STEVEN"} (default = the main sample)
 SPK = {0: "NATE", 1: "STEVEN"}
 SPK_PERSON = {0: "GUEST", 1: "HOST"}
 
@@ -71,6 +73,8 @@ def main():
     ep, rev, ov_path, out = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4])
     out.mkdir(parents=True, exist_ok=True)
     a = ep / "analysis"
+    if (a / "speakers.json").exists():
+        SPK.update({int(k): v for k, v in json.load(open(a / "speakers.json")).items()})
     meta = json.load(open(ep / "meta.json", encoding="utf-8"))
     chapters = meta["chapters"]
     shots = json.load(open(a / "shots.json"))
@@ -90,10 +94,16 @@ def main():
         (c["start_time"], c["end_time"]) for c in chapters if c["title"].strip().lower() == "ads"
     ]
 
+    # per-episode boundaries in <episode>/analysis/segments.json; defaults = Nate Soares episode
+    segp = Path(sys.argv[1]) / "analysis" / "segments.json"
+    seg = (
+        json.load(open(segp)) if segp.exists() else {"cold_open_end": 106.0, "host_ask_end": 131.0}
+    )
+
     def segment_of(t):
-        if t < 106:
+        if t < seg["cold_open_end"]:
             return "cold_open"
-        if t < 131:
+        if t < seg["host_ask_end"]:
             return "host_ask"
         for s, e in ads:
             if s <= t < e:
@@ -305,7 +315,7 @@ def main():
         "- 標記格式：`⟦✂#鏡頭編號 切點時間 → 畫面類型｜機位｜長度⟧` 插在切點發生的那個字前面；"
         "`·反應` = 畫面上是「沒在講話的人」（聽者反應鏡頭）。",
         "- 圖卡／B-roll／字卡鏡頭在句子下方用 ▸ 展開：畫面內容、畫面上的字、對應台詞、出現方式。",
-        "- 說話者為自動分離（NATE = 來賓、STEVEN = 主持），換人交界處偶有一兩個字誤差；逐字稿為 WhisperX 自動辨識。",
+        f"- 說話者為自動分離（{SPK[0]} = 來賓、{SPK[1]} = 主持），換人交界處偶有一兩個字誤差；逐字稿為自動辨識。",
         "",
     ]
     first = recs[0]

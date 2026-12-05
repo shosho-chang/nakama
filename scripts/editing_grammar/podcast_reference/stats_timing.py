@@ -46,12 +46,20 @@ def main():
     words = json.load(open(a / "words.json", encoding="utf-8"))
     sents = json.load(open(a / "sentences.json", encoding="utf-8"))
     chapters = meta["chapters"]
+    segp = a / "segments.json"  # per-episode boundaries; defaults = Nate Soares episode
+    segments = SEGMENTS
+    if segp.exists():
+        sj = json.load(open(segp))
+        segments = [
+            ("cold_open", 0.0, sj["cold_open_end"]),
+            ("host_ask", sj["cold_open_end"], sj["host_ask_end"]),
+        ]
     ads = [
         (c["start_time"], c["end_time"]) for c in chapters if c["title"].strip().lower() == "ads"
     ]
 
     def segment_of(t):
-        for n, s, e in SEGMENTS:
+        for n, s, e in segments:
             if s <= t < e:
                 return n
         for s, e in ads:
