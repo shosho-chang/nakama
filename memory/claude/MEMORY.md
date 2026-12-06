@@ -1,5 +1,6 @@
 # Memory Index
 
+- [feedback_launch_resolve_myself.md](feedback_launch_resolve_myself.md) — **需要 Resolve 而它沒在跑：自己 `Start-Process` 開，不要叫修修開、不要停下來等**（修修 2026-12-06 糾正；`resolve-project/SKILL.md` 的「沒開請修修開」已過時）；開完輪詢 scripting 連得上再跑，約 22 秒
 - [feedback_restart_bridge_via_schtasks.md](feedback_restart_bridge_via_schtasks.md) — **在 session 裡重啟本機 Bridge：`restart_thousand_sunny.ps1 -StopOnly` 再 `Start-ScheduledTask Nakama-ThousandSunny`**，不要直接跑重啟腳本——新行程繼承 pipe 讓指令卡住、還被關進 session 的 job object（2026-12-05）
 - [問修修之前先自己查到底](feedback_resolve_before_asking_shosho.md) — **subagent 的「待確認清單」不要直接轉給修修**（2026-11-20 直播字幕 14 處，13 處我自己查得到）：先 web search、查 repo 記憶、翻聊天室／投影片／前後文、截音檔重聽，只問真的只有他知道的；人馬筆記本＝Centaur 筆記系統、克朗＝LLM 比喻
 - [feedback_manual_version_history_at_end.md](feedback_manual_version_history_at_end.md) — **使用手冊：開頭不放「這一版更新了什麼」，每版更新內容寫進版本紀錄、版本紀錄放最後**（修修 2026-12-03）；改版必升版號、列更新、舊版整組歸檔
