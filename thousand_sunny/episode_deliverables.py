@@ -18,7 +18,8 @@ IG 圖卡                  ``transcript_prose.md`` → ``ig-carousel/editorial/*
                          ``ig-carousel/current.json`` → ``review_feedback.v1.json`` →
                          發布工作（``shared.publish_calendar``）
 FB 宣傳貼文              ``transcript_prose.md`` → ``social_brief.md`` → ``repurpose/fb.md`` →
-                         手動標記（沒有審核頁，也沒有發布紀錄）
+                         手動標記（發布還是手貼；審核頁 ``/bridge/social-post/<集數>``，
+                         標記時可以一起記下貼文網址）
 ======================  =====================================================================
 
 讀不到的東西就照實說讀不到，不猜。集數資料夾在桌機的 G 槽（``PODCAST_EPISODES_ROOT``），
@@ -72,7 +73,6 @@ MARKS_SCHEMA = "nakama.manual_publish_marks.v1"
 MARK_KEYS = {"spotify": "Spotify", "fb_post": "FB 宣傳貼文"}
 
 NOTE_SEP = "　"  # 一列有好幾句備註時用全形空白隔開
-NO_REVIEW_PAGE = "審核頁：尚無"  # FB 貼文還沒有審核頁，列上照實說
 # VPS 沒有 G 槽：Project 頁與專案總覽都照這句說，不各寫一份
 NO_ROOT_ERROR = "這台 Bridge 讀不到集數資料夾（PODCAST_EPISODES_ROOT），產出狀態只在本機算得出來。"
 
@@ -242,28 +242,64 @@ def resolve_episode_dir(root: Optional[Path], episode: str) -> Optional[Path]:
 # ── 手動標記（Spotify、FB 貼文：沒有 API，修修發完按一下） ───────────────────
 
 
-def read_marks(episode_dir: Path) -> dict[str, str]:
+def _marks_section(episode_dir: Path, section: str) -> dict[str, str]:
     doc = _load_json(episode_dir / MARKS_PATH)
     if not isinstance(doc, dict) or doc.get("schema") != MARKS_SCHEMA:
         return {}
-    marks = doc.get("marks")
-    if not isinstance(marks, dict):
+    values = doc.get(section)
+    if not isinstance(values, dict):
         return {}
-    return {str(k): str(v) for k, v in marks.items() if k in MARK_KEYS and v}
+    return {str(k): str(v) for k, v in values.items() if k in MARK_KEYS and v}
 
 
-def write_mark(episode_dir: Path, key: str, done: bool, *, now: Optional[datetime] = None) -> None:
+def read_marks(episode_dir: Path) -> dict[str, str]:
+    return _marks_section(episode_dir, "marks")
+
+
+def read_mark_links(episode_dir: Path) -> dict[str, str]:
+    """標記時一起記下的網址（FB 貼文的貼文連結）。只留還標記著的那幾個。"""
+    marks = read_marks(episode_dir)
+    return {k: v for k, v in _marks_section(episode_dir, "links").items() if k in marks}
+
+
+def clean_link(url: str) -> str:
+    """只收 http(s) 網址；空白回空字串，其他丟 ValueError（不把亂填的東西存成連結）。"""
+    url = (url or "").strip()
+    if not url:
+        return ""
+    if len(url) > 500 or not re.match(r"^https?://\S+$", url):
+        raise ValueError("not an http(s) url")
+    return url
+
+
+def write_mark(
+    episode_dir: Path,
+    key: str,
+    done: bool,
+    *,
+    now: Optional[datetime] = None,
+    url: Optional[str] = None,
+) -> None:
+    """``url`` 只在標記時有意義：給了就記下，沒給就保留原本的；取消標記時一併拿掉。"""
     if key not in MARK_KEYS:
         raise ValueError(f"unknown mark: {key!r}")
+    link = clean_link(url or "")
     marks = read_marks(episode_dir)
+    links = _marks_section(episode_dir, "links")
     if done:
         moment = (now or datetime.now(UTC)).astimezone(UTC).replace(microsecond=0)
         marks[key] = moment.isoformat().replace("+00:00", "Z")
+        if link:
+            links[key] = link
     else:
         marks.pop(key, None)
+        links.pop(key, None)
+    links = {k: v for k, v in links.items() if k in marks}
     path = episode_dir / MARKS_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"schema": MARKS_SCHEMA, "marks": marks}
+    payload: dict[str, Any] = {"schema": MARKS_SCHEMA, "marks": marks}
+    if links:
+        payload["links"] = links
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     tmp.replace(path)
@@ -799,11 +835,15 @@ def _carousel(ctx: "_Ctx") -> Deliverable:
     )
 
 
-def _fb_post(ctx: "_Ctx") -> Deliverable:
-    prose = (ctx.dir / "transcript_prose.md").is_file()
-    brief = (ctx.dir / "social_brief.md").is_file()
-    draft = (ctx.dir / "repurpose" / "fb.md").is_file()
-    marked = "fb_post" in ctx.marks
+def fb_post(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> Deliverable:
+    """FB 宣傳貼文這一列。審核頁（routers/social_post_review.py）也直接用它，
+    所以只看集數資料夾裡的檔，不碰 DB、不掃 packaging。"""
+    episode_dir = Path(episode_dir)
+    marks = read_marks(episode_dir) if marks is None else marks
+    prose = (episode_dir / "transcript_prose.md").is_file()
+    brief = (episode_dir / "social_brief.md").is_file()
+    draft = (episode_dir / "repurpose" / "fb.md").is_file()
+    marked = "fb_post" in marks
     stages = ("逐字稿", "對方向", "草稿", "發布")
     at = _at([prose, brief, draft, marked])
     note = ""
@@ -815,10 +855,8 @@ def _fb_post(ctx: "_Ctx") -> Deliverable:
         who, action = YOU, "看草稿、發布"
     else:
         who, action = DONE, ""
-    if at < 4:
-        note = NOTE_SEP.join(x for x in (note, NO_REVIEW_PAGE) if x)
     fb = (
-        Target("FB 粉專", _mark_text(ctx.marks, "fb_post").replace("已上傳", "已發布"), DONE)
+        Target("FB 粉專", _mark_text(marks, "fb_post").replace("已上傳", "已發布"), DONE)
         if marked
         else Target("FB 粉專", "—")
     )
@@ -833,11 +871,17 @@ def _fb_post(ctx: "_Ctx") -> Deliverable:
         at=at,
         who=who,
         action=action,
+        # 有方向或草稿可以看了才給連結；只有逐字稿時審核頁是空的，不讓人白點一次
+        href=f"/bridge/social-post/{_ep(episode_dir.name)}" if brief or draft else None,
         note=note,
         targets=(fb,),
         mark="fb_post" if at >= 3 else None,
         marked=marked,
     )
+
+
+def _fb_post(ctx: "_Ctx") -> Deliverable:
+    return fb_post(ctx.dir, ctx.marks)
 
 
 # ── 組起來 ───────────────────────────────────────────────────────────────────
@@ -976,7 +1020,7 @@ class OverviewCell:
     text: str  # 下一步；沒有下一步時是備註或目前那一段的名字
     stages: tuple[str, ...]
     at: int
-    href: str  # 審核頁；沒有審核頁就回專案頁的那一列
+    href: str  # 審核頁；還沒有東西可審就回專案頁的那一列
     cuts: int = 0  # 長片／短片已經選出幾支（0 = 還在選段，或不是長短片）
 
     @property
@@ -1003,7 +1047,7 @@ def overview_cells(result: EpisodeDeliverables, project_href: str) -> dict[str, 
         items = sorted(items, key=lambda d: _URGENCY.index(d.who))
         top = items[0]
         who = DONE if all(d.who == DONE for d in items) else top.who
-        note = " ".join(x for x in top.note.split(NOTE_SEP) if x and x != NO_REVIEW_PAGE)
+        note = " ".join(x for x in top.note.split(NOTE_SEP) if x)
         stage = top.stages[top.at] if top.at < len(top.stages) else ""
         text = top.action or note or ("" if who == DONE else stage)
         cuts = sum(1 for d in items if ":" in d.key)

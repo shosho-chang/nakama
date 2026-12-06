@@ -614,7 +614,10 @@ class TestDeliverables:
         html = client.get(f"/bridge/projects/{name}").text
         for key in ("full-youtube", "podcast-audio", "long-pick", "short-pick", "carousel"):
             assert f'id="dl-{key}"' in html
-        assert "審核頁：尚無" in html  # FB 宣傳貼文沒有審核頁，照實說
+        # FB 宣傳貼文有審核頁了（/bridge/social-post/<集數>）；這集還沒有方向也沒有草稿，
+        # 所以這一列在、但還不是連結
+        assert 'id="dl-fb-post"' in html and "審核頁：尚無" not in html
+        assert "/bridge/social-post/" not in html
         assert "筆記" in html  # body survives the frontmatter rewrite
         # 修修 2026-12-05：任務區在最上面、產出接在後面；連好之後不在頁面上換集數
         assert html.index('class="pjd-stats"') < html.index('id="deliverables"')

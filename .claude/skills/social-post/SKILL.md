@@ -216,6 +216,12 @@ python .claude/skills/social-post/scripts/social_lint.py <fb.md> --platform fb \
 寫到 `<episode>/repurpose/fb.md`，並在 `<episode>/repurpose/.baseline/` 留一份
 快照——**沒有快照就沒有回饋迴路**，修修改完之後 diff 不出紅線。
 
+修修在 Bridge 審核頁 `/bridge/social-post/<episode 資料夾名>` 讀稿、改稿、複製去貼、
+標記已發布；頁面上的「你改了哪裡」就是拿 `.baseline/fb.md` 比現在的 `fb.md`。所以
+**每一次交付（包含重寫）都要把 `.baseline/fb.md` 換成這次交的版本**——快照停在舊版，
+那一頁會把整篇都標成他改的（謝伯讓那集的快照停在 2026-07-29 作廢的第一版，就是這樣）。
+要看他改了什麼、把紅線寫回本 skill 時，也是讀這兩個檔。
+
 交付訊息列：素材覆蓋率、lint 結果、冷讀者的流失點、順過的引言清單、佔位符
 （只有 EP 編號與連結兩種）。
 

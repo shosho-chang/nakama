@@ -278,13 +278,23 @@ class TestCarousel:
 
 
 class TestFbPost:
-    def test_draft_waits_for_you_and_has_no_review_page(self, episode):
+    def test_draft_waits_for_you_and_links_to_the_review_page(self, episode):
         _write(episode / "transcript_prose.md")
         _write(episode / "social_brief.md")
         _write(episode / "repurpose" / "fb.md")
         d = _collect(episode)["fb-post"]
         assert (d.stages[d.at], d.who, d.mark) == ("發布", "you", "fb_post")
-        assert d.href is None and "審核頁：尚無" in d.note
+        assert d.href == "/bridge/social-post/20261128%20%E6%AF%9B%E5%B7%BE" and d.note == ""
+
+    def test_review_page_is_linked_once_there_is_something_to_read(self, episode):
+        # 只有逐字稿：審核頁是空的，不給連結
+        _write(episode / "transcript_prose.md")
+        d = _collect(episode)["fb-post"]
+        assert d.href is None and d.who == "idle"
+        # 對過方向（還沒草稿）就可以點進去看 brief
+        _write(episode / "social_brief.md")
+        assert _collect(episode)["fb-post"].href is not None
+        assert ed.fb_post(episode).href == _collect(episode)["fb-post"].href
 
     def test_mark_publishes_it(self, episode):
         _write(episode / "repurpose" / "fb.md")
@@ -430,13 +440,12 @@ class TestOverview:
         assert cells["long"].who == ed.DONE
         assert cells["long"].text == "2 支"  # 做完了不再寫目前那一段
 
-    def test_without_review_page_links_back_to_the_project_row(self):
-        note = ed.NOTE_SEP.join(("還沒有貼文", ed.NO_REVIEW_PAGE))
+    def test_nothing_to_review_yet_links_back_to_the_project_row(self):
         cells = ed.overview_cells(
-            _result(_d("fb-post", ed.IDLE, at=0, note=note), _d("long-pick", ed.ME, at=0)),
+            _result(_d("fb-post", ed.IDLE, at=0, note="還沒有貼文"), _d("long-pick", ed.ME, at=0)),
             "/bridge/projects/%E3%80%90Pod%E3%80%91%E6%AF%9B%E5%B7%BE",
         )
         assert cells["post"].href.endswith("#dl-fb-post")
-        assert cells["post"].text == "還沒有貼文"  # 「審核頁：尚無」不擠進小格子
+        assert cells["post"].text == "還沒有貼文"
         assert cells["long"].text == "選段"  # 沒有下一步、沒有備註 → 目前那一段
         assert cells["long"].cuts == 0
