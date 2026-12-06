@@ -426,7 +426,7 @@ progress:
     evidence: 只有呂冠緯（r008）、李海碩（r004）兩集做過、文案已收斂，但沒有核准紀錄、沒有 publish job；10 月後的集數沒做。
   - stage: S8
     name: 社群文字線：/social-brief、/social-post
-    evidence: 最後一次使用與修改都在 7/29（呂冠緯 social_brief.md、謝伯讓 fb.md）；人讀逐字稿 9–10 月重跑只為了做圖卡；派工清單 episode_fanout_status.py 沒有這條線。12/06 加了 Bridge 審核頁（/bridge/social-post/<集數>：讀草稿、改、看修改紀錄、複製、標記已發布），還沒有集數真的走過。
+    evidence: 最後一次使用與修改都在 7/29（呂冠緯 social_brief.md、謝伯讓 fb.md）；人讀逐字稿 9–10 月重跑只為了做圖卡；派工清單 episode_fanout_status.py 沒有這條線。12/06 加了 Bridge 審核頁（/bridge/social-post/<集數>：讀草稿、改、看修改紀錄、複製、標記已發布）與貼文封面調整頁（/bridge/social-cover/<集數>：拖曳、縮放、改內容後桌機出 1080×1080），還沒有集數真的走過。
   - stage: S10
     name: 章節＋描述
     evidence: 完整版從 11/27 楊智鈞才開始有章節＋描述（楊智鈞、毛巾兩集）；更早的完整版 Release 都沒有描述。

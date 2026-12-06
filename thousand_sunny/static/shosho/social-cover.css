@@ -1,0 +1,67 @@
+/* Podcast 集數的社群貼文封面版型 — 1080×1080「斜對開＋塗鴉底」（修修 2026-12-06 選定）。
+ *
+ * 同一份 CSS/JS 用在兩個地方，拖到哪裡、出圖就在哪裡（比照 youtube-cover.{css,js}）：
+ *   1. Bridge `/bridge/social-cover/<集數>` 的預覽舞台（縮放顯示）
+ *   2. 桌機 `scripts/render_social_cover.py`（headless Chromium 以 file:// 載入後截圖）
+ * 花紋與標誌用相對路徑載入同目錄的 brand/，兩種載入方式都解得到。
+ *
+ * 內容設計走「張修修的不正常宇宙」設計系統，不是 Bridge 網頁的 docs/design-system.md：
+ * 黑／灰／白＋唯一輔色橘 #f57331、思源黑體（Noto Sans TC）Black、方角、完全平面。
+ * 字型吃系統裝的 Noto Sans TC（桌機有）；沒裝的裝置預覽會退到系統黑體，出圖不受影響。
+ * 每個元素的尺寸都用 em，跟著該層的 font-size（＝配方裡的 size）一起縮放。
+ */
+.scv {
+  --scv-ink: #282525;
+  --scv-orange: #f57331;
+  position: relative; width: 1080px; height: 1080px; overflow: hidden;
+  background: #ddddda; color: #fff; transform-origin: 0 0;
+  font-family: "Noto Sans TC", "Source Han Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  /* 把外面頁面會繼承進來的文字設定歸零——Bridge 的 body 帶著 LINE Seed 用的
+     font-feature-settings（ss01／ss02），套到拉丁粗體上會把 E 換成另一個字形，
+     預覽就跟出圖（file://，沒有 Bridge 樣式）長得不一樣（2026-12-06 實測）。 */
+  font-size: 16px; font-weight: 400; font-style: normal; line-height: normal;
+  letter-spacing: normal; text-transform: none; text-align: left;
+  font-feature-settings: normal; font-variant: normal; font-kerning: auto;
+  /* 拉丁粗體明確指定，不靠「Arial＋900」讓各版瀏覽器自己配 */
+  --scv-latin: "Arial Black", Arial, sans-serif;
+}
+.scv * { box-sizing: border-box; }
+/* 右邊：研究所的灰色塗鴉花紋（同設計系統的 .sho-doodle-field） */
+.scv .scv-ground { position: absolute; inset: 0;
+  background: #ddddda url("brand/podcast-doodle-gray.png") center / 420px repeat; }
+/* 左邊：黑色斜塊，右緣由配方的 split 決定（JS 設 clip-path） */
+.scv .scv-panel { position: absolute; inset: 0; background: #000; }
+.scv .scv-layer { position: absolute; z-index: 3; }
+
+/* 標誌是黑線白底的 PNG：反相成白線，再用 screen 把黑底濾掉（品牌規定黑底上只能用白色標誌） */
+.scv .scv-logo { aspect-ratio: 1067 / 842; filter: invert(1); mix-blend-mode: screen;
+  background: url("brand/podcast-lockup-compact-black.png") center / contain no-repeat; }
+
+.scv .scv-ep { background: var(--scv-orange); color: #fff; white-space: nowrap;
+  font-family: var(--scv-latin); font-weight: 900; line-height: 1; letter-spacing: .01em;
+  padding: .25em .33em .22em; }
+
+.scv .scv-title { display: grid; gap: .41em; justify-items: start; }
+.scv .scv-bar { display: block; width: 1.93em; height: .14em; background: var(--scv-orange); }
+.scv .scv-title h1 { margin: 0; font-size: 1em; font-weight: 900; line-height: 1.26;
+  letter-spacing: -0.01em; color: #fff; white-space: nowrap; }
+.scv .scv-title h1 b { font-weight: inherit; color: var(--scv-orange); }
+
+.scv .scv-guest { background: #fff; color: var(--scv-ink); white-space: nowrap;
+  font-weight: 900; line-height: 1.2; padding: .27em .6em .33em; }
+
+.scv .scv-topics { display: inline-grid; border-bottom: 1px solid #4d4a49; }
+.scv .scv-topics > span { display: grid; grid-template-columns: 2em 1fr; align-items: baseline;
+  gap: 0 .26em; padding: .57em 0; border-top: 1px solid #4d4a49; }
+.scv .scv-topics i { font-style: normal; font-family: var(--scv-latin); font-weight: 900;
+  line-height: 1; color: var(--scv-orange); }
+.scv .scv-topics em { font-style: normal; font-weight: 700; line-height: 1.4; color: #fff;
+  white-space: nowrap; }
+
+/* 來賓永遠在最上層，字被遮到一點點沒關係（修修 2026-12-06） */
+.scv .scv-person { z-index: 5; max-width: none; transform-origin: center top; }
+
+/* 編輯中被選取的圖層（出圖時不會加 .editing） */
+.scv.editing .scv-layer.sel { outline: 3px dashed var(--scv-orange); outline-offset: 6px; }
+.scv.editing .scv-person.sel { outline-color: #fff; }

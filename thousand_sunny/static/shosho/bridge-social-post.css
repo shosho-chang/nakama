@@ -34,6 +34,8 @@ body.sho .spr-facts dd { font-variant-numeric: tabular-nums; font-weight: 600; }
 body.sho .spr-angle dd { text-wrap: pretty; }
 body.sho .spr-facts dd.spr-warn { color: var(--sho-warning); }
 body.sho .spr-angle dd.spr-none { color: var(--sho-muted); }
+body.sho .spr-cover dd { display: grid; gap: 6px; justify-items: start; }
+body.sho .spr-cover img { display: block; width: 120px; height: 120px; border: 1px solid var(--sho-line); }
 
 body.sho .spr-acts {
   display: flex; flex-direction: column; gap: 8px; padding: 14px 0;
