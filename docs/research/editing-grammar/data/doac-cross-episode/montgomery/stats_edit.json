@@ -1,0 +1,2021 @@
+{
+ "main_minutes": 98.36,
+ "layout_share_main": {
+  "STUDIO_PLAIN": {
+   "shots": 831,
+   "sec": 5291.5,
+   "share": 0.8967
+  },
+  "FULL_BROLL": {
+   "shots": 80,
+   "sec": 445.5,
+   "share": 0.0755
+  },
+  "STUDIO_OVERLAY": {
+   "shots": 29,
+   "sec": 164.2,
+   "share": 0.0278
+  },
+  "BLACK": {
+   "shots": 1,
+   "sec": 0.1,
+   "share": 0.0
+  }
+ },
+ "graphic_events_main": {
+  "total": 88,
+  "per_min": 0.89,
+  "by_layout": {
+   "STUDIO_OVERLAY": {
+    "n": 15,
+    "per_min": 0.153,
+    "dur_p50": 11.71,
+    "dur_p10_p90": [
+     4.45,
+     17.53
+    ],
+    "shots_per_event_p50": 2.0,
+    "max_shots": 4
+   },
+   "FULL_BROLL": {
+    "n": 73,
+    "per_min": 0.742,
+    "dur_p50": 4.88,
+    "dur_p10_p90": [
+     2.88,
+     9.85
+    ],
+    "shots_per_event_p50": 1.0,
+    "max_shots": 3
+   }
+  },
+  "gap_between_events_p25_p50_p75_max": [
+   13.08,
+   26.46,
+   73.5,
+   523.25
+  ]
+ },
+ "graphic_event_list": [
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 159.917,
+   "end": 181.042,
+   "shots": [
+    104,
+    105
+   ],
+   "text": "This episode contains explicit discussions of drug addiction, suicide, self-harm, violence, and child sexual exploitation.",
+   "elements": [
+    "fact_box",
+    "logo"
+   ],
+   "dur": 21.12,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 215.625,
+   "end": 218.958,
+   "shots": [
+    115
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 3.33,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 242.75,
+   "end": 251.375,
+   "shots": [
+    121
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 8.62,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 253.0,
+   "end": 255.625,
+   "shots": [
+    123
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 2.62,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 259.042,
+   "end": 264.208,
+   "shots": [
+    125
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 5.17,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 268.417,
+   "end": 273.0,
+   "shots": [
+    127
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 4.58,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 305.292,
+   "end": 310.917,
+   "shots": [
+    135
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 5.62,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 326.125,
+   "end": 330.708,
+   "shots": [
+    139
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 4.58,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 363.625,
+   "end": 369.167,
+   "shots": [
+    146
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 5.54,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 378.625,
+   "end": 380.792,
+   "shots": [
+    150
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 2.17,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 383.958,
+   "end": 389.25,
+   "shots": [
+    152
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 5.29,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 400.208,
+   "end": 405.208,
+   "shots": [
+    156
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 5.0,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 412.292,
+   "end": 417.125,
+   "shots": [
+    158
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 4.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 460.083,
+   "end": 464.667,
+   "shots": [
+    166
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 4.58,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 468.917,
+   "end": 470.333,
+   "shots": [
+    168
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 1.42,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 591.833,
+   "end": 596.083,
+   "shots": [
+    190
+   ],
+   "text": "America Online Version 3.0",
+   "elements": [
+    "photo"
+   ],
+   "dur": 4.25,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 650.083,
+   "end": 662.208,
+   "shots": [
+    196
+   ],
+   "text": "Chat Room: Lobby #2",
+   "elements": [
+    "product_ui"
+   ],
+   "dur": 12.12,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 744.792,
+   "end": 751.0,
+   "shots": [
+    210
+   ],
+   "text": "",
+   "elements": [
+    "photo"
+   ],
+   "dur": 6.21,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 759.792,
+   "end": 764.542,
+   "shots": [
+    213
+   ],
+   "text": "",
+   "elements": [
+    "photo"
+   ],
+   "dur": 4.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1078.875,
+   "end": 1083.375,
+   "shots": [
+    260,
+    261
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 4.5,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1556.292,
+   "end": 1565.208,
+   "shots": [
+    327
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 8.92,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1567.667,
+   "end": 1608.5,
+   "shots": [
+    329
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 40.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1611.917,
+   "end": 1622.167,
+   "shots": [
+    331
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 10.25,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1624.625,
+   "end": 1628.458,
+   "shots": [
+    333
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1629.875,
+   "end": 1634.917,
+   "shots": [
+    335
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 5.04,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1776.125,
+   "end": 1779.292,
+   "shots": [
+    368
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.17,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 1855.208,
+   "end": 1866.917,
+   "shots": [
+    382,
+    383,
+    384
+   ],
+   "text": "The Com, short for 'the Community', is a loose international online network, mainly English-speaking ...",
+   "elements": [
+    "fact_box",
+    "logo"
+   ],
+   "dur": 11.71,
+   "n_shots": 3
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1997.667,
+   "end": 2001.083,
+   "shots": [
+    409
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.42,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2011.125,
+   "end": 2014.0,
+   "shots": [
+    413
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 2.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2038.833,
+   "end": 2044.458,
+   "shots": [
+    423
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 5.62,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2048.625,
+   "end": 2052.5,
+   "shots": [
+    425
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2067.5,
+   "end": 2072.375,
+   "shots": [
+    428
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 4.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2181.25,
+   "end": 2185.042,
+   "shots": [
+    444
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.79,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2190.667,
+   "end": 2196.25,
+   "shots": [
+    447
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 5.58,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2199.5,
+   "end": 2203.833,
+   "shots": [
+    449
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 4.33,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2207.875,
+   "end": 2211.292,
+   "shots": [
+    451
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 3.42,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2213.292,
+   "end": 2218.917,
+   "shots": [
+    453
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 5.62,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2220.958,
+   "end": 2225.5,
+   "shots": [
+    455
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 4.54,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2235.792,
+   "end": 2242.042,
+   "shots": [
+    458
+   ],
+   "text": "AirPods",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 6.25,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2245.792,
+   "end": 2259.792,
+   "shots": [
+    460,
+    461,
+    462
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 14.0,
+   "n_shots": 3
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2274.042,
+   "end": 2278.042,
+   "shots": [
+    465,
+    466
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui",
+    "other:pixelation"
+   ],
+   "dur": 4.0,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2291.333,
+   "end": 2300.625,
+   "shots": [
+    470
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 9.29,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2305.667,
+   "end": 2313.375,
+   "shots": [
+    472
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 7.71,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2316.417,
+   "end": 2320.083,
+   "shots": [
+    474
+   ],
+   "text": "Sign in - Use your Google Account",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 3.67,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2322.875,
+   "end": 2332.208,
+   "shots": [
+    476,
+    477
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 9.33,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2478.667,
+   "end": 2486.667,
+   "shots": [
+    498
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 8.0,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2794.417,
+   "end": 2797.458,
+   "shots": [
+    537
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 3.04,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3032.0,
+   "end": 3045.708,
+   "shots": [
+    577,
+    578,
+    579
+   ],
+   "text": "On 30 September 2026, OpenAI discovered a hidden audio recorder inside an executive conference room ...",
+   "elements": [
+    "fact_box",
+    "logo"
+   ],
+   "dur": 13.71,
+   "n_shots": 3
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 3056.375,
+   "end": 3062.417,
+   "shots": [
+    581
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 6.04,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 3124.292,
+   "end": 3128.417,
+   "shots": [
+    597
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 4.12,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3402.917,
+   "end": 3412.208,
+   "shots": [
+    638
+   ],
+   "text": "",
+   "elements": [
+    "photo"
+   ],
+   "dur": 9.29,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 3433.708,
+   "end": 3439.5,
+   "shots": [
+    643
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 5.79,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3531.583,
+   "end": 3551.083,
+   "shots": [
+    657,
+    658,
+    659
+   ],
+   "text": "Flock Safety is a privately owned US company, founded in 2017, that leases automatic licence-plate recognition cameras ...",
+   "elements": [
+    "fact_box",
+    "logo"
+   ],
+   "dur": 19.5,
+   "n_shots": 3
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 3658.917,
+   "end": 3660.75,
+   "shots": [
+    682
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 1.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 3752.958,
+   "end": 3754.708,
+   "shots": [
+    699
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 1.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3773.708,
+   "end": 3782.542,
+   "shots": [
+    703,
+    704
+   ],
+   "text": "A Faraday bag is a pouch lined with conductive metallised fabric, often using copper, nickel or silver ...",
+   "elements": [
+    "fact_box",
+    "logo"
+   ],
+   "dur": 8.83,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 3884.25,
+   "end": 3887.125,
+   "shots": [
+    725
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 2.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 3963.875,
+   "end": 3966.542,
+   "shots": [
+    738
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 2.67,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4004.792,
+   "end": 4013.75,
+   "shots": [
+    747
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 8.96,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4029.917,
+   "end": 4033.833,
+   "shots": [
+    750
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 3.92,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4198.833,
+   "end": 4205.917,
+   "shots": [
+    782,
+    783
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 7.08,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4223.833,
+   "end": 4231.292,
+   "shots": [
+    786
+   ],
+   "text": "In computer security, to crack something means to recover a password or secret key ...",
+   "elements": [
+    "fact_box",
+    "logo"
+   ],
+   "dur": 7.46,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4239.917,
+   "end": 4243.25,
+   "shots": [
+    790
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.33,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4282.375,
+   "end": 4296.958,
+   "shots": [
+    796,
+    797,
+    798,
+    799
+   ],
+   "text": "An RFID-blocking wallet has a metal lining designed to stop wireless readers picking up contactless cards ...",
+   "elements": [
+    "fact_box",
+    "logo"
+   ],
+   "dur": 14.58,
+   "n_shots": 4
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4296.958,
+   "end": 4299.542,
+   "shots": [
+    800
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 2.58,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4514.375,
+   "end": 4528.083,
+   "shots": [
+    842,
+    843,
+    844
+   ],
+   "text": "Advanced Data Protection is an optional Apple setting that extends end-to-end encryption to most iCloud data ...",
+   "elements": [
+    "fact_box",
+    "logo"
+   ],
+   "dur": 13.71,
+   "n_shots": 3
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4773.0,
+   "end": 4778.292,
+   "shots": [
+    872
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 5.29,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4833.625,
+   "end": 4837.667,
+   "shots": [
+    882,
+    883
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 4.04,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4867.5,
+   "end": 4874.208,
+   "shots": [
+    885
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 6.71,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4905.25,
+   "end": 4916.792,
+   "shots": [
+    890
+   ],
+   "text": "GROOMING",
+   "elements": [
+    "prop_insert",
+    "document_page"
+   ],
+   "dur": 11.54,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4927.792,
+   "end": 4937.542,
+   "shots": [
+    892
+   ],
+   "text": "GROOMING",
+   "elements": [
+    "prop_insert",
+    "document_page"
+   ],
+   "dur": 9.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4972.292,
+   "end": 4978.875,
+   "shots": [
+    897
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 6.58,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4982.042,
+   "end": 4987.875,
+   "shots": [
+    899
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "product_ui"
+   ],
+   "dur": 5.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5009.167,
+   "end": 5022.958,
+   "shots": [
+    902
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "document_page"
+   ],
+   "dur": 13.79,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5049.708,
+   "end": 5060.875,
+   "shots": [
+    908
+   ],
+   "text": "EXTORTION",
+   "elements": [
+    "prop_insert",
+    "document_page"
+   ],
+   "dur": 11.17,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5071.833,
+   "end": 5076.375,
+   "shots": [
+    910
+   ],
+   "text": "EXTORTION",
+   "elements": [
+    "prop_insert",
+    "document_page"
+   ],
+   "dur": 4.54,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5085.417,
+   "end": 5089.667,
+   "shots": [
+    913
+   ],
+   "text": "EXTORTION",
+   "elements": [
+    "prop_insert",
+    "document_page"
+   ],
+   "dur": 4.25,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5102.583,
+   "end": 5116.875,
+   "shots": [
+    916,
+    917
+   ],
+   "text": "CONTENT WARNING The following section contains distressing material relating to child sexual exploitation ... go to 01:32:30.",
+   "elements": [
+    "fact_box",
+    "other:content_warning"
+   ],
+   "dur": 14.29,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5126.042,
+   "end": 5132.208,
+   "shots": [
+    920
+   ],
+   "text": "",
+   "elements": [
+    "other:pixelation"
+   ],
+   "dur": 6.17,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5136.042,
+   "end": 5139.75,
+   "shots": [
+    922
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 3.71,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5162.5,
+   "end": 5165.25,
+   "shots": [
+    929
+   ],
+   "text": "",
+   "elements": [
+    "other:pixelation"
+   ],
+   "dur": 2.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5221.167,
+   "end": 5231.042,
+   "shots": [
+    942
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 9.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5250.042,
+   "end": 5263.0,
+   "shots": [
+    946
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 12.96,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5267.875,
+   "end": 5271.625,
+   "shots": [
+    948
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 3.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5277.917,
+   "end": 5283.042,
+   "shots": [
+    950
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "other:pixelation"
+   ],
+   "dur": 5.12,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5376.792,
+   "end": 5384.792,
+   "shots": [
+    971
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "blur_fx"
+   ],
+   "dur": 8.0,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5389.167,
+   "end": 5394.042,
+   "shots": [
+    973
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert",
+    "blur_fx"
+   ],
+   "dur": 4.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5912.417,
+   "end": 5915.833,
+   "shots": [
+    1044
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.42,
+   "n_shots": 1
+  }
+ ],
+ "series_comparable_main": {
+  "cutaway_events_per_min": 0.74,
+  "overlay_or_split_events_per_min": 0.15,
+  "fullscreen_time_share": 0.0755,
+  "any_graphic_time_share": 0.1033,
+  "studio_continuous_run_p50_p90_max": [
+   20.15,
+   257.94,
+   518.37
+  ]
+ },
+ "camera_main": {
+  "G_FRONT_MS": {
+   "shots": 273,
+   "share_of_studio_time": 0.4465,
+   "asl": 8.92,
+   "median": 7.5,
+   "p90": 17.08
+  },
+  "G_34_CU": {
+   "shots": 124,
+   "share_of_studio_time": 0.1474,
+   "asl": 6.48,
+   "median": 6.02,
+   "p90": 10.95
+  },
+  "H_FRONT_MS": {
+   "shots": 130,
+   "share_of_studio_time": 0.1251,
+   "asl": 5.25,
+   "median": 3.67,
+   "p90": 10.31
+  },
+  "G_SIDE_WIDE": {
+   "shots": 99,
+   "share_of_studio_time": 0.1015,
+   "asl": 5.59,
+   "median": 5.33,
+   "p90": 8.63
+  },
+  "OTS_TO_HOST": {
+   "shots": 89,
+   "share_of_studio_time": 0.0545,
+   "asl": 3.34,
+   "median": 2.75,
+   "p90": 5.58
+  },
+  "H_34_CU": {
+   "shots": 66,
+   "share_of_studio_time": 0.0543,
+   "asl": 4.49,
+   "median": 3.73,
+   "p90": 8.31
+  },
+  "OTS_TO_GUEST": {
+   "shots": 45,
+   "share_of_studio_time": 0.0452,
+   "asl": 5.48,
+   "median": 5.08,
+   "p90": 8.47
+  },
+  "WIDE_MASTER": {
+   "shots": 34,
+   "share_of_studio_time": 0.0255,
+   "asl": 4.09,
+   "median": 3.65,
+   "p90": 6.74
+  }
+ },
+ "transition_matrix_main": {
+  "H_FRONT_MS": {
+   "G_FRONT_MS": 76,
+   "H_34_CU": 14,
+   "FULL_BROLL": 11,
+   "OTS_TO_GUEST": 9,
+   "G_SIDE_WIDE": 7,
+   "G_34_CU": 6,
+   "WIDE_MASTER": 6,
+   "OTS_TO_HOST": 1
+  },
+  "OTS_TO_GUEST": {
+   "FULL_BROLL": 10,
+   "H_FRONT_MS": 7,
+   "OTS_TO_HOST": 7,
+   "G_34_CU": 6,
+   "H_34_CU": 5,
+   "G_SIDE_WIDE": 4,
+   "WIDE_MASTER": 3,
+   "OTS_TO_GUEST": 2,
+   "G_FRONT_MS": 1
+  },
+  "G_FRONT_MS": {
+   "G_34_CU": 72,
+   "H_FRONT_MS": 65,
+   "G_SIDE_WIDE": 53,
+   "OTS_TO_HOST": 44,
+   "FULL_BROLL": 19,
+   "H_34_CU": 11,
+   "WIDE_MASTER": 9
+  },
+  "OTS_TO_HOST": {
+   "G_FRONT_MS": 45,
+   "OTS_TO_GUEST": 13,
+   "FULL_BROLL": 9,
+   "G_SIDE_WIDE": 8,
+   "G_34_CU": 7,
+   "WIDE_MASTER": 5,
+   "H_34_CU": 2
+  },
+  "WIDE_MASTER": {
+   "G_FRONT_MS": 8,
+   "H_FRONT_MS": 6,
+   "FULL_BROLL": 5,
+   "H_34_CU": 4,
+   "OTS_TO_HOST": 4,
+   "OTS_TO_GUEST": 3,
+   "G_SIDE_WIDE": 2,
+   "G_34_CU": 1
+  },
+  "G_SIDE_WIDE": {
+   "G_FRONT_MS": 52,
+   "H_FRONT_MS": 13,
+   "G_34_CU": 12,
+   "OTS_TO_HOST": 11,
+   "G_SIDE_WIDE": 3,
+   "FULL_BROLL": 3,
+   "H_34_CU": 2,
+   "OTS_TO_GUEST": 2
+  },
+  "H_34_CU": {
+   "G_FRONT_MS": 17,
+   "G_34_CU": 15,
+   "FULL_BROLL": 13,
+   "H_FRONT_MS": 9,
+   "OTS_TO_GUEST": 5,
+   "WIDE_MASTER": 4,
+   "OTS_TO_HOST": 2,
+   "G_SIDE_WIDE": 1
+  },
+  "FULL_BROLL": {
+   "G_FRONT_MS": 19,
+   "H_FRONT_MS": 13,
+   "H_34_CU": 12,
+   "OTS_TO_GUEST": 9,
+   "FULL_BROLL": 7,
+   "WIDE_MASTER": 6,
+   "OTS_TO_HOST": 6,
+   "G_SIDE_WIDE": 4,
+   "G_34_CU": 4
+  },
+  "G_34_CU": {
+   "G_FRONT_MS": 55,
+   "G_SIDE_WIDE": 17,
+   "H_34_CU": 16,
+   "H_FRONT_MS": 14,
+   "OTS_TO_HOST": 14,
+   "FULL_BROLL": 3,
+   "OTS_TO_GUEST": 2,
+   "G_34_CU": 1,
+   "WIDE_MASTER": 1
+  }
+ },
+ "same_node_repeat_cuts": 13,
+ "speech_time_on_screen": {
+  "speaker_visible": 0.8071,
+  "listener_only_visible": 0.1032,
+  "both_visible": 0.0228,
+  "no_person(graphics)": 0.0668
+ },
+ "reaction_shots_main": {
+  "n": 162,
+  "share_of_main_shots": 0.172,
+  "dur_p25_p50_p75": [
+   2.26,
+   2.85,
+   4.45
+  ],
+  "host_reacting_while_guest_talks": 141,
+  "guest_reacting_while_host_talks": 21,
+  "by_camera": {
+   "OTS_TO_HOST": 69,
+   "H_FRONT_MS": 44,
+   "H_34_CU": 28,
+   "G_FRONT_MS": 14,
+   "OTS_TO_GUEST": 7
+  },
+  "host_reactions_per_min_guest_speech": 2.674
+ },
+ "interjections_main": {
+  "n": 47,
+  "interjector_on_screen": 36,
+  "new_cut_to_interjector_within_1s": 29,
+  "items": [
+   {
+    "t": 199.33,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 111,
+    "cut_for_it": false
+   },
+   {
+    "t": 255.57,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 124,
+    "cut_for_it": true
+   },
+   {
+    "t": 256.72,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 124,
+    "cut_for_it": false
+   },
+   {
+    "t": 331.34,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 140,
+    "cut_for_it": true
+   },
+   {
+    "t": 382.64,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 151,
+    "cut_for_it": false
+   },
+   {
+    "t": 467.51,
+    "who": "HOST",
+    "on_screen": "BOTH",
+    "shot": 167,
+    "cut_for_it": false
+   },
+   {
+    "t": 734.8,
+    "who": "HOST",
+    "on_screen": "BOTH",
+    "shot": 207,
+    "cut_for_it": false
+   },
+   {
+    "t": 753.91,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 211,
+    "cut_for_it": false
+   },
+   {
+    "t": 810.34,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 221,
+    "cut_for_it": true
+   },
+   {
+    "t": 818.73,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 224,
+    "cut_for_it": true
+   },
+   {
+    "t": 819.49,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 225,
+    "cut_for_it": true
+   },
+   {
+    "t": 820.34,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 226,
+    "cut_for_it": true
+   },
+   {
+    "t": 967.8,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 247,
+    "cut_for_it": true
+   },
+   {
+    "t": 1072.79,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 257,
+    "cut_for_it": false
+   },
+   {
+    "t": 1073.63,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 257,
+    "cut_for_it": false
+   },
+   {
+    "t": 1075.17,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 258,
+    "cut_for_it": true
+   },
+   {
+    "t": 1244.75,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 276,
+    "cut_for_it": false
+   },
+   {
+    "t": 1251.35,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 279,
+    "cut_for_it": true
+   },
+   {
+    "t": 1553.25,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 326,
+    "cut_for_it": false
+   },
+   {
+    "t": 1622.48,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 332,
+    "cut_for_it": true
+   },
+   {
+    "t": 1853.01,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 381,
+    "cut_for_it": true
+   },
+   {
+    "t": 1896.44,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 389,
+    "cut_for_it": true
+   },
+   {
+    "t": 2226.12,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 456,
+    "cut_for_it": true
+   },
+   {
+    "t": 2332.36,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 478,
+    "cut_for_it": true
+   },
+   {
+    "t": 3043.45,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 579,
+    "cut_for_it": true
+   },
+   {
+    "t": 3527.47,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 654,
+    "cut_for_it": true
+   },
+   {
+    "t": 3615.47,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 669,
+    "cut_for_it": true
+   },
+   {
+    "t": 3715.68,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 693,
+    "cut_for_it": true
+   },
+   {
+    "t": 3791.1,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 706,
+    "cut_for_it": true
+   },
+   {
+    "t": 3807.88,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 710,
+    "cut_for_it": true
+   },
+   {
+    "t": 4275.22,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 794,
+    "cut_for_it": true
+   },
+   {
+    "t": 4299.72,
+    "who": "HOST",
+    "on_screen": "BOTH",
+    "shot": 801,
+    "cut_for_it": false
+   },
+   {
+    "t": 4484.12,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 837,
+    "cut_for_it": true
+   },
+   {
+    "t": 4672.83,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 860,
+    "cut_for_it": false
+   },
+   {
+    "t": 5325.56,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 959,
+    "cut_for_it": false
+   },
+   {
+    "t": 5394.35,
+    "who": "HOST",
+    "on_screen": "BOTH",
+    "shot": 974,
+    "cut_for_it": false
+   },
+   {
+    "t": 5397.48,
+    "who": "HOST",
+    "on_screen": "BOTH",
+    "shot": 974,
+    "cut_for_it": false
+   },
+   {
+    "t": 5509.35,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 991,
+    "cut_for_it": true
+   },
+   {
+    "t": 5529.92,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 995,
+    "cut_for_it": true
+   },
+   {
+    "t": 5582.52,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 1003,
+    "cut_for_it": false
+   },
+   {
+    "t": 5633.12,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 1012,
+    "cut_for_it": true
+   },
+   {
+    "t": 6083.54,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 1065,
+    "cut_for_it": true
+   },
+   {
+    "t": 6084.78,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 1066,
+    "cut_for_it": true
+   },
+   {
+    "t": 6192.25,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 1078,
+    "cut_for_it": false
+   },
+   {
+    "t": 6192.97,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 1078,
+    "cut_for_it": false
+   },
+   {
+    "t": 6290.78,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 1091,
+    "cut_for_it": true
+   },
+   {
+    "t": 6292.33,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 1092,
+    "cut_for_it": true
+   }
+  ]
+ },
+ "guest_angle_while_guest_speaks": {
+  "G_FRONT_MS": {
+   "shots": 245,
+   "sec": 2268.1
+  },
+  "G_SIDE_WIDE": {
+   "shots": 98,
+   "sec": 550.8
+  },
+  "OTS_TO_GUEST": {
+   "shots": 34,
+   "sec": 201.3
+  },
+  "G_34_CU": {
+   "shots": 112,
+   "sec": 746.7
+  }
+ },
+ "host_angle_while_host_speaks": {
+  "H_FRONT_MS": 84,
+  "OTS_TO_HOST": 18,
+  "H_34_CU": 23
+ },
+ "graphic_entrance_vs_trigger": {
+  "n_matched": 0,
+  "p10_p25_p50_p75_p90": null,
+  "share_before_trigger": null,
+  "share_within_1s": null,
+  "items": []
+ },
+ "boundary_types_main": {
+  "camera_change": 739,
+  "graphic_in": 87,
+  "graphic_out": 87,
+  "camera_change_under_persisting_graphic": 14,
+  "same_layout_same_camera": 7,
+  "same_camera(punch/jump)": 4,
+  "STUDIO_OVERLAY->FULL_BROLL": 1,
+  "STUDIO_PLAIN->BLACK": 1
+ },
+ "long_turn_change_mix": {
+  "n_turns": 75,
+  "total_min": 70.4,
+  "cuts": 562,
+  "sec_per_cut": 7.5,
+  "mix": {
+   "speaker_angle_change": 245,
+   "to_listener_reaction": 93,
+   "back_to_speaker": 91,
+   "graphic_in": 40,
+   "graphic_out": 37,
+   "to_wide_or_ots": 18,
+   "from_wide_or_ots": 7,
+   "speaker_angle_change+graphic_change": 7,
+   "other_studio": 7,
+   "back_to_speaker+graphic_change": 5,
+   "speaker_same_camera(punch/jump)": 4,
+   "within_graphic": 4,
+   "to_listener_reaction+graphic_change": 2,
+   "speaker_same_camera(punch/jump)+graphic_change": 2
+  },
+  "by_speaker": {
+   "GUEST": {
+    "speaker_angle_change": 240,
+    "to_listener_reaction": 82,
+    "back_to_speaker": 81,
+    "graphic_in": 40,
+    "graphic_out": 37,
+    "to_wide_or_ots": 17,
+    "from_wide_or_ots": 7,
+    "speaker_angle_change+graphic_change": 7,
+    "other_studio": 7,
+    "speaker_same_camera(punch/jump)": 4,
+    "back_to_speaker+graphic_change": 4,
+    "within_graphic": 4,
+    "to_listener_reaction+graphic_change": 2,
+    "speaker_same_camera(punch/jump)+graphic_change": 2
+   },
+   "HOST": {
+    "to_listener_reaction": 11,
+    "back_to_speaker": 10,
+    "speaker_angle_change": 5,
+    "back_to_speaker+graphic_change": 1,
+    "to_wide_or_ots": 1
+   }
+  },
+  "listener_reactions_per_min": 1.32,
+  "gap_to_next_reaction_p25_p50_p75": [
+   8.24,
+   14.8,
+   21.79
+  ],
+  "turns_without_any_reaction": 28
+ },
+ "review_sync": {
+  "": 109
+ },
+ "elements_all_segments": {
+  "prop_insert": 104,
+  "kinetic_caption": 60,
+  "progress_bar": 48,
+  "logo": 29,
+  "product_ui": 29,
+  "other:small_subtitle": 28,
+  "other:pixelation": 24,
+  "fact_box": 23,
+  "document_page": 7,
+  "photo": 7,
+  "url_cta": 5,
+  "title_card": 4,
+  "map": 3,
+  "other:hexagon_animation": 3,
+  "keyword_label": 2,
+  "name_title": 2,
+  "other:white_flash": 2,
+  "other:qr_code": 2,
+  "other:content_warning": 2,
+  "blur_fx": 2,
+  "glitch_fx": 1,
+  "other:red_light_streak": 1,
+  "other:wifi_icon": 1,
+  "other:device_icons": 1,
+  "other:bw_grade": 1,
+  "other:stock_footage": 1,
+  "other:lower_third_banner": 1,
+  "end_card": 1
+ }
+}
