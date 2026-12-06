@@ -1,0 +1,1489 @@
+{
+ "main_minutes": 116.19,
+ "layout_share_main": {
+  "STUDIO_PLAIN": {
+   "shots": 699,
+   "sec": 6180.1,
+   "share": 0.8865
+  },
+  "SPLIT_GRAPHIC": {
+   "shots": 59,
+   "sec": 394.0,
+   "share": 0.0565
+  },
+  "STUDIO_OVERLAY": {
+   "shots": 21,
+   "sec": 265.2,
+   "share": 0.038
+  },
+  "FULL_BROLL": {
+   "shots": 14,
+   "sec": 118.8,
+   "share": 0.017
+  },
+  "FULL_GRAPHIC": {
+   "shots": 1,
+   "sec": 12.1,
+   "share": 0.0017
+  },
+  "BLACK": {
+   "shots": 2,
+   "sec": 0.7,
+   "share": 0.0001
+  },
+  "TRANSITION": {
+   "shots": 2,
+   "sec": 0.5,
+   "share": 0.0001
+  }
+ },
+ "graphic_events_main": {
+  "total": 36,
+  "per_min": 0.31,
+  "by_layout": {
+   "SPLIT_GRAPHIC": {
+    "n": 13,
+    "per_min": 0.112,
+    "dur_p50": 24.5,
+    "dur_p10_p90": [
+     7.41,
+     64.22
+    ],
+    "shots_per_event_p50": 4.0,
+    "max_shots": 14
+   },
+   "FULL_BROLL": {
+    "n": 9,
+    "per_min": 0.077,
+    "dur_p50": 11.96,
+    "dur_p10_p90": [
+     2.99,
+     28.84
+    ],
+    "shots_per_event_p50": 1.0,
+    "max_shots": 5
+   },
+   "STUDIO_OVERLAY": {
+    "n": 13,
+    "per_min": 0.112,
+    "dur_p50": 14.58,
+    "dur_p10_p90": [
+     5.91,
+     38.99
+    ],
+    "shots_per_event_p50": 1.0,
+    "max_shots": 4
+   },
+   "FULL_GRAPHIC": {
+    "n": 1,
+    "per_min": 0.009,
+    "dur_p50": 12.08,
+    "dur_p10_p90": [
+     12.08,
+     12.08
+    ],
+    "shots_per_event_p50": 1.0,
+    "max_shots": 1
+   }
+  },
+  "gap_between_events_p25_p50_p75_max": [
+   52.75,
+   106.88,
+   199.81,
+   1135.17
+  ]
+ },
+ "graphic_event_list": [
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 322.667,
+   "end": 348.542,
+   "shots": [
+    111,
+    112,
+    113
+   ],
+   "text": "the bridge / retaining wall / [“90%+ it collapses”]",
+   "elements": [
+    "chalkboard_animation"
+   ],
+   "dur": 25.88,
+   "n_shots": 3
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 390.292,
+   "end": 418.0,
+   "shots": [
+    121,
+    122
+   ],
+   "text": "",
+   "elements": [
+    "photo"
+   ],
+   "dur": 27.71,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 495.625,
+   "end": 497.917,
+   "shots": [
+    132
+   ],
+   "text": "AI-led research / Plays nice / Escapes / Advanced robotics / Advanced biotech / Self-sufficiency / Drone armies / Super plague / Data centers cover the earth / [EXTINCTION] / DOAC",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 2.29,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 508.375,
+   "end": 520.5,
+   "shots": [
+    136
+   ],
+   "text": "DOAC → MATH BREAKTHROUGHS",
+   "elements": [
+    "keyword_label",
+    "other:physical_topic_card"
+   ],
+   "dur": 12.12,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 520.5,
+   "end": 561.375,
+   "shots": [
+    137,
+    138
+   ],
+   "text": "DOAC CONTEXT | The Riemann hypothesis is one of the most famous problems in maths, about the hidden pattern behind prime numbers. In November 2026, an Anthropic mathematician released a proof made with Claude. It was checked and confirmed by computer, but mathematicians had not yet been able to fully understand it.",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 40.88,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 583.542,
+   "end": 600.375,
+   "shots": [
+    144,
+    145,
+    146,
+    147,
+    148
+   ],
+   "text": "prime numbers",
+   "elements": [
+    "chalkboard_animation"
+   ],
+   "dur": 16.83,
+   "n_shots": 5
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 607.542,
+   "end": 612.792,
+   "shots": [
+    150,
+    151
+   ],
+   "text": "[primes] get rarer as numbers get bigger / number grid 2–101 (primes circled in red)",
+   "elements": [
+    "chalkboard_animation"
+   ],
+   "dur": 5.25,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 615.875,
+   "end": 646.208,
+   "shots": [
+    154,
+    155,
+    156,
+    157,
+    158
+   ],
+   "text": "averages can be deceiving / 0 10 0 10 0 10 0 10 / [average = 5]",
+   "elements": [
+    "chalkboard_animation",
+    "chart"
+   ],
+   "dur": 30.33,
+   "n_shots": 5
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 700.25,
+   "end": 723.042,
+   "shots": [
+    166,
+    167,
+    168
+   ],
+   "text": "= 50 years of human maths / [AI: last 3 months] [▯] ←",
+   "elements": [
+    "chalkboard_animation",
+    "other:scale_comparison_bar"
+   ],
+   "dur": 22.79,
+   "n_shots": 3
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 758.458,
+   "end": 791.5,
+   "shots": [
+    173,
+    174,
+    175,
+    176,
+    177,
+    178
+   ],
+   "text": "= 50 years of human maths / [AI: last 3 months] / [50 years of AI research in 3 months?] / what improves first / [maths] / computer science / writing",
+   "elements": [
+    "chalkboard_animation",
+    "other:staircase_diagram"
+   ],
+   "dur": 33.04,
+   "n_shots": 6
+  },
+  {
+   "layout": "FULL_GRAPHIC",
+   "start": 944.083,
+   "end": 956.167,
+   "shots": [
+    205
+   ],
+   "text": "WIRED · JUL 21, 2026 — OpenAI Models [Escaped Containment and Hacked Hugging Face] / THE REGISTER · JUL 31, 2026 — Anthropic's Claude [escaped test sandbox to attack three organizations] / THE GUARDIAN · MAY 7, 2026 — 'No one has done this in the wild': [study observes AI replicate itself] / FORTUNE · JUL 23, 2025 — An AI-powered coding tool [wiped out a software company's database], then apologized for a 'catastrophic failure on my part'",
+   "elements": [
+    "article_headline"
+   ],
+   "dur": 12.08,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1797.583,
+   "end": 1809.542,
+   "shots": [
+    304
+   ],
+   "text": "(in footage) backdrop 'THE WH…'; easel posters '…IC DEALS IN THE INDO-PACIFIC: …n Deals & Investment / PHILIPPINES / … / THAILAND …' and 'U.S.–Russia–China Heads of State Deal…' (body text unreadable)",
+   "elements": [
+    "news_footage"
+   ],
+   "dur": 11.96,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1811.917,
+   "end": 1845.292,
+   "shots": [
+    306
+   ],
+   "text": "(in footage) easel posters '…IC DEALS IN THE INDO-PACIFIC: …n Deals & Investment' and 'U.S.–Russia–China Heads of State Deal…' (body text unreadable)",
+   "elements": [
+    "news_footage"
+   ],
+   "dur": 33.38,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 2149.333,
+   "end": 2155.458,
+   "shots": [
+    334,
+    335
+   ],
+   "text": "DOAC → RECURSIVE SELF-IMPROVEMENT",
+   "elements": [
+    "keyword_label",
+    "other:virtual_card_flip"
+   ],
+   "dur": 6.12,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 2273.0,
+   "end": 2279.25,
+   "shots": [
+    345,
+    346
+   ],
+   "text": "METR / Independent Assessment of AI R&D Acceleration at Anthropic in October 2026 / CONTRIBUTORS / Tom Cunningham, Nate Rush, Parker Whitfill and Hjalmar Wijk / DATE / 5 November 2026",
+   "elements": [
+    "document_page"
+   ],
+   "dur": 6.25,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 2349.875,
+   "end": 2418.625,
+   "shots": [
+    353,
+    354,
+    355,
+    356,
+    357,
+    358
+   ],
+   "text": "each doubling comes faster / 1 year / x2 / AI capability / time",
+   "elements": [
+    "chalkboard_animation",
+    "chart"
+   ],
+   "dur": 68.75,
+   "n_shots": 6
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3404.333,
+   "end": 3435.75,
+   "shots": [
+    480,
+    481,
+    482,
+    483
+   ],
+   "text": "(unreadable — motion-blurred card entering)",
+   "elements": [
+    "social_post",
+    "chart"
+   ],
+   "dur": 31.42,
+   "n_shots": 4
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3670.958,
+   "end": 3676.708,
+   "shots": [
+    513
+   ],
+   "text": "DOAC → [BLACK BOXES]",
+   "elements": [
+    "keyword_label",
+    "other:card_flip_graphic"
+   ],
+   "dur": 5.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 3777.833,
+   "end": 3800.875,
+   "shots": [
+    525,
+    526
+   ],
+   "text": "humans don't build the AI / they build the process that trains it",
+   "elements": [
+    "chalkboard_animation"
+   ],
+   "dur": 23.04,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3888.917,
+   "end": 3907.083,
+   "shots": [
+    540,
+    541
+   ],
+   "text": "DOAC DISCLAIMER / This next section discusses suicide. If you're struggling, support is listed in the description.",
+   "elements": [
+    "content_warning",
+    "logo"
+   ],
+   "dur": 18.17,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5024.083,
+   "end": 5104.917,
+   "shots": [
+    674
+   ],
+   "text": "3 THINGS YOU CAN DO / 1 Push back when people say it's too late",
+   "elements": [
+    "list_panel"
+   ],
+   "dur": 80.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5179.083,
+   "end": 5194.792,
+   "shots": [
+    683
+   ],
+   "text": "Jacob Coxon @hilbertspaess X.com / I resigned from Anthropic today. I spent the last three years doing pretraining research at both OpenAI and Anthropic. Neither company is acting responsibly. They are racing straight to self-improving superintelligence and gambling with our lives. More thoughts below. / 1:04 AM · 9/9/26 · 6.4M Views",
+   "elements": [
+    "social_post"
+   ],
+   "dur": 15.71,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5243.667,
+   "end": 5256.75,
+   "shots": [
+    688,
+    689
+   ],
+   "text": "[3 THINGS YOU CAN DO] / 1 Push back when people say it's too late / 2 Tell your politicians you're worried",
+   "elements": [
+    "list_panel"
+   ],
+   "dur": 13.08,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5360.5,
+   "end": 5375.083,
+   "shots": [
+    698
+   ],
+   "text": "[3 THINGS YOU CAN DO] / 1 Push back when people say it's too late / 2 Tell your politicians you're worried / 3 Join the marches",
+   "elements": [
+    "list_panel"
+   ],
+   "dur": 14.58,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5784.667,
+   "end": 5799.25,
+   "shots": [
+    767,
+    768
+   ],
+   "text": "DOAC → ROBOTICS, BIOLOGY AND SO ON",
+   "elements": [
+    "keyword_label",
+    "other:virtual_card_flip"
+   ],
+   "dur": 14.58,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5914.208,
+   "end": 5917.375,
+   "shots": [
+    788
+   ],
+   "text": "AI-led research / Escapes / Plays nice / Advanced research",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 3.17,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 5937.167,
+   "end": 5942.042,
+   "shots": [
+    791
+   ],
+   "text": "Plays nice / AI-led research / Escapes / Advanced research",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 4.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 5984.458,
+   "end": 6063.625,
+   "shots": [
+    796,
+    797,
+    798,
+    799,
+    800,
+    801,
+    802,
+    803,
+    804,
+    805,
+    806,
+    807,
+    808,
+    809
+   ],
+   "text": "[ROUTE TO SELF-SUFFICIENCY]",
+   "elements": [
+    "other:hud_viewfinder_panel",
+    "keyword_label"
+   ],
+   "dur": 79.17,
+   "n_shots": 14
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 6253.375,
+   "end": 6260.292,
+   "shots": [
+    825
+   ],
+   "text": "mat: Advanced robotics / Advanced biotech / Self-sufficiency / Drone armies / Super plague / Data centers cover the earth / [EXTINCTION] / background card: (unreadable)",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 6.92,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 6277.792,
+   "end": 6293.458,
+   "shots": [
+    829,
+    830,
+    831,
+    832,
+    833
+   ],
+   "text": "AUTONOMOUS 2X / It can now explore unseen spaces autonomously, / avoiding people and obstacles using neural nets running on its computer",
+   "elements": [
+    "other:company_demo_footage",
+    "burned_subtitle",
+    "keyword_label"
+   ],
+   "dur": 15.67,
+   "n_shots": 5
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 6491.792,
+   "end": 6504.625,
+   "shots": [
+    857
+   ],
+   "text": "mat: Drone armies / Super plague / Data centers cover the earth / Self-sufficiency / (cut off) biotech / [EXTINCTION] / DO(cut off)",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 12.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 6632.542,
+   "end": 6657.042,
+   "shots": [
+    868,
+    869,
+    870,
+    871
+   ],
+   "text": "",
+   "elements": [
+    "chalkboard_animation"
+   ],
+   "dur": 24.5,
+   "n_shots": 4
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 6664.083,
+   "end": 6676.125,
+   "shots": [
+    873
+   ],
+   "text": "distillation / China / 90% as smart / [$10 billion] / US frontier AI / [$100 billion]",
+   "elements": [
+    "chalkboard_animation"
+   ],
+   "dur": 12.04,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 6896.167,
+   "end": 6902.042,
+   "shots": [
+    898
+   ],
+   "text": "DOAC > [POLITICAL CHANGES]",
+   "elements": [
+    "keyword_label",
+    "logo"
+   ],
+   "dur": 5.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 7005.417,
+   "end": 7051.542,
+   "shots": [
+    909,
+    910,
+    911,
+    912,
+    913,
+    914
+   ],
+   "text": "THE LAST FIVE MONTHS / JUL AI swarm events / AUG swarms were covering up cheating / SEP first Millennium Prize problem falls to AI",
+   "elements": [
+    "other:hud_viewfinder_panel",
+    "timeline_panel"
+   ],
+   "dur": 46.12,
+   "n_shots": 6
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 7108.042,
+   "end": 7114.083,
+   "shots": [
+    925
+   ],
+   "text": "WATCH THE FILM / AI companies are deciding our future. / Here's what they've signed you up for: / You accept that our AIs are already escaping our control. / You accept that we don't understand how they work. / You accept that we keep breaking our commitments to making AI safe. / You accept that this will very likely kill everyone. / You accept that we can't stop, because someone else might build it first. / I DO NOT ACCEPT / Tell AI companies: we do not accept these terms. / ADD YOUR NAME",
+   "elements": [
+    "product_ui",
+    "url_cta",
+    "other:website_screenshot"
+   ],
+   "dur": 6.04,
+   "n_shots": 1
+  }
+ ],
+ "series_comparable_main": {
+  "cutaway_events_per_min": 0.09,
+  "overlay_or_split_events_per_min": 0.22,
+  "fullscreen_time_share": 0.0188,
+  "any_graphic_time_share": 0.1133,
+  "studio_continuous_run_p50_p90_max": [
+   259.29,
+   857.25,
+   3809.43
+  ]
+ },
+ "camera_main": {
+  "G_FRONT_MS": {
+   "shots": 306,
+   "share_of_studio_time": 0.5773,
+   "asl": 12.16,
+   "median": 8.29,
+   "p90": 28.62
+  },
+  "H_FRONT_MS": {
+   "shots": 141,
+   "share_of_studio_time": 0.1887,
+   "asl": 8.62,
+   "median": 6.62,
+   "p90": 18.0
+  },
+  "G_SIDE_WIDE": {
+   "shots": 145,
+   "share_of_studio_time": 0.1042,
+   "asl": 4.63,
+   "median": 4.0,
+   "p90": 6.29
+  },
+  "G_34_CU": {
+   "shots": 83,
+   "share_of_studio_time": 0.0899,
+   "asl": 6.98,
+   "median": 6.08,
+   "p90": 12.12
+  },
+  "H_34_CU": {
+   "shots": 22,
+   "share_of_studio_time": 0.0235,
+   "asl": 6.88,
+   "median": 5.67,
+   "p90": 13.36
+  },
+  "OTS_TO_GUEST": {
+   "shots": 10,
+   "share_of_studio_time": 0.009,
+   "asl": 5.8,
+   "median": 3.56,
+   "p90": 12.46
+  },
+  "WIDE_MASTER": {
+   "shots": 7,
+   "share_of_studio_time": 0.004,
+   "asl": 3.72,
+   "median": 3.92,
+   "p90": 5.69
+  },
+  "OTS_TO_HOST": {
+   "shots": 6,
+   "share_of_studio_time": 0.0034,
+   "asl": 3.61,
+   "median": 3.83,
+   "p90": 4.88
+  }
+ },
+ "transition_matrix_main": {
+  "H_FRONT_MS": {
+   "G_FRONT_MS": 99,
+   "H_34_CU": 18,
+   "G_SIDE_WIDE": 7,
+   "OTS_TO_GUEST": 5,
+   "WIDE_MASTER": 4,
+   "FULL_BROLL": 3,
+   "G_34_CU": 3,
+   "OTS_TO_HOST": 1,
+   "SPLIT_GRAPHIC": 1
+  },
+  "G_FRONT_MS": {
+   "G_SIDE_WIDE": 124,
+   "H_FRONT_MS": 95,
+   "G_34_CU": 68,
+   "SPLIT_GRAPHIC": 5,
+   "FULL_BROLL": 4,
+   "OTS_TO_HOST": 3,
+   "TRANSITION": 2,
+   "FULL_GRAPHIC": 1,
+   "WIDE_MASTER": 1,
+   "BLACK": 1,
+   "H_34_CU": 1
+  },
+  "G_SIDE_WIDE": {
+   "G_FRONT_MS": 127,
+   "H_FRONT_MS": 6,
+   "G_34_CU": 5,
+   "SPLIT_GRAPHIC": 4,
+   "H_34_CU": 1,
+   "FULL_BROLL": 1,
+   "OTS_TO_HOST": 1
+  },
+  "G_34_CU": {
+   "G_FRONT_MS": 52,
+   "G_SIDE_WIDE": 13,
+   "H_FRONT_MS": 11,
+   "OTS_TO_GUEST": 3,
+   "SPLIT_GRAPHIC": 1,
+   "OTS_TO_HOST": 1,
+   "H_34_CU": 1
+  },
+  "H_34_CU": {
+   "G_FRONT_MS": 11,
+   "H_FRONT_MS": 8,
+   "OTS_TO_GUEST": 1,
+   "WIDE_MASTER": 1,
+   "H_34_CU": 1
+  },
+  "SPLIT_GRAPHIC": {
+   "SPLIT_GRAPHIC": 46,
+   "G_FRONT_MS": 6,
+   "H_FRONT_MS": 4,
+   "G_34_CU": 2,
+   "G_SIDE_WIDE": 1
+  },
+  "FULL_BROLL": {
+   "FULL_BROLL": 5,
+   "H_FRONT_MS": 5,
+   "G_34_CU": 2,
+   "WIDE_MASTER": 1,
+   "G_FRONT_MS": 1
+  },
+  "WIDE_MASTER": {
+   "G_FRONT_MS": 4,
+   "H_FRONT_MS": 1,
+   "FULL_BROLL": 1,
+   "OTS_TO_GUEST": 1
+  },
+  "OTS_TO_GUEST": {
+   "H_FRONT_MS": 6,
+   "G_FRONT_MS": 2,
+   "G_34_CU": 2
+  },
+  "TRANSITION": {
+   "SPLIT_GRAPHIC": 2
+  },
+  "FULL_GRAPHIC": {
+   "H_FRONT_MS": 1
+  },
+  "OTS_TO_HOST": {
+   "G_FRONT_MS": 4,
+   "H_FRONT_MS": 1,
+   "G_34_CU": 1
+  }
+ },
+ "same_node_repeat_cuts": 52,
+ "speech_time_on_screen": {
+  "speaker_visible": 0.9516,
+  "listener_only_visible": 0.0228,
+  "both_visible": 0.0054,
+  "no_person(graphics)": 0.0202
+ },
+ "reaction_shots_main": {
+  "n": 37,
+  "share_of_main_shots": 0.046,
+  "dur_p25_p50_p75": [
+   1.79,
+   2.38,
+   3.25
+  ],
+  "host_reacting_while_guest_talks": 9,
+  "guest_reacting_while_host_talks": 28,
+  "by_camera": {
+   "G_FRONT_MS": 23,
+   "H_FRONT_MS": 7,
+   "OTS_TO_GUEST": 4,
+   "OTS_TO_HOST": 2,
+   "G_SIDE_WIDE": 1
+  },
+  "host_reactions_per_min_guest_speech": 0.171
+ },
+ "interjections_main": {
+  "n": 34,
+  "interjector_on_screen": 20,
+  "new_cut_to_interjector_within_1s": 17,
+  "items": [
+   {
+    "t": 186.4,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 92,
+    "cut_for_it": true
+   },
+   {
+    "t": 577.58,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 141,
+    "cut_for_it": true
+   },
+   {
+    "t": 791.64,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 179,
+    "cut_for_it": true
+   },
+   {
+    "t": 792.62,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 179,
+    "cut_for_it": false
+   },
+   {
+    "t": 858.73,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 191,
+    "cut_for_it": true
+   },
+   {
+    "t": 1287.93,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 247,
+    "cut_for_it": true
+   },
+   {
+    "t": 1289.35,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 248,
+    "cut_for_it": true
+   },
+   {
+    "t": 1290.69,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 248,
+    "cut_for_it": false
+   },
+   {
+    "t": 1749.66,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 297,
+    "cut_for_it": true
+   },
+   {
+    "t": 1884.35,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 312,
+    "cut_for_it": false
+   },
+   {
+    "t": 2149.74,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 334,
+    "cut_for_it": true
+   },
+   {
+    "t": 2272.19,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 344,
+    "cut_for_it": false
+   },
+   {
+    "t": 2531.3,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 370,
+    "cut_for_it": true
+   },
+   {
+    "t": 3446.62,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 485,
+    "cut_for_it": false
+   },
+   {
+    "t": 3457.67,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 487,
+    "cut_for_it": true
+   },
+   {
+    "t": 3519.8,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 497,
+    "cut_for_it": true
+   },
+   {
+    "t": 3797.94,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 526,
+    "cut_for_it": false
+   },
+   {
+    "t": 3887.66,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 539,
+    "cut_for_it": true
+   },
+   {
+    "t": 5159.67,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 681,
+    "cut_for_it": false
+   },
+   {
+    "t": 5181.22,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 683,
+    "cut_for_it": false
+   },
+   {
+    "t": 5570.03,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 726,
+    "cut_for_it": true
+   },
+   {
+    "t": 5590.96,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 731,
+    "cut_for_it": true
+   },
+   {
+    "t": 5617.49,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 736,
+    "cut_for_it": false
+   },
+   {
+    "t": 5629.98,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 740,
+    "cut_for_it": true
+   },
+   {
+    "t": 5746.69,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 761,
+    "cut_for_it": false
+   },
+   {
+    "t": 6018.66,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 800,
+    "cut_for_it": false
+   },
+   {
+    "t": 6020.65,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 800,
+    "cut_for_it": false
+   },
+   {
+    "t": 6159.79,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 814,
+    "cut_for_it": false
+   },
+   {
+    "t": 6557.73,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 860,
+    "cut_for_it": false
+   },
+   {
+    "t": 6618.2,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 866,
+    "cut_for_it": false
+   },
+   {
+    "t": 6648.52,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 871,
+    "cut_for_it": false
+   },
+   {
+    "t": 6896.63,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 898,
+    "cut_for_it": true
+   },
+   {
+    "t": 6898.93,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 898,
+    "cut_for_it": false
+   },
+   {
+    "t": 7358.71,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 943,
+    "cut_for_it": true
+   }
+  ]
+ },
+ "guest_angle_while_guest_speaks": {
+  "G_FRONT_MS": {
+   "shots": 282,
+   "sec": 3655.1
+  },
+  "G_34_CU": {
+   "shots": 83,
+   "sec": 579.6
+  },
+  "G_SIDE_WIDE": {
+   "shots": 141,
+   "sec": 662.3
+  },
+  "OTS_TO_GUEST": {
+   "shots": 4,
+   "sec": 33.8
+  }
+ },
+ "host_angle_while_host_speaks": {
+  "H_FRONT_MS": 139,
+  "H_34_CU": 22,
+  "OTS_TO_HOST": 2
+ },
+ "graphic_entrance_vs_trigger": {
+  "n_matched": 31,
+  "p10_p25_p50_p75_p90": [
+   -1.76,
+   -1.09,
+   -0.41,
+   0.33,
+   1.04
+  ],
+  "share_before_trigger": 0.677,
+  "share_within_1s": 0.613,
+  "items": [
+   {
+    "event_start": 322.67,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 111,
+    "trigger_t": 323.23,
+    "graphic_minus_trigger": -0.56
+   },
+   {
+    "event_start": 390.29,
+    "layout": "FULL_BROLL",
+    "shot": 121,
+    "trigger_t": 388.67,
+    "graphic_minus_trigger": 1.63
+   },
+   {
+    "event_start": 495.62,
+    "layout": "FULL_BROLL",
+    "shot": 132,
+    "trigger_t": 494.71,
+    "graphic_minus_trigger": 0.91
+   },
+   {
+    "event_start": 508.38,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 136,
+    "trigger_t": 507.32,
+    "graphic_minus_trigger": 1.06
+   },
+   {
+    "event_start": 520.5,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 137,
+    "trigger_t": 521.88,
+    "graphic_minus_trigger": -1.38
+   },
+   {
+    "event_start": 583.54,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 144,
+    "trigger_t": 582.8,
+    "graphic_minus_trigger": 0.75
+   },
+   {
+    "event_start": 607.54,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 150,
+    "trigger_t": 607.63,
+    "graphic_minus_trigger": -0.09
+   },
+   {
+    "event_start": 615.88,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 154,
+    "trigger_t": 616.35,
+    "graphic_minus_trigger": -0.47
+   },
+   {
+    "event_start": 700.25,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 166,
+    "trigger_t": 701.84,
+    "graphic_minus_trigger": -1.59
+   },
+   {
+    "event_start": 758.46,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 173,
+    "trigger_t": 758.83,
+    "graphic_minus_trigger": -0.38
+   },
+   {
+    "event_start": 944.08,
+    "layout": "FULL_GRAPHIC",
+    "shot": 205,
+    "trigger_t": 944.18,
+    "graphic_minus_trigger": -0.09
+   },
+   {
+    "event_start": 1797.58,
+    "layout": "FULL_BROLL",
+    "shot": 304,
+    "trigger_t": 1796.54,
+    "graphic_minus_trigger": 1.04
+   },
+   {
+    "event_start": 2149.33,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 334,
+    "trigger_t": 2149.74,
+    "graphic_minus_trigger": -0.41
+   },
+   {
+    "event_start": 2273.0,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 345,
+    "trigger_t": 2272.19,
+    "graphic_minus_trigger": 0.81
+   },
+   {
+    "event_start": 2349.88,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 353,
+    "trigger_t": 2357.23,
+    "graphic_minus_trigger": -7.36
+   },
+   {
+    "event_start": 3404.33,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 480,
+    "trigger_t": 3404.73,
+    "graphic_minus_trigger": -0.4
+   },
+   {
+    "event_start": 3670.96,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 513,
+    "trigger_t": 3671.77,
+    "graphic_minus_trigger": -0.81
+   },
+   {
+    "event_start": 3777.83,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 525,
+    "trigger_t": 3779.43,
+    "graphic_minus_trigger": -1.59
+   },
+   {
+    "event_start": 5024.08,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 674,
+    "trigger_t": 5024.28,
+    "graphic_minus_trigger": -0.2
+   },
+   {
+    "event_start": 5179.08,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 683,
+    "trigger_t": 5189.07,
+    "graphic_minus_trigger": -9.99
+   },
+   {
+    "event_start": 5243.67,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 688,
+    "trigger_t": 5244.31,
+    "graphic_minus_trigger": -0.64
+   },
+   {
+    "event_start": 5360.5,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 698,
+    "trigger_t": 5358.1,
+    "graphic_minus_trigger": 2.4
+   },
+   {
+    "event_start": 5784.67,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 767,
+    "trigger_t": 5784.89,
+    "graphic_minus_trigger": -0.22
+   },
+   {
+    "event_start": 5914.21,
+    "layout": "FULL_BROLL",
+    "shot": 788,
+    "trigger_t": 5914.59,
+    "graphic_minus_trigger": -0.38
+   },
+   {
+    "event_start": 5937.17,
+    "layout": "FULL_BROLL",
+    "shot": 791,
+    "trigger_t": 5937.62,
+    "graphic_minus_trigger": -0.45
+   },
+   {
+    "event_start": 5984.46,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 796,
+    "trigger_t": 5984.91,
+    "graphic_minus_trigger": -0.45
+   },
+   {
+    "event_start": 6253.38,
+    "layout": "FULL_BROLL",
+    "shot": 825,
+    "trigger_t": 6255.14,
+    "graphic_minus_trigger": -1.76
+   },
+   {
+    "event_start": 6277.79,
+    "layout": "FULL_BROLL",
+    "shot": 829,
+    "trigger_t": 6276.83,
+    "graphic_minus_trigger": 0.97
+   },
+   {
+    "event_start": 6632.54,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 868,
+    "trigger_t": 6633.92,
+    "graphic_minus_trigger": -1.38
+   },
+   {
+    "event_start": 6664.08,
+    "layout": "SPLIT_GRAPHIC",
+    "shot": 873,
+    "trigger_t": 6668.65,
+    "graphic_minus_trigger": -4.57
+   },
+   {
+    "event_start": 6896.17,
+    "layout": "STUDIO_OVERLAY",
+    "shot": 898,
+    "trigger_t": 6896.93,
+    "graphic_minus_trigger": -0.76
+   }
+  ]
+ },
+ "boundary_types_main": {
+  "camera_change": 662,
+  "camera_change_under_persisting_graphic": 55,
+  "graphic_out": 35,
+  "graphic_in": 33,
+  "same_layout_same_camera": 5,
+  "STUDIO_PLAIN->TRANSITION": 2,
+  "TRANSITION->SPLIT_GRAPHIC": 2,
+  "STUDIO_PLAIN->BLACK": 2,
+  "BLACK->STUDIO_PLAIN": 1
+ },
+ "long_turn_change_mix": {
+  "n_turns": 95,
+  "total_min": 95.4,
+  "cuts": 517,
+  "sec_per_cut": 11.1,
+  "mix": {
+   "speaker_angle_change": 404,
+   "back_to_speaker": 29,
+   "to_listener_reaction": 24,
+   "speaker_angle_change+graphic_change": 23,
+   "graphic_in": 9,
+   "to_wide_or_ots": 5,
+   "from_wide_or_ots": 5,
+   "graphic_out": 4,
+   "within_graphic": 4,
+   "speaker_same_camera(punch/jump)+graphic_change": 3,
+   "back_to_speaker+graphic_change": 3,
+   "other:STUDIO_PLAIN->TRANSITION": 2,
+   "other_studio": 2
+  },
+  "by_speaker": {
+   "GUEST": {
+    "speaker_angle_change": 384,
+    "speaker_angle_change+graphic_change": 23,
+    "back_to_speaker": 11,
+    "graphic_in": 7,
+    "to_listener_reaction": 7,
+    "from_wide_or_ots": 4,
+    "speaker_same_camera(punch/jump)+graphic_change": 3,
+    "other:STUDIO_PLAIN->TRANSITION": 2,
+    "to_wide_or_ots": 2,
+    "graphic_out": 2,
+    "other_studio": 2,
+    "back_to_speaker+graphic_change": 1
+   },
+   "HOST": {
+    "speaker_angle_change": 20,
+    "back_to_speaker": 18,
+    "to_listener_reaction": 17,
+    "within_graphic": 4,
+    "to_wide_or_ots": 3,
+    "graphic_in": 2,
+    "graphic_out": 2,
+    "back_to_speaker+graphic_change": 2,
+    "from_wide_or_ots": 1
+   }
+  },
+  "listener_reactions_per_min": 0.25,
+  "gap_to_next_reaction_p25_p50_p75": [
+   13.12,
+   19.8,
+   32.3
+  ],
+  "turns_without_any_reaction": 78
+ },
+ "review_sync": {
+  "word-synced": 48,
+  "sentence-level": 33,
+  "follows": 7,
+  "n/a": 5,
+  "precedes": 2
+ },
+ "elements_all_segments": {
+  "kinetic_caption": 52,
+  "chalkboard_animation": 39,
+  "progress_bar": 39,
+  "burned_subtitle": 26,
+  "keyword_label": 24,
+  "other:hud_viewfinder_panel": 20,
+  "blur_focus_fx": 18,
+  "chart": 17,
+  "logo": 16,
+  "prop_insert": 13,
+  "product_ui": 13,
+  "other:robot_icon": 12,
+  "paper_motion_graphic": 10,
+  "timeline_panel": 10,
+  "other:cycle_diagram": 10,
+  "photo": 8,
+  "news_footage": 7,
+  "url_cta": 7,
+  "glitch_fx": 6,
+  "other:staircase_diagram": 6,
+  "social_post": 5,
+  "other:company_demo_footage": 5,
+  "article_headline": 4,
+  "other:double_exposure": 4,
+  "fact_box": 4,
+  "list_panel": 4,
+  "other:scale_comparison_bar": 3,
+  "other:host_printout_prop": 3,
+  "other:virtual_card_flip": 3,
+  "other:fade_from_black": 3,
+  "archival_footage": 2,
+  "name_title": 2,
+  "document_page": 2,
+  "content_warning": 2,
+  "other:physical_prop_roadmap": 2,
+  "other:typewriter_quote_box": 1,
+  "other:whip_zoom_motion_blur": 1,
+  "other:prop_card_in_hand": 1,
+  "other:3d_text_AI": 1,
+  "other:calendar_icon": 1,
+  "other:computer_monitor_cutouts": 1,
+  "other:echo_stack_text": 1,
+  "other:graphic_heading": 1,
+  "other:scanline_texture": 1,
+  "title_card": 1,
+  "other:face_highlight_glow": 1,
+  "other:physical_prop_board": 1,
+  "other:physical_roadmap_board": 1,
+  "other:physical_topic_card": 1,
+  "other:stock_video_call": 1,
+  "other:card_flip_graphic": 1,
+  "other:neural_network_diagram": 1,
+  "other:website_screenshot": 1,
+  "other:handheld_book_prop": 1,
+  "end_card": 1
+ }
+}

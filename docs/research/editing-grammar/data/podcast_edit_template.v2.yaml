@@ -1,0 +1,180 @@
+# Podcast auto-edit template v2 — machine-readable parameters.
+# Human-readable spec: docs/research/editing-grammar/2026-12-05-podcast-auto-edit-template-v2.md
+# Source: DOAC Nate Soares (RYn8d5hmKgw) shot-by-shot, plus deep passes on Michael Cembalest (H09zz0PMOIQ),
+# Ryan Montgomery (Uj81Qo15wBc) and Steve Eisman (4Unch--PmW0), measured 2026-12-05.
+# Per-episode numbers: data/doac-cross-episode/xep_compare.json
+# evidence: four_ep_constant | four_ep_range | single_episode | inferred
+version: 2
+reference: [doac-nate-soares, doac-michael-cembalest, doac-ryan-montgomery, doac-steve-eisman]
+
+structure:
+  cold_open: {target_sec: [100, 121], evidence: four_ep_constant}
+  host_ask: {target_sec: 25, graphics: none, evidence: four_ep_constant}
+  ident: {target_sec: 4, music: full_level, evidence: four_ep_constant}
+  intro_total_sec: [129, 147] # cold_open + host_ask + ident
+  ads:
+    first_at_min: [39, 54] # incl. the shallow brain-health episode (53:31)
+    gap_min: [24, 33]
+    length_sec: [116, 144]
+    evidence: four_ep_constant
+  end_card_sec: [15, 20]
+  chapters: 30
+
+rhythm:
+  cold_open: {asl_sec: [1.3, 1.6], evidence: four_ep_constant}
+  main:
+    asl_sec: [6.2, 8.8]
+    median_sec: [4.8, 5.8]
+    cuts_per_min: [6.9, 9.7]
+    camera_change_only_share: [0.76, 0.84]
+    evidence: four_ep_range
+  ads: {asl_sec: [3.7, 4.7], evidence: four_ep_constant}
+  long_hold_max_sec: [31, 81] # longest studio shot per episode; always guest front MS
+
+cut_timing:
+  speaker_change:
+    must_cut: true
+    target_coverage: 0.95 # measured 0.961-0.996
+    offset_from_new_speaker_first_word_sec: -0.2 # medians -0.10..-0.22, p25 -0.23..-0.34
+    allowed_offset_sec: [-0.5, 0.0]
+    real_turn_definition: {min_words: 4, min_sec: 1.2}
+    evidence: four_ep_constant
+  place_cuts:
+    pause_min_sec: 0.15
+    angle_change_and_into_reaction_min_share_in_pause: 0.75 # angle changes 0.73-0.85, into reaction 0.59-0.75, random 0.29-0.34
+    out_of_reaction_snap_to_pause: false # only 0.39-0.66 in pause; 0.31-0.46 inside words
+    max_share_inside_word_all_cuts: 0.25 # measured 0.135-0.23
+    pause_beats_sentence_end: true # single_episode: pause 2.5x random, sentence boundary 1.6x
+    evidence: four_ep_constant
+  long_turn:
+    applies_when_turn_sec_ge: 20
+    change_interval_sec_median: 8 # measured 7.0-9.3
+    speaker_angle_change_share: [0.45, 0.83]
+    listener_reaction_share: [0.05, 0.17]
+    evidence: four_ep_constant
+  hold_exception:
+    camera: front_ms_only # 38 of the 40 longest shots (top-10 x 4 episodes) are front medium shots
+    graphics: none_or_one_brief_list
+    host_short_interjection_not_cut: true
+    evidence: four_ep_constant
+  interjection: # host lines <=3 words or <1.2 s inside guest speech
+    definition: {max_words: 3, max_sec: 1.2}
+    cut_when: {pause_before_sec_ge: 0.5, prefer_question: true}
+    no_cut_when: [overlaps_speaker, repeats_speaker_words, completes_speaker_sentence]
+    cut_within_1s_share: [0.50, 0.68] # four episodes
+    interjector_hold_sec: [1.0, 2.6]
+    evidence: single_episode_tendency_n25
+
+cameras:
+  set: [G_FRONT_MS, G_34_CU, G_SIDE_WIDE, H_FRONT_MS, H_34_CU, WIDE_MASTER, OTS_TO_HOST, OTS_TO_GUEST, TABLE_INSERT]
+  share_of_studio_time: # four-episode ranges (framing labels)
+    G_FRONT_MS: [0.446, 0.577]
+    G_34_CU: [0.090, 0.208]
+    G_SIDE_WIDE: [0.030, 0.104]
+    H_FRONT_MS: [0.125, 0.189]
+    host_front_camera_incl_ots_to_host: [0.173, 0.199]
+    H_34_CU: [0.013, 0.054]
+    OTS_TO_GUEST: [0.009, 0.045]
+    OTS_TO_HOST: [0.003, 0.055]
+    WIDE_MASTER: [0.004, 0.034]
+  guest_angle_while_guest_speaks: # share of guest-on-screen time
+    front: [0.60, 0.74]
+    three_quarter: [0.12, 0.26]
+    side: [0.04, 0.15]
+    over_shoulder: [0.01, 0.05]
+    which_second_angle: episode_specific
+  home_angle: {guest: G_FRONT_MS, host: H_FRONT_MS, evidence: four_ep_constant}
+  return_to_home_share: {G_SIDE_WIDE: [0.53, 0.88], G_34_CU: [0.45, 0.67], evidence: tendency}
+  excursion_asl_sec: {G_34_CU: [5.7, 7.9], G_SIDE_WIDE: [4.6, 7.6]}
+  over_the_shoulder:
+    is_separate_camera: false # OTS_TO_HOST = host front camera in 4/4; OTS_TO_GUEST = guest front direction in 3/4
+    cut_between_front_and_ots_to_guest: avoid # 2 of 124 entries, 5 of 125 exits
+  same_camera_consecutive_cuts_in_studio: [0, 4]
+  operated_camera_slow_push: {camera: G_34_CU, in_shot_scale_change_pct: [2, 8], evidence: single_episode}
+  main_opener: host_front_ms_question # 4/4
+  speaker_on_screen_share_of_speech: [0.81, 0.95]
+  reaction:
+    dur_sec_median: [2.3, 2.9] # four_ep_constant
+    host_reactions_per_min_guest_speech: [0.08, 1.43] # explanatory episodes 0.08-0.52; demo episode 1.43
+    target_per_min: {explanatory: 0.6, demonstration: 1.5}
+    give_reaction_to_the_one_asked: true # single_episode: 10 of 13 host turns >= 30 s
+  shosho_rig: # confirmed by Shosho 2026-12-05
+    now: {CAM1: host, CAM2: guest, CAM3: wide_two_shot, CAMERA_4_6: empty}
+    planned_cam4: {role: G_34_CU, framing: guest_three_quarter_cu, decided: 2026-12-05 option A, angle_offset_from_cam2: set_by_test_shoot}
+
+graphics:
+  rules:
+    G1_build_on_word: true
+    G2_panel_persists_while_cutting_under: true
+    G3_place_in_negative_space_right_or_lower_third: true
+    G4_visualise_for_understanding_not_emphasis: true # single_episode
+    G5_one_info_layer_at_a_time: true # inferred
+  motion: # G6, 24 fps frame counts, four_ep_constant
+    slide_in_from_right: {frames: 10, range: [9, 12], easing: ease_out, motion_blur: with_content}
+    slide_in_from_bottom_bar: {frames: [12, 13], easing: ease_out, motion_blur: true, evidence: single_episode}
+    slide_out_to_right: {frames: 10, range: [8, 10], easing: ease_in, motion_blur: true}
+    empty_panel_exit: {content_fade_frames: 3, panel_slide_frames: [12, 13], easing: ease_out, evidence: single_episode}
+    step_highlight: {frames: [6, 7], easing: ease_out, after_keyword_sec: [0.2, 0.35], placeholders: [faint, blurred], evidence: two_episodes}
+    fade_in: {frames: [12, 24], easing: ease_out}
+    fade_out: {frames: [11, 24], easing: [linear, ease_in]}
+    draw_line: {frames: [15, 17], easing: linear}
+    typewriter: {frames_per_letter: 2, easing: linear}
+    highlight_sweep: {frames: 22, easing: linear, evidence: single_episode}
+    flash_transition: {frames: 2}
+    kinetic_caption_word: {frames: 1, lead_frames: [0, 6], variant_blur_to_focus_frames: [4, 11]} # variant: Nate n=5 (mostly first line after a cut), Eisman n=1
+    cold_open_transition: {zoom_or_slide_frames: [3, 4], motion_blur: true, block_dissolve_frames: 6, evidence: single_episode}
+  entrance_vs_trigger_sec: # frame-level, four episodes
+    element_start_target: 0.0
+    element_start_allowed: [-0.3, 0.3]
+    per_episode_median: [-0.30, 0.22] # Montgomery -0.30 .. Eisman +0.22
+    typed_text: no_common_rule # Nate -0.49, Cembalest +0.4..+0.8
+  triggers:
+    - {trigger: jargon_needed_later, visual: lower_third_box, style: context_box, dur_sec: 24, evidence: four_episodes}
+    - {trigger: prop_interaction_or_live_demo, visual: table_insert, dur_sec: [2, 13], evidence: four_episodes}
+    - {trigger: structured_concept, visual: split_panel, style: [chalkboard, data, steps], panel_width: [0.5, 0.76], dur_sec: [20, 90], evidence: three_episodes}
+    - {trigger: enumerated_events_or_process, visual: split_panel, style: [hud, steps], dur_sec: [45, 80], evidence: two_episodes}
+    - {trigger: numbers_comparison, visual: split_panel, style: data, row_interval_sec: [0.5, 0.6], evidence: two_episodes}
+    - {trigger: named_tweet_or_post, visual: overlay_card, style: tweet, dur_sec: [13, 30], evidence: single_episode}
+    - {trigger: named_person_or_place, visual: overlay_card, style: photo_card, evidence: single_episode}
+    - {trigger: named_report_or_document, visual: split_panel, style: doc, evidence: single_episode}
+    - {trigger: group_of_people_or_photo, visual: fullscreen, style: photo_callouts, names_on_mention: true, evidence: single_episode}
+    - {trigger: many_news_cases, visual: fullscreen, style: headline_wall, highlight: red_marker, evidence: single_episode}
+    - {trigger: play_public_statement, visual: fullscreen, style: news_clip, audio: source, evidence: single_episode}
+    - {trigger: product_or_company_demo, visual: fullscreen, style: official_footage, keep_source_captions: true, evidence: single_episode}
+    - {trigger: numbered_advice, visual: list_panel, item_on_spoken_number: true, returns_per_item: true, dur_sec: [10, 15], evidence: single_episode}
+    - {trigger: physical_topic_card, visual: overlay_card, style: keyword_flip, dur_sec: [3, 6], evidence: single_episode}
+    - {trigger: sensitive_section_next, visual: lower_third_box, style: content_warning, lead_sec: [10, 20], evidence: two_episodes}
+    - {trigger: url_or_campaign_spoken, visual: overlay_card, style: website, evidence: single_episode}
+  never_visualise: [tragedy_details, court_case_readout, sincere_monologue] # inferred from single episode
+  density: # main body, four_ep_range
+    events_per_min: [0.31, 0.89]
+    gap_between_events_sec_median: [26, 107]
+    fullscreen_time_share: [0.013, 0.076]
+    split_panel_events_per_min: [0, 0.14] # 0 in the demonstration episode
+    front_loaded: {first_15_min_per_min: 0.73, rest_per_min: 0.25, evidence: single_episode}
+
+cold_open:
+  quotes: [15, 25]
+  order: [threat_claim, concrete_events_numbers, host_sharp_question, emotional_close] # single_episode
+  captions:
+    every_shot: true
+    sync: word
+    word_appears_frames: 1
+    lines: [2, 4]
+    color: {guest: white, host: yellow, emphasis: [red, serif_italic, bold_italic]}
+  non_studio_insert_every_sec: [15, 25]
+  guest_title: descriptor_not_name
+  evidence: four_ep_constant
+
+audio: # four_ep_constant
+  A1_cold_open_music_bed: {time_share: [0.64, 0.83], under_speech_db: [-16, -11]}
+  A2_ident_music: {sec: [4, 5], level_db: [-16, -9]}
+  A3_ad_shutter_sfx: {at: [before_ad, between_sponsors, before_return], level_db: [-19, -15]}
+  A4_main_body: {music_beds: 0, sfx_on_graphic_entrance_share: [0.01, 0.03]}
+
+ads:
+  black_in: {value: true, sec: [0.7, 1.0], fade_up_frames: [3, 4], evidence: two_episodes} # sec from Nate, fade from Eisman
+  progress_bar: {value: true, evidence: four_episodes}
+  url_button_or_qr_on_spoken_url: {value: true, evidence: four_episodes}
+  logo_on_first_brand_mention: {value: true, evidence: single_episode}
+  product_ui_leads_speech_sec: {value: 3, evidence: single_episode}
