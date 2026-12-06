@@ -59,7 +59,7 @@ Stage 5 從原子文章 fan out 成 4 個 channel，每個 channel 有自己的�
 | 影片（Podcast 衍生） | **Podcast 影片線**：Editorial Master 封存後出完整版上傳包（`publish_prep.py --cut full`）→ 選段（`highlight-cut`）→ 長精華 8–12min 橫式（`longform-cut`，[ADR-066](docs/decisions/ADR-066-finished-cut-production-and-legacy-retirement.md) Finished Cut Production）／短片直式 Shorts（`shortform-cut`，ADR-067）→ packaging → `publish_upload.py`。編排見 `podcast-pipeline` skill | Line 1 Podcast |
 | 影片（照稿） | **Video Production Line**（Brook own — ADR-032 技術設計 + [ADR-050](docs/decisions/ADR-050-video-production-line-brook-ownership.md) 歸屬；`agents/brook/script_video/` + `video/` Hyperframes compositions；機器已自 `agents/foundry/` 遷入完成，ADR-050 PR-3）。⏸ **凍結中**（修修 2026-11-13：之後重啟並大改，現在不動）；目前 `plan`／`run` 要求舊 Subtitle V2 projection 而跑不起來 | Line 2 / Line 3 / Line 1 訪問新書作者 |
 | 部落格 | Brook compose + Blog renderer | Line 1/2/3 |
-| FB post | Brook FB renderer（4 tonal variants） | Line 1/2/3 |
+| FB post | Podcast：`/social-brief`（對方向）→ `/social-post`（社群經理口吻，產 `repurpose/fb.md`）→ Bridge 審核頁 `/bridge/social-post/<集數>`（讀、改、看修改紀錄、複製、標記已發布）。第一代 `agents/brook/fb_renderer.py`（4 tonal variants）已退役（見 `.claude/skills/social-post/SKILL.md` 原則節） | Line 1 Podcast；Line 2/3 仍寫舊 renderer，尚未重新盤點 |
 | Social carousel | Podcast 採獨立 `/ig-cards` episode-first flow（ADR-064；Copy Spec → agent panel → 1080×1080 cross-platform square render → Web App review）；舊 5/7/5/10 `IGRenderer` 只保留 compatibility，不是 canonical Podcast flow | Line 1 Podcast；Line 2/3 待 Podcast tracer bullet 跑順後各自 fork template/schema |
 
 **Video Production Line 不是獨立 line**，是 Stage 5 影片 channel 的製作管線。三條 line 都可走它出影片（CONTEXT-MAP.md「Line N vs script-driven video」段已凍結為 sibling）。單一 workflow（ADR-050 D3）：錄影 →（選配）cleanup mistake removal → Stage 4 取得 Verified Projection → storyboard plan（LLM + 兩層 HITL）→ Hyperframes render → FCPXML 進 DaVinci。Stage 5 只接受 Projection ID + manifest，不接受裸 `raw.srt` / `transcript.srt`；Storyboard exact-copy anchor 與 episode provenance 分別沿用 ADR-032 / ADR-050 D4。
@@ -87,7 +87,7 @@ Stage 5 從原子文章 fan out 成 4 個 channel，每個 channel 有自己的�
 
 | Line | 影片 | 部落格（Brook compose） | FB post（Brook FB renderer） | IG carousel |
 |---|---|---|---|---|
-| **Line 1a 一般訪談** | ✅ Podcast 影片線：完整版上傳包＋長精華（ADR-066）＋短片（ADR-067），皆從 Editorial Master 衍生 | ✅ ship | ✅ ship | ✅ Podcast Copy/Panel/1080×1080 Render/Review Web App 已實作並以 EP120 dogfood；Review correction job 可由目前的 Codex 或 Claude Code agent claim，不綁定外部模型 API |
+| **Line 1a 一般訪談** | ✅ Podcast 影片線：完整版上傳包＋長精華（ADR-066）＋短片（ADR-067），皆從 Editorial Master 衍生 | ✅ ship | 🚧 `/social-brief`＋`/social-post`＋Bridge 審核頁（2026-12-06）都有，但 7/29 之後沒有集數跑過，也沒接進「定稿」後的派工 | ✅ Podcast Copy/Panel/1080×1080 Render/Review Web App 已實作並以 EP120 dogfood；Review correction job 可由目前的 Codex 或 Claude Code agent claim，不綁定外部模型 API |
 | **Line 1b 訪問新書作者** | ✅ Podcast 影片線（同 1a）；照稿影片 ⏸ 凍結（2026-11-13） | ✅ ship | ✅ ship | ⬜ 先驗證 Podcast flow；書本介紹型 Carousel 不共用 Podcast schema |
 | **Line 2 讀書心得** | ⏸ 照稿影片線凍結（2026-11-13） | ✅ Brook compose | ✅ FB renderer | ⬜ Podcast flow 穩定後 fork 書本模板／語言 |
 | **Line 3 文獻科普** | ⏸ 照稿影片線凍結（2026-11-13，optional） | ✅ Brook compose | ✅ FB renderer | ⬜ Podcast flow 穩定後 fork 身心健康資訊模板／語言 |
@@ -197,7 +197,7 @@ Reader UI 已支援 `==highlight==` + `> [!annotation]` markup，但這些標註
 | YouTube（Podcast 完整版／長精華／短片） | ✅ `publish_upload.py`（明確核准、OAuth preflight、resumable、縮圖、zh-TW CC）＋ `youtube_publish_reconcile.py` 回寫平台狀態 | Line 1 主出口 |
 | YouTube（照稿影片） | ⏸ 照稿影片線凍結（2026-11-13） | Script-Driven Video 主出口 |
 | IG carousel | 🚧 Stage 5 square asset + Review Gate 與 Stage 6 job／Meta adapter 已實作；supervised live publish 尚未執行（2026-12-04 查：呂冠緯 r008、李海碩 r004 都沒有核准紀錄或 publish job） | Line 1 主出口之一 |
-| FB post | ❌ 0（`/social-post` 產出 `repurpose/fb.md`，沒有任何程式讀它，靠人工貼） | Line 1 主出口之一 |
+| FB post | 🚧 `/social-post` 產出 `repurpose/fb.md` → Bridge 審核頁 `/bridge/social-post/<集數>` 可讀、可改、複製、標記已發布並記下貼文網址；**發布仍是人工貼**，沒有接 Meta API（issue #283） | Line 1 主出口之一 |
 | Newsletter（Fluent CRM） | ❌ 0 | ADR-001 預留 |
 | Community（Fluent Community） | ❌ 0（Sanji 空殼） | 讀者互動主場 |
 

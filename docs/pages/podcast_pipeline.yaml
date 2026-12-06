@@ -351,11 +351,12 @@ phases:
         st: 沒真的跑過：兩集圖卡都沒核准、沒發布
         sc: w
     - items:
-      - t: 人工貼文
+      - t: 審核頁看稿改稿 → 人工貼文
+        s: /bridge/social-post
         k: hum
         lane: FB 宣傳貼文
-        st: 沒有程式：沒有程式讀 fb.md
-        sc: r
+        st: 審核頁有、沒真的跑過；發布手貼
+        sc: w
 progress:
 - key: live
   label: 上線、持續使用中
@@ -425,7 +426,7 @@ progress:
     evidence: 只有呂冠緯（r008）、李海碩（r004）兩集做過、文案已收斂，但沒有核准紀錄、沒有 publish job；10 月後的集數沒做。
   - stage: S8
     name: 社群文字線：/social-brief、/social-post
-    evidence: 最後一次使用與修改都在 7/29（呂冠緯 social_brief.md、謝伯讓 fb.md）；人讀逐字稿 9–10 月重跑只為了做圖卡；派工清單 episode_fanout_status.py 沒有這條線。
+    evidence: 最後一次使用與修改都在 7/29（呂冠緯 social_brief.md、謝伯讓 fb.md）；人讀逐字稿 9–10 月重跑只為了做圖卡；派工清單 episode_fanout_status.py 沒有這條線。12/06 加了 Bridge 審核頁（/bridge/social-post/<集數>：讀草稿、改、看修改紀錄、複製、標記已發布），還沒有集數真的走過。
   - stage: S10
     name: 章節＋描述
     evidence: 完整版從 11/27 楊智鈞才開始有章節＋描述（楊智鈞、毛巾兩集）；更早的完整版 Release 都沒有描述。
@@ -437,7 +438,7 @@ progress:
   items:
   - stage: S11
     name: FB 宣傳貼文自動發布
-    evidence: '/social-post 寫出 repurpose/fb.md，但沒有任何程式讀它；FB 文字貼文 adapter 列在舊 PRD Phase 3（issue #283 還開著）。'
+    evidence: '/social-post 寫出 repurpose/fb.md，Bridge 審核頁能讀、能改、能標記已發布，但發布還是手貼；FB 文字貼文 adapter 列在舊 PRD Phase 3（issue #283 還開著）。'
   - stage: S11
     name: 圖卡到點自動發布
     evidence: ADR-065 寫「後續獨立整合」；publish_due.py 不處理圖卡，發布時間目前只是記下來的意圖。
