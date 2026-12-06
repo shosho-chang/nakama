@@ -401,3 +401,5 @@
 - [遷移要帶走手藝](feedback_migration_must_carry_the_craft.md) — 系統取代系統時權威／資料模型會被搬、手藝（設計語彙、定版配方、內容標準、節奏規則）不會；先列舊系統的手藝清單逐項確認去向，否則新系統會重新發明而且更差（2026-09-08 蘇予昕長精華 ADR-066 對照）
 - [Podcast 片頭片尾音樂規則](reference_podcast_intro_outro_music_rules.md) — 8 集實測：畫面切在歌曲結尾前 **80 格**那記重拍（不是拜拜後固定格數）、最後 126 格拉高且接縫對齊「拜拜」、片頭音樂先出 0.5 秒（第 15 格）畫面＋人聲才進、開頭音樂大聲人聲一進就壓；片頭音樂要在正片開始後淡出（關鍵格不會跟著 Compound 走）
 - [Podcast 錄影機位](project_podcast_camera_rig.md) — 現在三機 CAM1 修修／CAM2 來賓／CAM3 全景，CAMERA 4–6 空；第四機 2026-12-05 修修裁決 **3/4 近景拍來賓**（不是過肩：DOAC 過肩不是獨立機）；錯開角度到位後試拍定
+- [8 月以前的決策不算數](feedback_pre_august_2026_decisions_void.md) — 修修 2026-12-06：2026 年大約 8 月以前的決策全部可以不予理會；引用舊裁決當理由前先看日期；安全與工作面規則不在此限（我的解讀）
+- [剪輯標竿是高手](project_editing_benchmark_masters.md) — 標準不是他的舊片：Podcast 長片看 DOAC，Explainer 看 Ali Abdaal／Jeff Su／Vox；七月的 Ali／Jeff 淺拆解作廢、要深度重拆
