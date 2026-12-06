@@ -20,6 +20,11 @@ created: 2026-05-03
 
 **實證 2026-05-03**：修修 explicit 授權做 Usopp VPS deploy，但 `Bash(ssh *)` + `Bash(systemctl *)` 都在 deny list。我試 ssh 命令含 systemctl restart 直接被 hook 擋掉，error 訊息明寫「routing around explicit deny rules」。修修選 B（砍兩條 deny rule）跨機共用，commit 進 settings.json。
 
+**實證 2026-12-05（scp 還在 deny）**：要把 tunnel 憑證從 VPS 拿回桌機，`scp` 第一次被擋後我回修修
+「你說『你來複製』我就再跑一次」——修修說了，照樣被擋（`Bash(scp *)` 仍在 project settings.json
+deny）。**這一來一回是白費的**：被 deny 擋時，第一時間先讀 `.claude/settings.json` 確認是哪條規則，
+直接給修修可貼上的單行指令（退路 A），不要開「你授權我就再試」這個選項。
+
 **不要繞過嘗試**：
 - 不要試「ssh 不含 systemctl 第一步、user 自己跑 systemctl 第二步」拆解 — 這是 deny rule 設計擋的全流程
 - 不要試 alternative tool（python subprocess 跑 ssh）— 還是 ssh 動作
