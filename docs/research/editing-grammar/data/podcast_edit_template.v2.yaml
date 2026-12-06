@@ -168,7 +168,7 @@ cold_open:
 
 audio: # four_ep_constant
   A1_cold_open_music_bed: {time_share: [0.64, 0.83], under_speech_db: [-16, -11]}
-  A2_ident_music: {sec: [4, 5], level_db: [-16, -9]}
+  A2_ident_music: {sec: [3.7, 3.8], level_db: [-16, -9]}
   A3_ad_shutter_sfx: {at: [before_ad, between_sponsors, before_return], level_db: [-19, -15]}
   A4_main_body: {music_beds: 0, sfx_on_graphic_entrance_share: [0.01, 0.03]}
 
