@@ -78,4 +78,4 @@ DOAC 2026-12 的報告寫過「換機位的刀 73–85% 落在停頓、隨機 29
 
 `docs/research/editing-grammar/data/<slug>/` 放 `stats_timing.json`、`stats_edit.json`、
 `micro_summary.json`、`audio_summary.json`、`zoom_scale.json`；跨片放 `xep_compare.json`。
-逐鏡標記表可以進 repo 的前提是不含畫面文字與逐字稿。
+逐鏡標記表可以進 repo，畫面文字與觸發語兩欄留著（修修 2026-12-06 裁決）；整份逐字稿不進。

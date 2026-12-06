@@ -53,8 +53,9 @@ description: >
    拿到的聲明清單要先遮掉數值與等級。
 6. **只用 CPU。** 每個 shell 先 `export CUDA_VISIBLE_DEVICES=-1`；子代理的說明書也要寫明不准用 GPU、
    不准 `ffmpeg -hwaccel`。這台機器在 GPU 批次推論時黑屏過（2026-12-05）。
-7. **repo 是公開的，只放統計。** 逐字稿、引述的講話內容、畫面上的字、抽出的畫面、拼圖、逐鏡描述一律留在
-   本機 `E:\video example\<片>\analysis\`。進 repo 的只有數字、不含畫面文字的描述、報告。
+7. **原始素材留本機，repo 放統計與標記表。** 整份逐字稿、抽出的畫面、拼圖、影片與音檔一律留在本機
+   `E:\video example\<片>\analysis\`。進 repo 的是數字、報告、標記表；標記表的畫面文字欄（那一鏡畫面上的字）與
+   觸發語欄（觸發的那一句）留著（修修 2026-12-06 裁決）。講話內容只引觸發的那一句，不整段抄。
 8. **下載要修修逐次核准。** 先列檔名、來源、大小，他說可以才下載。
 9. **只列差距，不改下游。** Director、DP 的手冊與腳本裡的常數，本 skill 一律不動；採不採用由修修逐條裁決。
 10. **花費先講。** 一集初篩就是 25–35 萬 token，逐格全審到過 130 萬，稽核的「數字前後一致」那一路跑一次約
@@ -287,7 +288,7 @@ export CUDA_VISIBLE_DEVICES=-1; PY="E:/nakama/.venv-v2/Scripts/python.exe"
 
 - 進 repo 的：研究報告（`docs/research/editing-grammar/<日期>-<主題>.md`）、統計 JSON
   （`docs/research/editing-grammar/data/<slug>/`）、標竿條目。開 PR，不要自己開自動合併。
-- 不進 repo 的：見紅線 7。
+- 不進 repo 的：整份逐字稿、畫面、拼圖、影音檔（紅線 7）。標記表的畫面文字與觸發語兩欄可以進。
 - 這一輪新踩到的坑、新量到的工具誤差，當下寫回 `references/pitfalls.md` 與對應的類型手冊，寫日期。
   不要留在對話裡。
 
