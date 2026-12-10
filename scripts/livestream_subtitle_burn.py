@@ -12,6 +12,14 @@
         --video "<episode>/video1151365866.mp4" --srt "<episode>/burn/display.srt" \
         --start 373 --end 7700 --out "<episode>/burn/final.mp4"
 
+    # 3. 成片時間軸字幕：燒整場時自動寫在 display-vN.srt 旁邊（final-vN.srt，試片不產生）。
+    #    已經燒好的場次要補產，用同一組 --start/--end/--cut 跑 final-srt，不必重燒
+    python scripts/livestream_subtitle_burn.py final-srt \
+        --srt "<episode>/burn/display.srt" --start 373 --end 7700 --cut 5240-5537
+
+三份字幕的時間軸：release.srt＝原始錄影；display.srt＝只扣掉開頭（中間剪掉的段落還沒扣，
+因為字幕是先燒再剪）；final.srt＝成片（開頭與中間剪掉的段落都扣了），文字跟 display 相同。
+
 字幕樣式＝修修 2026-11-20 看過試片的版本：LINE Seed TW 粗體、半透明深底，置中在 Zoom
 畫面左側投影片範圍（右側 224px 是視訊欄）。
 """
@@ -27,7 +35,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from shared.livestream_subtitles import build_display_srt  # noqa: E402
+from shared.livestream_subtitles import (  # noqa: E402
+    build_display_srt,
+    build_final_srt,
+    effective_cuts,
+)
 
 #: 使用者字型資料夾（LINE Seed TW 裝在這裡，不在 C:\Windows\Fonts）
 DEFAULT_FONTS_DIR = Path.home() / "AppData/Local/Microsoft/Windows/Fonts"
@@ -68,6 +80,40 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     print(json.dumps({"output": str(out), **stats.__dict__}, ensure_ascii=False))
+    return 0
+
+
+def default_final_srt(display: Path) -> Path:
+    """``display-vN.srt`` → 同資料夾的 ``final-vN.srt``；其他檔名就在前面加 ``final-``。
+
+    刻意不跟影片同名：播放器會自動載入同名字幕，疊在已經燒進畫面的字幕上。
+    """
+    name = display.name
+    rest = name[len("display") :] if name.startswith("display") else f"-{name}"
+    return display.with_name(f"final{rest}")
+
+
+def write_final_srt(
+    display: Path,
+    out: Path,
+    *,
+    start: float,
+    end: float | None,
+    cuts: list[tuple[float, float]],
+) -> dict:
+    text, stats = build_final_srt(
+        display.read_text(encoding="utf-8"), start=start, end=end, cuts=cuts
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    return {"final_srt": str(out), **stats.__dict__}
+
+
+def cmd_final_srt(args: argparse.Namespace) -> int:
+    srt = Path(args.srt)
+    out = Path(args.out) if args.out else default_final_srt(srt)
+    info = write_final_srt(srt, out, start=args.start, end=args.end, cuts=args.cut or [])
+    print(json.dumps(info, ensure_ascii=False))
     return 0
 
 
@@ -132,6 +178,7 @@ def cmd_burn(args: argparse.Namespace) -> int:
     if args.preview_seconds:
         end = args.start + args.preview_seconds
     out.parent.mkdir(parents=True, exist_ok=True)
+    cuts = effective_cuts(args.cut or [], start=args.start, end=end)
     cmd = burn_command(
         video=Path(args.video).resolve(),
         srt_name=srt.name,
@@ -141,14 +188,19 @@ def cmd_burn(args: argparse.Namespace) -> int:
         fonts_dir=Path(args.fonts_dir),
         crf=args.crf,
         preset=args.preset,
-        cuts=[c for c in (args.cut or []) if c[0] >= args.start and (end is None or c[1] <= end)],
+        cuts=cuts,
     )
     if shutil.which("ffmpeg") is None:
         print("找不到 ffmpeg", file=sys.stderr)
         return 1
     # 以 srt 所在資料夾為 cwd、filter 只給檔名，避開 Windows 路徑在 filter 裡的跳脫問題
     subprocess.run(cmd, check=True, cwd=srt.parent)
-    print(json.dumps({"output": str(out), "start": args.start, "end": end}, ensure_ascii=False))
+    info = {"output": str(out), "start": args.start, "end": end}
+    if not args.preview_seconds:
+        # 整場燒完才寫：跟這支影片用的是同一組剪接點，成片字幕一定對得上
+        final = Path(args.final_srt).resolve() if args.final_srt else default_final_srt(srt)
+        info.update(write_final_srt(srt, final, start=args.start, end=end, cuts=cuts))
+    print(json.dumps(info, ensure_ascii=False))
     return 0
 
 
@@ -187,10 +239,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--cut", type=_parse_range, action="append", help="影片中間要剪掉的範圍 a-b（原始秒數）"
     )
     b.add_argument("--preview-seconds", type=float, default=None, help="只燒 start 起這麼多秒")
+    b.add_argument(
+        "--final-srt",
+        help="成片時間軸字幕的輸出路徑（預設：--srt 旁邊的 final-vN.srt；試片不產生）",
+    )
     b.add_argument("--fonts-dir", default=str(DEFAULT_FONTS_DIR))
     b.add_argument("--crf", type=int, default=20)
     b.add_argument("--preset", default="medium")
     b.set_defaults(func=cmd_burn)
+
+    f = sub.add_parser("final-srt", help="display.srt → 成片時間軸的 final.srt（不重燒影片）")
+    f.add_argument("--srt", required=True, help="prepare 產生的 display.srt")
+    f.add_argument("--out", help="預設：--srt 旁邊的 final-vN.srt")
+    f.add_argument("--start", type=float, default=0.0, help="跟 burn 同一個剪接起點")
+    f.add_argument("--end", type=float, default=None, help="跟 burn 同一個剪接終點")
+    f.add_argument(
+        "--cut", type=_parse_range, action="append", help="跟 burn 同一組 --cut（原始秒數）"
+    )
+    f.set_defaults(func=cmd_final_srt)
     return parser
 
 

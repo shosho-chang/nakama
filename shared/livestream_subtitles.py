@@ -312,3 +312,69 @@ def build_display_cues(
 def build_display_srt(srt_text: str, **kwargs) -> tuple[str, DisplayStats]:
     cues, stats = build_display_cues(parse_srt_text(srt_text.lstrip("﻿")), **kwargs)
     return format_srt(cues), stats
+
+
+# ── 成片時間軸（final-vN.srt）────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class FinalStats:
+    source_cues: int
+    dropped_in_cuts: int
+    output_cues: int
+    removed_seconds: float
+
+
+def effective_cuts(
+    cuts: list[tuple[float, float]], *, start: float = 0.0, end: float | None = None
+) -> list[tuple[float, float]]:
+    """燒字幕時實際會從影片中間剪掉的段落（原始錄影秒數，依時間排序）。
+
+    只算完整落在 ``[start, end]`` 內的——90 秒試片時範圍外的 ``--cut`` 就是這樣被略過的。
+    燒字幕與成片字幕都用這一個判斷，兩邊才對得上。
+    """
+    return sorted(c for c in cuts if c[0] >= start and (end is None or c[1] <= end))
+
+
+def retime_for_cuts(
+    cues: list[tuple[float, float, str]],
+    *,
+    start: float = 0.0,
+    end: float | None = None,
+    cuts: list[tuple[float, float]] = (),
+) -> list[tuple[float, float, str]]:
+    """display 時間軸（只扣掉開頭）→ 成片時間軸（再扣掉影片中間剪掉的段落）。
+
+    整條落在剪掉段落裡的 cue 丟掉；跨在邊界上的只留影片裡還在的那一段。文字不動。
+    """
+    rel = [(a - start, b - start) for a, b in effective_cuts(list(cuts), start=start, end=end)]
+
+    def to_final(t: float) -> float:
+        return t - sum(min(max(t - a, 0.0), b - a) for a, b in rel)
+
+    out: list[tuple[float, float, str]] = []
+    for s, e, text in cues:
+        ns, ne = to_final(s), to_final(e)
+        if ne - ns >= 0.001:
+            out.append((ns, ne, text))
+    return out
+
+
+def build_final_srt(
+    display_srt_text: str,
+    *,
+    start: float = 0.0,
+    end: float | None = None,
+    cuts: list[tuple[float, float]] = (),
+) -> tuple[str, FinalStats]:
+    """``display-vN.srt`` → 成片時間軸的 SRT：時間跟燒好、剪好的影片對得上，文字＝畫面上的字幕。"""
+    cues = parse_srt_text(display_srt_text.lstrip("﻿"))
+    out = retime_for_cuts(cues, start=start, end=end, cuts=cuts)
+    removed = sum(b - a for a, b in effective_cuts(list(cuts), start=start, end=end))
+    stats = FinalStats(
+        source_cues=len(cues),
+        dropped_in_cuts=len(cues) - len(out),
+        output_cues=len(out),
+        removed_seconds=removed,
+    )
+    return format_srt(out), stats
