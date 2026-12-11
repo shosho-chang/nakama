@@ -2929,6 +2929,104 @@ def test_render_status_carries_the_same_three_state_as_the_board(
     assert rendered.json()["thumbnail_url"]
 
 
+def test_cover_url_version_follows_the_png_file_not_the_recipe(
+    client, vault_with_cutouts, monkeypatch, tmp_path
+):
+    """封面網址的 ?v= 跟著圖檔本身變，不跟著配方的時間戳。
+
+    修修 2026-12-11（20261208 張旭嵐）：存完配方，桌機 55 秒出好圖，gate 上的縮圖卻一直
+    是舊的。gate 與出圖不在同一台時，packages.json 比 PNG 先同步到——頁面一看到配方檔
+    就宣布完成、抓圖一次，抓到舊圖；版本號取自 requested_at，之後不會再變，舊圖就卡住。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+
+    monkeypatch.setattr(
+        pkg_module, "_render_watcher_state_path", lambda: tmp_path / "missing-state.json"
+    )
+    assert _compose(client, package_rank="1").status_code == 303
+    requested_at = _saved_req(vault_with_cutouts)["requested_at"]
+    endpoint = "/bridge/packaging/20260723-xieboran/render-status/punch-L1/1"
+    png = vault_with_cutouts / "Attachments/packaging/20260723-xieboran/pkg-punch-L1-1.png"
+
+    # 配方檔先到：配方說出完了，這台的圖檔還是舊的那張
+    _set_saved_recipe(
+        vault_with_cutouts,
+        rendered_png="Attachments/packaging/20260723-xieboran/pkg-punch-L1-1.png",
+    )
+    board = client.get("/bridge/packaging/20260723-xieboran")
+    before = client.get(endpoint, params={"requested_at": requested_at}).json()
+    assert before["status"] == "done"
+    assert "/thumbnail/pkg-punch-L1-1.png?v=" in before["thumbnail_url"]
+    # 輪詢回的網址跟頁面上那張一模一樣 → 前端據此知道「還沒換」，不會宣稱已更新
+    assert f'src="{before["thumbnail_url"]}"' in board.text
+
+    # 圖檔晚一點才到：同一份配方，網址要變
+    png.write_bytes(png.read_bytes() + b"-rendered-again")
+    after = client.get(endpoint, params={"requested_at": requested_at}).json()
+    assert after["thumbnail_url"] != before["thumbnail_url"]
+    assert (
+        f'src="{after["thumbnail_url"]}"' in client.get("/bridge/packaging/20260723-xieboran").text
+    )
+
+
+def test_gate_only_host_admits_it_cannot_see_progress(
+    client, vault_with_cutouts, monkeypatch, tmp_path
+):
+    """這台從來沒有 watcher 回報過＝只是 gate，出圖在桌機——不准講「沒有人在出圖」。
+
+    修修 2026-12-11 存完配方對著那句話等；桌機其實 13 秒後就接手、55 秒出完。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+
+    monkeypatch.setattr(
+        pkg_module, "_render_watcher_state_path", lambda: tmp_path / "missing-state.json"
+    )
+    assert _compose(client, package_rank="1").status_code == 303
+    requested_at = _saved_req(vault_with_cutouts)["requested_at"]
+    endpoint = "/bridge/packaging/20260723-xieboran/render-status/punch-L1/1"
+
+    body = client.get(endpoint, params={"requested_at": requested_at}).json()
+
+    assert body["status"] == "queued"
+    assert body["attended"] is None
+    assert "桌機" in body["message"]
+    assert "沒有人在出圖" not in body["message"]
+
+
+def test_render_host_with_a_dead_watcher_still_warns(
+    client, vault_with_cutouts, monkeypatch, tmp_path
+):
+    """這台跑過 watcher 但它不回報了＝真的沒人在出圖，警告要留。"""
+    import thousand_sunny.routers.packaging as pkg_module
+
+    state_path = tmp_path / "render-watcher-state.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "_watchers": {
+                    "*/*/r*": {
+                        "episode_slug": None,
+                        "cut_id": None,
+                        "package_rank": None,
+                        "seen_at": "2026-01-01T00:00:00+00:00",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(pkg_module, "_render_watcher_state_path", lambda: state_path)
+    assert _compose(client, package_rank="1").status_code == 303
+    requested_at = _saved_req(vault_with_cutouts)["requested_at"]
+    endpoint = "/bridge/packaging/20260723-xieboran/render-status/punch-L1/1"
+
+    body = client.get(endpoint, params={"requested_at": requested_at}).json()
+
+    assert body["status"] == "queued"
+    assert body["attended"] is False
+    assert "沒有人在出圖" in body["message"]
+
+
 # ---------------------------------------------------------------------------
 # 橘框詞打錯不能默默消失（2026-09-14 修修：「我無法點選『橘框』這個圖層」）
 # ---------------------------------------------------------------------------
