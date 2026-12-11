@@ -369,6 +369,13 @@ render → `occlusion_check` 兩輪內插收斂 → `face_measure render` gate �
 `rendered_png` 與該 rank 的 package 縮圖。**強表情素材要先備好**（見下節），
 否則他在 gate 上只能從弱表情裡挑。
 
+**眼線預設 y=250px（`EYE_TARGET_PX`，2026-12-11 從 307 改）**：頭高鎖 468px 時，頭頂大約落在
+離上緣 15–25px。修修 2026-12-11（20261208 張旭嵐）：「你的 headspace 都留太多了，你把預設改
+一下」——那一集三張封面照 307 出，頭頂離上緣 60–95px，他把封面 1、2 的兩個人都往上拖。
+250 取自他在 gate 上手調過的 14 張完整節目封面（12 集）：眼線中位數 host 248／guest 254，
+頭頂離上緣 14／19px。初次交付（attach 前的那次 render）用同一個值，不要另外帶 307。
+單集要調：`<packaging>/geometry.json` 的 `eye_target`，或 `--eye-target`。
+
 ### Step 4.8 — 長 highlight composition receipt（沒有就不能 Approve）
 
 每一張長 highlight 必須用 `thumbnail_reaction` render；composition 會透過 loopback callback
