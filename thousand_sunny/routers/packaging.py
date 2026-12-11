@@ -150,6 +150,26 @@ def _render_watcher_state_path() -> Path:
     return Path(__file__).resolve().parents[2] / "logs" / "render-watcher-state.json"
 
 
+def _thumbnail_url(episode_slug: str, thumbnail_png: str) -> str:
+    """Package 封面的網址；`?v=` 跟著**這台機器上那個圖檔本身**變（mtime＋大小）。
+
+    2026-12-11（20261208 張旭嵐）修修在 gate 存配方後，桌機 55 秒就照他的位置出好圖，
+    他那一頁卻一直是舊圖。原本的版本號取自配方的 `requested_at`／watcher 的
+    `rendered_at`，跟圖檔無關——gate 與出圖不在同一台時，`packages.json`（19 KB）比
+    PNG（1 MB）先同步到：頁面看到配方檔就宣布完成、用那個版本號抓了一次，抓到的還是
+    舊圖，而版本號之後不會再變，舊圖就被瀏覽器記在「新版」網址底下。
+    版本跟著圖檔走，圖一到網址就變。整頁載入時的 `<img>` 也用這個，不再是無版本的網址。
+    """
+    try:
+        stat = (get_vault_path() / thumbnail_png).stat()
+        seed = f"{stat.st_mtime_ns}:{stat.st_size}"
+    except OSError:
+        seed = "missing"
+    version = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
+    filename = quote(Path(thumbnail_png).name, safe="")
+    return f"/bridge/packaging/{quote(episode_slug, safe='')}/thumbnail/{filename}?v={version}"
+
+
 def _same_requested_at(left: str, right: str) -> bool:
     """Compare ISO timestamps while accepting the equivalent Z/+00:00 spelling."""
     try:
@@ -635,6 +655,7 @@ def _board_context(episode_slug: str) -> dict:
                     # 卡片顯示的是這包「配方裡選的那條標題」，不是 package 編號同號的標題
                     # ——修修 2026-12-04（20261128 毛巾）在封面 1 選了標題 #4，卡片還是 #1。
                     "title": titles_by_rank.get(_package_title_rank(package, editor_recipe)),
+                    "thumbnail_url": _thumbnail_url(episode_slug, package.thumbnail_png),
                     "editor_recipe": editor_recipe,
                     "recipe_state": _recipe_render_state(
                         package.render_recipe, package.thumbnail_png
@@ -1699,6 +1720,16 @@ async def packaging_center_visual(
 _WATCHER_STALE_SEC = 120
 
 
+def _host_has_run_a_watcher(state: dict) -> bool:
+    """這台機器的狀態檔裡有沒有任何 watcher 回報過（不管現在還活不活著）。
+
+    有＝這台是出圖機，watcher 沒回報就是掛了，要講「沒有人在出圖」。
+    沒有＝這台只是 gate（VPS），進度記在別台，這裡本來就看不到。
+    """
+    watchers = state.get("_watchers")
+    return isinstance(watchers, dict) and bool(watchers)
+
+
 def _watcher_covering(state: dict, episode_slug: str, cut_id: str, package_rank: int) -> str | None:
     """有沒有一支還活著的 watcher 守備這個 package？回它最後回報的時間，或 None。
 
@@ -1843,7 +1874,18 @@ async def packaging_render_status(
         # 別的 cut 上，這支永遠不會被撿走。動畫還讓人以為正在處理。
         watching = _watcher_covering(state, episode_slug, cut_id, package_rank)
         attended = watching is not None
-        if watching is None:
+        if watching is None and not _host_has_run_a_watcher(state):
+            # 這台從來沒有 watcher 回報過＝它只是 gate，出圖在別台（桌機）。出圖進度只記在
+            # 跑 watcher 那台的 logs/ 裡，這台讀不到——所以「沒有人在出圖」是這台不知道，
+            # 不是真的沒人。2026-12-11 修修存完配方就是對著那句話等，桌機其實 13 秒後就
+            # 接手了。不知道就說不知道：attended 給 None，前端不放會動的進度條。
+            attended = None
+            message = "配方已存。出圖在桌機進行，這裡看不到進度；出完圖同步回來，下面的封面會自己換"
+            error_detail = (
+                f"這台的 render watcher 狀態檔沒有任何 watcher 回報過（{state_path}）。"
+                "出圖進度只記在跑 scripts/render_watcher.py 的那台機器上。"
+            )
+        elif watching is None:
             # 警告本身要留——它在說「你按了也不會有事發生」。但「去起一支 watcher」
             # 的對象不是站在 gate 前面的修修，指令搬進技術細節（2026-09-14 盤點）。
             message = "配方已存，但現在沒有人在出圖——這支不會自己動起來"
@@ -1887,12 +1929,9 @@ async def packaging_render_status(
 
     thumbnail_url = None
     if status == "done":
-        version_seed = str(row.get("rendered_at") or expected) if row else expected
-        version = hashlib.sha1(version_seed.encode("utf-8")).hexdigest()[:12]
-        filename = quote(Path(package.thumbnail_png).name, safe="")
-        thumbnail_url = (
-            f"/bridge/packaging/{quote(episode_slug, safe='')}/thumbnail/{filename}?v={version}"
-        )
+        # 版本跟著圖檔走，不跟著配方走（見 _thumbnail_url）。配方說出完了、圖檔還沒同步到
+        # 這台時，這裡回的網址會跟頁面上那張一樣——前端據此知道「還沒換」，繼續等。
+        thumbnail_url = _thumbnail_url(episode_slug, package.thumbnail_png)
     # 進度（queued/running/done/failed）講的是「桌機端這一輪做到哪」，配方三態講的
     # 是「現有封面配不配得上這份配方」。兩者必須由同一次讀檔算出來，否則進度條寫著
     # 「新封面已完成」、旁邊的狀態卻還停在「尚未出圖」，人不知道要信哪一個。
