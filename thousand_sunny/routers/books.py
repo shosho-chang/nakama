@@ -50,7 +50,9 @@ from shared.book_storage import (
     list_books,
     read_book_blob,
     read_cover_blob,
+    set_has_original,
     store_book_files,
+    store_original_file,
 )
 from shared.book_storage import (
     delete_book as delete_book_row,
@@ -58,6 +60,7 @@ from shared.book_storage import (
 from shared.config import get_vault_path
 from shared.epub_metadata import MalformedEPUBError, extract_metadata
 from shared.epub_sanitizer import EPUBStructureError, sanitize_epub
+from shared.epub_text import EPUBTextError, extract_text
 from shared.log import get_logger
 from shared.schemas.books import Book, BookProgress
 from shared.source_mode import Mode, detect_book_mode
@@ -479,6 +482,60 @@ async def delete_book_endpoint(book_id: str, nakama_auth: str | None = Cookie(No
 
     logger.info("deleted book %s", book_id)
     return {"ok": True}
+
+
+# 驗證補上的原檔是否可解析時，只需抽一小段文字確認「有內容」，不必攤平整本書。
+_ORIGINAL_PROBE_CHARS = 2000
+
+
+@router.post("/api/books/{book_id}/original")
+async def add_book_original(
+    book_id: str,
+    original: UploadFile | None = File(None),
+    _auth=Depends(require_auth_or_key),
+):
+    """替已上傳的書補（或替換）英文原檔 EPUB。
+
+    只寫 ``original.epub`` 並把 ``has_original`` 原地改成 True；對照本
+    (bilingual.epub)、``book_version_hash``、``mode``、封面、劃線與閱讀進度一律不動。
+    補上之後 ``shared.book_raw`` 的 ingest 就會改讀英文原檔。
+    """
+    try:
+        book = get_book(book_id)
+    except BookStorageError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    if book is None:
+        raise HTTPException(404, detail=f"book not found: {book_id}")
+
+    blob = await original.read() if original is not None else b""
+    if not blob:
+        raise HTTPException(400, detail="沒有收到檔案：請選一個英文原檔 EPUB")
+
+    # 用 ingest 實際會走的 extract_text 驗證——能抽出文字才代表 ingest 讀得動這份原檔。
+    try:
+        probe = extract_text(blob, max_chars=_ORIGINAL_PROBE_CHARS)
+    except EPUBTextError as exc:
+        raise HTTPException(400, detail=f"不是可解析的 EPUB：{exc}") from exc
+    except Exception as exc:  # noqa: BLE001 — zip 內缺 OPF、壓縮格式壞掉等都是使用者檔案的問題
+        raise HTTPException(400, detail=f"不是可解析的 EPUB：{type(exc).__name__}") from exc
+    if not probe.strip():
+        raise HTTPException(
+            400,
+            detail="這份 EPUB 抽不出任何文字（可能是純圖片或有 DRM 加密），ingest 無法使用",
+        )
+
+    try:
+        store_original_file(book_id, blob)
+    except BookStorageError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    set_has_original(book_id, True)
+    logger.info(
+        "attached original EPUB to book %s (replaced=%s, %d bytes)",
+        book_id,
+        book.has_original,
+        len(blob),
+    )
+    return {"ok": True, "has_original": True}
 
 
 @router.get("/api/books/{book_id}/file")

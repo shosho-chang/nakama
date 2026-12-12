@@ -58,6 +58,11 @@ from shared.utils import extract_frontmatter
 # ---------------------------------------------------------------------------
 
 MAX_CANDIDATES = 7  # P-1 上限（超過留給明天，不淹沒人）
+# 整本提案（ingest 完成「當下」，見 build_source_candidates）每批送進 P-1 的 item 數。
+# 書本被 collect_yesterday_items 整批排除在每日流之外 → 對書本沒有「明天」，所以整本
+# 提案不套 MAX_CANDIDATES，改成分批（每批上限 = 該批 item 數）把全部劃線都看過。
+# 每批 ~20 條：輸出候選 JSON（中文 why/quote）不至於撐爆 _ask_p1_llm 的 max_tokens。
+SOURCE_BATCH_SIZE = 20
 MAX_EDGES_PER_GROUP = 3  # P-2 每方向上限（寧缺勿濫）
 FTS_TOP_K = 6  # 每條候選 FTS5 撈幾張既有卡進 P-2
 RELATED_POOL_TOP_K = 8  # 卡片畫布中圈 FTS pool 上限（N527 / 規格 v1 §3）
@@ -397,8 +402,21 @@ def _has_strong_signal(note: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _build_p1_prompt(items: list[dict], index_text: str, max_candidates: int) -> str:
-    """組 P-1 prompt（Prompt 規格 v0.1 §2，逐字照搬模板）。"""
+def _build_p1_prompt(
+    items: list[dict],
+    index_text: str,
+    max_candidates: int,
+    *,
+    scope_label: str | None = None,
+    batch: tuple[int, int] | None = None,
+) -> str:
+    """組 P-1 prompt（Prompt 規格 v0.1 §2，逐字照搬模板）。
+
+    ``scope_label=None`` = 每日流（範圍「昨天的閱讀痕跡」，原文不動）。給了
+    ``scope_label``（如「整本書」「整支影片」）= ingest 完成當下的整本提案：範圍改成
+    「這個來源（…）的全部閱讀痕跡」，上限說明不再提「留給明天」（整本提案沒有明天）。
+    ``batch=(i, n)`` 標示這是第 i/n 批，讓 LLM 知道其餘劃線另批處理。
+    """
     anns_lines: list[str] = []
     for it in items:
         anns_lines.append(
@@ -406,9 +424,20 @@ def _build_p1_prompt(items: list[dict], index_text: str, max_candidates: int) ->
             f"  引文：{it['quote']}\n"
             f"  note：{it['note'] or '（無 note，純 highlight）'}"
         )
-    annotations_block = "\n".join(anns_lines) if anns_lines else "（昨日無新增 annotation）"
 
-    return f"""任務：從昨天的閱讀痕跡中，挑出「值得 Shosho 寫成永久卡」的候選。
+    if scope_label is None:
+        scope_phrase = "昨天的閱讀痕跡"
+        empty_block = "（昨日無新增 annotation）"
+        cap_clause = f"上限 {max_candidates} 條（超過的\n留給明天，不要淹沒人）"
+    else:
+        scope_phrase = f"這個來源（{scope_label}）的全部閱讀痕跡"
+        empty_block = "（這個來源沒有 annotation）"
+        cap_clause = f"上限 {max_candidates} 條（只挑\n真正值得寫的，不必湊滿上限）"
+    if batch is not None:
+        scope_phrase += f"（第 {batch[0]}/{batch[1]} 批，其餘劃線另批處理）"
+    annotations_block = "\n".join(anns_lines) if anns_lines else empty_block
+
+    return f"""任務：從{scope_phrase}中，挑出「值得 Shosho 寫成永久卡」的候選。
 
 輸入：
 <annotations>
@@ -436,8 +465,7 @@ def _build_p1_prompt(items: list[dict], index_text: str, max_candidates: int) ->
 - source_quote / user_note：原文照錄，不改字。
 - strong_signal：true/false（是否命中規則 1 的強評價訊號）
 
-輸出 JSON array，按優先序排列（強訊號置頂），上限 {max_candidates} 條（超過的
-留給明天，不要淹沒人）。只輸出 JSON，不要其他文字。每個物件欄位：
+輸出 JSON array，按優先序排列（強訊號置頂），{cap_clause}。只輸出 JSON，不要其他文字。每個物件欄位：
 {{"suggested_title": str, "why": str, "anchors": [str], "source_quote": str,
   "user_note": str, "strong_signal": bool}}"""
 
@@ -478,11 +506,14 @@ def build_candidates(
     index_text: str,
     *,
     max_candidates: int = MAX_CANDIDATES,
+    scope_label: str | None = None,
+    batch: tuple[int, int] | None = None,
 ) -> tuple[list[CandidateCard], list[str]]:
     """跑 P-1 → :class:`CandidateCard` list（無 edges，edges 由 P-2 接續填）。
 
     回傳 (candidates, warnings)。LLM 回的 anchor 用來把候選對回原始 item（取 quote/
     note/literature_path）。對不到的 anchor 仍保留為 SourceRef（quote/note 留空）。
+    ``scope_label`` / ``batch`` 原樣轉給 :func:`_build_p1_prompt`（None = 每日流）。
     """
     warnings: list[str] = []
     if not items:
@@ -493,10 +524,16 @@ def build_candidates(
     for it in items:
         by_anchor.setdefault(it["anchor"], it)
 
-    prompt = _build_p1_prompt(items, index_text, max_candidates)
+    prompt = _build_p1_prompt(
+        items, index_text, max_candidates, scope_label=scope_label, batch=batch
+    )
     raw = _ask_p1_llm(prompt)
     if not raw:
-        warnings.append("P-1 回傳空候選（LLM parse 失敗或昨日無可選 annotation）")
+        if scope_label is None:
+            warnings.append("P-1 回傳空候選（LLM parse 失敗或昨日無可選 annotation）")
+        else:
+            where = f"第 {batch[0]}/{batch[1]} 批" if batch else scope_label
+            warnings.append(f"P-1 回傳空候選（{where}：LLM parse 失敗或無可選 annotation）")
         return [], warnings
 
     cards: list[CandidateCard] = []
@@ -569,6 +606,76 @@ def build_candidates(
     for i, card in enumerate(cards):
         card.priority = i
     return cards, warnings
+
+
+def _split_batches(items: list[dict], batch_size: int) -> list[list[dict]]:
+    """把 items 依原順序切成 ceil(n / batch_size) 批，各批大小平均（差至多 1）。
+
+    平均切（71 條 / 20 → 18,18,18,17）而非 20,20,20,11：每批 LLM 負擔相近。順序
+    保留——collect_source_items 依書中順序，相鄰劃線多半同章同概念，同批才合併得到。
+    """
+    n = len(items)
+    if n == 0:
+        return []
+    n_batches = -(-n // max(1, batch_size))  # ceil
+    base, extra = divmod(n, n_batches)
+    out: list[list[dict]] = []
+    start = 0
+    for i in range(n_batches):
+        size = base + (1 if i < extra else 0)
+        out.append(items[start : start + size])
+        start += size
+    return out
+
+
+def build_source_candidates(
+    items: list[dict],
+    index_text: str,
+    *,
+    scope_label: str,
+    batch_size: int = SOURCE_BATCH_SIZE,
+) -> tuple[list[CandidateCard], list[str]]:
+    """整本提案（ingest 完成「當下」）：該來源全部劃線分批跑 P-1 → 彙整候選。
+
+    與每日流 :func:`build_candidates` 的差別：書本不進每日流、沒有「明天」，所以
+    不套 :data:`MAX_CANDIDATES`——items 依 ``batch_size`` 分批，每批上限 = 該批 item
+    數、prompt 範圍用 ``scope_label``（「整本書」「整支影片」）。跨批再用 primary
+    anchor 去重（同 build_candidates 的批內去重精神：同一條劃線只留第一張），最後
+    強訊號置頂、其餘保留批次原序，重編 priority。
+
+    限制：P-1 規則 5「多條劃線指向同一概念 → 合併」只在批內生效；跨批的同概念不會
+    被 LLM 合併（primary anchor 不同），留給人在 KB Review 判斷。
+    """
+    warnings: list[str] = []
+    batches = _split_batches(items, batch_size)
+    total = len(batches)
+    merged: list[CandidateCard] = []
+    for i, chunk in enumerate(batches, start=1):
+        cards, batch_warnings = build_candidates(
+            chunk,
+            index_text,
+            max_candidates=len(chunk),
+            scope_label=scope_label,
+            batch=(i, total) if total > 1 else None,
+        )
+        warnings.extend(batch_warnings)
+        merged.extend(cards)
+
+    # 跨批去重：同一條劃線（primary anchor）只留第一張。
+    seen_keys: set[str] = set()
+    deduped: list[CandidateCard] = []
+    for card in merged:
+        key = (card.source_refs[0].anchor if card.source_refs else "") or card.candidate_id
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        deduped.append(card)
+
+    # 強訊號置頂；同層保留「批次順序 → 批內 priority」（list.sort 穩定）。
+    deduped.sort(key=lambda c: 0 if c.strong_signal else 1)
+    for i, card in enumerate(deduped):
+        card.priority = i
+    return deduped, warnings
 
 
 # ---------------------------------------------------------------------------

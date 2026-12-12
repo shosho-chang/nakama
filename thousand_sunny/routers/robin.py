@@ -33,7 +33,7 @@ from shared.annotation_store import (
     get_annotation_store,
     upgrade_to_v3,
 )
-from shared.book_raw import extract_book_text, prepare_book_raw
+from shared.book_raw import extract_book_text_info, prepare_book_raw
 from shared.book_storage import list_books
 from shared.config import get_agent_config, get_vault_path
 from shared.discard_service import DiscardService
@@ -1217,15 +1217,24 @@ async def estimate_ingest(
     nakama_auth: str | None = Cookie(None),
 ):
     """按 Ingest 前的時長預估（餵確認框）。依 ``source_type`` 解析「摘要實際會吃到的文字」
-    字數 → 段數 → 時間範圍。唯讀:書本走 ``extract_book_text``(不寫 KB/Raw,使用者還沒
-    確認)。回傳 JSON 給 ingest-confirm.js。
+    字數 → 段數 → 時間範圍。唯讀:書本走 ``extract_book_text_info``(不寫 KB/Raw,使用者
+    還沒確認)。回傳 JSON 給 ingest-confirm.js。
+
+    書本超過 ``shared.book_raw`` 的字元上限會被截斷 → 回 ``truncated=True`` +
+    ``full_char_count``（截斷前原長度），``detail`` 加註只讀前幾 %，確認框顯示警示。
+    非書本來源不截斷：``truncated=False``、``full_char_count == char_count``。
     """
     if not check_auth(nakama_auth):
         raise HTTPException(403)
 
+    truncated = False
+    full_char_count: int | None = None
     try:
         if source_type == "book":
-            _title, _author, text = await asyncio.to_thread(extract_book_text, source_id)
+            info = await asyncio.to_thread(extract_book_text_info, source_id)
+            text = info.text
+            truncated = info.truncated
+            full_char_count = info.full_char_count
         elif source_type == "video":
             videos_dir = get_vault_path() / "KB" / "Raw" / "Videos"
             raw_md = videos_dir / f"{source_id}.md"
@@ -1244,6 +1253,8 @@ async def estimate_ingest(
         raise HTTPException(422, detail=f"這本書無法抽取文字：{exc}") from exc
 
     char_count = len(text)
+    if full_char_count is None:
+        full_char_count = char_count
     n_chunks = 1
     if char_count > pipeline.LARGE_DOC_THRESHOLD:
         from agents.robin.chunker import chunk_document
@@ -1253,9 +1264,17 @@ async def estimate_ingest(
     est = estimate_ingest_seconds(char_count, n_chunks=n_chunks)
     size = f"{char_count / 10000:.1f} 萬字" if char_count >= 10000 else f"{char_count} 字"
     detail = f"{size}，分 {n_chunks} 段" if est["is_large"] else size
+    read_percent = 100
+    if truncated:
+        # 無條件捨去：寧可說「只讀前 76%」也不要四捨五入成看起來沒差的數字。
+        read_percent = char_count * 100 // full_char_count
+        detail += f"（超過上限，只讀前 {read_percent}%）"
     return {
         "ok": True,
         "char_count": char_count,
+        "full_char_count": full_char_count,
+        "truncated": truncated,
+        "read_percent": read_percent,
         "n_chunks": est["n_chunks"],
         "is_large": est["is_large"],
         "low_seconds": est["low_seconds"],
@@ -1265,12 +1284,24 @@ async def estimate_ingest(
     }
 
 
-async def _propose_source_cards(annotation_slug: str) -> bool:
+# 整本提案 P-1 prompt 的範圍說明（「這個來源（整本書）的全部閱讀痕跡」）。
+_PROPOSE_SCOPE_LABELS = {
+    "book": "整本書",
+    "video": "整支影片",
+    "article": "整篇文章",
+    "paper": "整篇論文",
+}
+
+
+async def _propose_source_cards(annotation_slug: str, source_type: str = "") -> bool:
     """Ingest 完成「當下」：從這個來源的劃線生永久卡候選 → 寫進收件匣（KB Review 顯示）。
 
     取代舊「隔天每日流才提案書本」的時間差（修修回饋 item 6）。三來源共用：書
     slug=book_id、影片 slug=youtube_{id}、文章通常無 annotation 檔 → 回 False（KB
     Review 退回 adhoc 開卡）。Best-effort——提案失敗不沉已完成的 ingest；回傳是否有候選。
+
+    整本的全部劃線都要看過：書本不進每日流、沒有「明天」，所以不套每日流的 7 張上限，
+    改走 ``build_source_candidates``（分批 P-1 + 跨批去重）。
     """
     if not annotation_slug:
         return False
@@ -1279,7 +1310,7 @@ async def _propose_source_cards(annotation_slug: str) -> bool:
             _local_today,
             _now,
             _read_index_text,
-            build_candidates,
+            build_source_candidates,
             collect_source_items,
         )
         from shared import candidate_inbox  # noqa: PLC0415
@@ -1289,7 +1320,12 @@ async def _propose_source_cards(annotation_slug: str) -> bool:
         if not items:
             return False
         index_text = await asyncio.to_thread(_read_index_text, vault)
-        cards, _warnings = await asyncio.to_thread(build_candidates, items, index_text)
+        scope_label = _PROPOSE_SCOPE_LABELS.get(source_type, "整個來源")
+        cards, warnings = await asyncio.to_thread(
+            build_source_candidates, items, index_text, scope_label=scope_label
+        )
+        for w in warnings:
+            logger.warning("ingest 完成提案（%s）：%s", annotation_slug, w)
         today_iso = _local_today(_now()).isoformat()
         produced = False
         for card in cards:
@@ -1557,7 +1593,9 @@ async def events(session_id: str, nakama_auth: str | None = Cookie(None)):
                     # 文章從 Inbox 丟進來、沒劃線 → 無候選 → 退回 adhoc 開卡。
                     yield sse("phase", {"step": 4, "total": 4})
                     yield sse("status", {"msg": "正在整理開永久卡的建議..."})
-                    produced = await _propose_source_cards(sess.get("annotation_slug", ""))
+                    produced = await _propose_source_cards(
+                        sess.get("annotation_slug", ""), sess.get("source_type", "")
+                    )
 
                     sess["source_slug"] = slug
                     if produced:
