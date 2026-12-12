@@ -78,6 +78,14 @@
         </div>
         {% endif %}
 
+        {# 貼文封面（1080×1080）：出過圖就放小圖，點下去到調整頁 #}
+        <dl class="spr-angle spr-cover">
+          <div><dt>封面</dt><dd>
+            {% if cover_version %}<a href="/bridge/social-cover/{{ episode | urlencode }}"><img src="/bridge/social-cover/{{ episode | urlencode }}/cover.png?small=1&amp;v={{ cover_version }}" alt="貼文封面" width="120" height="120" loading="lazy"></a>{% endif %}
+            <a class="sho-lk" href="/bridge/social-cover/{{ episode | urlencode }}">{{ '調整封面' if cover_version else '排封面' }}</a>
+          </dd></div>
+        </dl>
+
         <dl class="spr-angle">
           {% if brief %}
             <div><dt>主軸</dt><dd>{{ brief.chosen or '—' }}</dd></div>
