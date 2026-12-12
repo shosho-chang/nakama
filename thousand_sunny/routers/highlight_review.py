@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -479,10 +480,16 @@ def _load_finished_manifest(episode_slug: str) -> dict[str, Any]:
     }
 
 
-def _load_review_manifest(episode_slug: str, review_format: str) -> dict[str, Any]:
-    """Short 走 run_short_review 的 packet；長片走 v3 current Release。"""
+def _load_review_manifest(
+    episode_slug: str, review_format: str, *, reuse_file_hashes: bool = False
+) -> dict[str, Any]:
+    """Short 走 run_short_review 的 packet；長片走 v3 current Release。
+
+    `reuse_file_hashes` 只給預覽影片用（見 `_preview_file_sha256`）。長片的 manifest 讀的是
+    Plan Record 裡記好的雜湊，不讀成品檔，所以只有 short 用得到。
+    """
     if review_format == "short":
-        return _load_short_finished_manifest(episode_slug)
+        return _load_short_finished_manifest(episode_slug, reuse_file_hashes=reuse_file_hashes)
     manifest = _load_finished_manifest(episode_slug)
     cuts = [cut for cut in manifest["cuts"] if cut["format"] == review_format]
     if not cuts:
@@ -522,20 +529,24 @@ def _short_event_display(event: dict[str, Any], lane: str) -> str:
     return note or slug or str(event.get("type") or "未命名元件")
 
 
-def _artifact_receipt(path: Path, *, duration_seconds: float | None = None) -> dict[str, Any]:
+def _artifact_receipt(
+    path: Path, *, duration_seconds: float | None = None, reuse_file_hashes: bool = False
+) -> dict[str, Any]:
     if not path.is_file():
         raise _manifest_error(f"artifact is missing: {path}")
     receipt: dict[str, Any] = {
         "path": str(path),
         "bytes": path.stat().st_size,
-        "sha256": _file_sha256(path),
+        "sha256": _preview_file_sha256(path) if reuse_file_hashes else _file_sha256(path),
     }
     if duration_seconds is not None:
         receipt["duration_seconds"] = duration_seconds
     return receipt
 
 
-def _load_short_finished_manifest(episode_slug: str) -> dict[str, Any]:
+def _load_short_finished_manifest(
+    episode_slug: str, *, reuse_file_hashes: bool = False
+) -> dict[str, Any]:
     """Build a content-addressed short review inventory from run_short_review receipts."""
     episode_dir = _episode_dir(episode_slug)
     review_dir = episode_dir / "highlights" / "review"
@@ -620,9 +631,17 @@ def _load_short_finished_manifest(episode_slug: str) -> dict[str, Any]:
                 "title": title,
                 "format": "short",
                 "artifacts": {
-                    "preview": _artifact_receipt(preview_path, duration_seconds=duration),
-                    "subtitles": _artifact_receipt(subtitles_path),
-                    "review_events": _artifact_receipt(events_path),
+                    "preview": _artifact_receipt(
+                        preview_path,
+                        duration_seconds=duration,
+                        reuse_file_hashes=reuse_file_hashes,
+                    ),
+                    "subtitles": _artifact_receipt(
+                        subtitles_path, reuse_file_hashes=reuse_file_hashes
+                    ),
+                    "review_events": _artifact_receipt(
+                        events_path, reuse_file_hashes=reuse_file_hashes
+                    ),
                 },
                 "components": components,
                 "review_components": review_components,
@@ -657,7 +676,11 @@ def _load_short_finished_manifest(episode_slug: str) -> dict[str, Any]:
 
 
 def _safe_artifact_path(
-    manifest: dict[str, Any], cut_id: str, artifact_name: str
+    manifest: dict[str, Any],
+    cut_id: str,
+    artifact_name: str,
+    *,
+    reuse_file_hashes: bool = False,
 ) -> tuple[Path, dict]:
     cut = next((row for row in manifest["cuts"] if row["cut_id"] == cut_id), None)
     if cut is None:
@@ -687,7 +710,8 @@ def _safe_artifact_path(
         raise HTTPException(
             status_code=409, detail=f"{artifact_name} file size does not match manifest"
         )
-    if _file_sha256(path) != artifact["sha256"]:
+    actual_sha256 = _preview_file_sha256(path) if reuse_file_hashes else _file_sha256(path)
+    if actual_sha256 != artifact["sha256"]:
         raise HTTPException(
             status_code=409, detail=f"{artifact_name} sha256 does not match manifest"
         )
@@ -704,12 +728,67 @@ def _feedback_path(manifest: dict[str, Any]) -> Path:
     return manifest["_review_dir"] / filename
 
 
+# ── 成品審核的預覽影片：檔案沒變就沿用上一次算出來的雜湊 ─────────────────────────
+# 預覽影片的每個請求都要把整支檔案讀一遍算雜湊（短片審核包還會把每一支都算一遍）。瀏覽器播
+# 影片、每拖一下時間軸都送一個新的 Range 請求，所以每拖一下就重算一次。
+#
+# 所以每次完整算完，記下那個檔案當下的（大小, 修改時間）與雜湊。預覽影片的請求在這兩個都
+# 沒變時沿用；變了、或這個 process 還沒算過，照樣完整算一次。
+#
+# 只有預覽影片走這條（`reuse_file_hashes=True`）。審核頁、字幕、存檔與核准每次都完整算——
+# 「大小與修改時間都沒變」不等於「內容沒變」，那個差距只留在預覽播放上。
+_remembered_file_hashes: dict[str, tuple[tuple[int, int], str]] = {}
+_remembered_file_hashes_lock = threading.Lock()
+# 冷啟動時瀏覽器會同時送好幾個 Range 請求：只讓一個去算，其他的等它算完再沿用
+_preview_hashing_lock = threading.Lock()
+
+
+def _file_stamp(path: Path) -> tuple[str, tuple[int, int]] | None:
+    """（記這個檔案用的名字, (大小, 修改時間)）；讀不到就回 None（沒有東西可以沿用）。"""
+    try:
+        status = path.stat()
+        return str(path.resolve()), (status.st_size, status.st_mtime_ns)
+    except OSError:
+        return None
+
+
 def _file_sha256(path: Path) -> str:
+    """把整個檔案讀一遍算雜湊。每次呼叫都真的算。"""
+    # 先記下開始讀之前的樣子：讀到一半檔案被換掉的話，記住的是舊樣子，下一個請求會重算
+    stamp = _file_stamp(path)
     digest = hashlib.sha256()
     with path.open("rb") as source:
         while chunk := source.read(1024 * 1024):
             digest.update(chunk)
-    return digest.hexdigest()
+    value = digest.hexdigest()
+    if stamp is not None:
+        name, state = stamp
+        with _remembered_file_hashes_lock:
+            _remembered_file_hashes[name] = (state, value)
+    return value
+
+
+def _remembered_file_sha256(path: Path) -> str | None:
+    stamp = _file_stamp(path)
+    if stamp is None:
+        return None
+    name, state = stamp
+    with _remembered_file_hashes_lock:
+        remembered = _remembered_file_hashes.get(name)
+    if remembered is None or remembered[0] != state:
+        return None
+    return remembered[1]
+
+
+def _preview_file_sha256(path: Path) -> str:
+    """只給預覽影片用：檔案沒變就沿用上一次完整算出來的雜湊，否則完整算一次。"""
+    value = _remembered_file_sha256(path)
+    if value is not None:
+        return value
+    with _preview_hashing_lock:
+        # 等鎖的這段時間，前一個請求可能已經算完了
+        value = _remembered_file_sha256(path)
+        return value if value is not None else _file_sha256(path)
 
 
 def _read_finished_feedback(manifest: dict[str, Any]) -> dict[str, Any]:
@@ -1184,16 +1263,18 @@ async def finished_review_board(
 
 
 @page_router.get("/{episode_slug}/finished/media/{cut_id}")
-async def finished_review_media(
+def finished_review_media(
     episode_slug: str,
     cut_id: str,
     review_format: str = Query("long", alias="format"),
     nakama_auth: str | None = Cookie(None),
 ) -> FileResponse:
+    # 刻意不是 async：需要重算的那一次要把整支預覽讀完，FastAPI 會把一般函式丟到執行緒池跑；
+    # 寫成 async 的話那段時間整個 Bridge 都不回應別的請求。
     _require_auth(nakama_auth)
     review_format = _review_format(review_format)
-    manifest = _load_review_manifest(episode_slug, review_format)
-    path, _ = _safe_artifact_path(manifest, cut_id, "preview")
+    manifest = _load_review_manifest(episode_slug, review_format, reuse_file_hashes=True)
+    path, _ = _safe_artifact_path(manifest, cut_id, "preview", reuse_file_hashes=True)
     if path.suffix.lower() != ".mp4":
         raise HTTPException(status_code=422, detail="preview artifact must be an mp4")
     return FileResponse(path, media_type="video/mp4")

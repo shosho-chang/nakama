@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import inspect
 import json
+import os
 import re
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -749,3 +753,262 @@ def test_a_rewritten_chapter_card_shows_the_old_text_and_the_new_text(
     assert "退休不會解脫<" in body or "退休不會解脫\n" in body or "退休不會解脫 " in body
     assert "改寫" in body
     assert "03:00.000" in body
+
+
+# ── 預覽影片：檔案沒變就沿用上一次算出來的雜湊 ─────────────────────────────────
+# 瀏覽器播影片、每拖一下時間軸都送一個新的 Range 請求；每個請求都把整支預覽重讀一遍算
+# 雜湊的話，每拖一下就等一次。只有預覽影片可以沿用——審核頁、字幕、存檔與核准照舊完整算。
+
+_SHORT_EPISODE_URL = "/bridge/highlights/20260721%20%E9%84%AD%E5%9C%8B%E5%A8%81/finished"
+
+
+def _count_full_reads(monkeypatch: pytest.MonkeyPatch, review_module) -> list[Path]:
+    """把「整個檔案讀一遍算雜湊」包起來；回傳的清單每完整讀一次就多一筆。"""
+    real = review_module._file_sha256
+    read: list[Path] = []
+
+    def counted(path: Path) -> str:
+        read.append(Path(path))
+        return real(path)
+
+    monkeypatch.setattr(review_module, "_file_sha256", counted)
+    return read
+
+
+def _v3_preview(episode: Path) -> Path:
+    return episode / "highlights" / "review" / "value-L03" / "value-L03.mp4"
+
+
+def _v3_media(client: TestClient, episode: Path, **kwargs):
+    return client.get(
+        f"/bridge/highlights/{episode.name}/finished/media/value-L03",
+        cookies=_auth_cookie(),
+        **kwargs,
+    )
+
+
+def test_v3_preview_media_reads_the_whole_file_once_then_reuses_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    episode = tmp_path / "20260805 林之晨"
+    inspection, _ = _ready_inspection(episode)
+    client, _, review_module = _client(monkeypatch, tmp_path, inspection)
+    read = _count_full_reads(monkeypatch, review_module)
+
+    for start in (0, 100, 200):
+        response = _v3_media(client, episode, headers={"Range": f"bytes={start}-{start + 9}"})
+        assert response.status_code == 206
+
+    assert read == [_v3_preview(episode).resolve()]
+
+
+def test_v3_preview_media_reads_again_once_the_file_is_touched(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    episode = tmp_path / "20260805 林之晨"
+    inspection, _ = _ready_inspection(episode)
+    client, _, review_module = _client(monkeypatch, tmp_path, inspection)
+    read = _count_full_reads(monkeypatch, review_module)
+    preview = _v3_preview(episode)
+    assert _v3_media(client, episode).status_code == 200
+
+    # 內容與大小都一樣，只有修改時間變了：不能假設內容沒變
+    before = preview.stat()
+    os.utime(preview, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+
+    assert _v3_media(client, episode).status_code == 200
+    assert len(read) == 2
+    # 算過新的樣子之後，又可以沿用
+    assert _v3_media(client, episode).status_code == 200
+    assert len(read) == 2
+
+
+def test_v3_preview_media_refuses_a_preview_whose_bytes_no_longer_match_the_release(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    episode = tmp_path / "20260805 林之晨"
+    inspection, _ = _ready_inspection(episode)
+    client, _, review_module = _client(monkeypatch, tmp_path, inspection)
+    read = _count_full_reads(monkeypatch, review_module)
+    preview = _v3_preview(episode)
+    assert _v3_media(client, episode).status_code == 200
+
+    before = preview.stat()
+    preview.write_bytes(b"x3-preview" * 40)  # 跟原本一樣 400 bytes
+    os.utime(preview, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+
+    response = _v3_media(client, episode)
+    assert response.status_code == 409
+    assert "preview sha256 does not match manifest" in response.text
+    # 沿用的是「這個檔案現在的雜湊」，不是「上次驗過了」：再問一次還是拒絕
+    assert _v3_media(client, episode).status_code == 409
+    assert len(read) == 2
+
+
+def _save_draft(client: TestClient, episode: Path, current: Path):
+    return client.post(
+        f"/bridge/highlights/{episode.name}/finished/review",
+        cookies=_auth_cookie(),
+        data={
+            "manifest_sha256": hashlib.sha256(current.read_bytes()).hexdigest(),
+            "submit_action": "save_draft",
+            "selected_cut_id": "value-L03",
+            "cut_status__value-L03": "needs_changes",
+            "cut_feedback__value-L03": "Hero title 必須精準。",
+        },
+        follow_redirects=False,
+    )
+
+
+def test_saving_reads_every_preview_in_full_even_right_after_playback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    episode = tmp_path / "20260805 林之晨"
+    inspection, current = _ready_inspection(episode)
+    client, _, review_module = _client(monkeypatch, tmp_path, inspection)
+    read = _count_full_reads(monkeypatch, review_module)
+    preview = _v3_preview(episode).resolve()
+    assert _v3_media(client, episode).status_code == 200
+    assert read.count(preview) == 1
+
+    assert _save_draft(client, episode, current).status_code == 303
+
+    assert read.count(preview) > 1
+
+
+def test_saving_catches_a_swapped_preview_that_playback_cannot_see(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 「大小與修改時間都沒變」不等於「內容沒變」。預覽播放只看前者，所以寫入前的檢查
+    # 不可以沿用：這裡把內容換掉、再把修改時間改回去，存檔必須擋下來。
+    episode = tmp_path / "20260805 林之晨"
+    inspection, current = _ready_inspection(episode)
+    client, _, _ = _client(monkeypatch, tmp_path, inspection)
+    preview = _v3_preview(episode)
+    assert _v3_media(client, episode).status_code == 200
+
+    before = preview.stat()
+    preview.write_bytes(b"x3-preview" * 40)
+    os.utime(preview, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert preview.stat().st_mtime_ns == before.st_mtime_ns
+
+    response = _save_draft(client, episode, current)
+
+    assert response.status_code == 409
+    assert "preview sha256 does not match manifest" in response.text
+    assert not (episode / "highlights" / "review" / "finished_review_feedback.v3.json").exists()
+
+
+def _short_media(client: TestClient, cut_id: str = "KS1", **kwargs):
+    return client.get(
+        f"{_SHORT_EPISODE_URL}/media/{cut_id}?format=short", cookies=_auth_cookie(), **kwargs
+    )
+
+
+def test_short_preview_media_reads_each_packet_file_once_then_none(
+    client, finished_episode, monkeypatch
+):
+    # 短片審核包的清單是現場從檔案算出來的：一個影片請求要過每一支的預覽、字幕、事件檔
+    import thousand_sunny.routers.highlight_review as review_module
+
+    _, episode, _ = finished_episode
+    _write_short_packet(episode, "KS1")
+    _write_short_packet(episode, "KS2")
+    read = _count_full_reads(monkeypatch, review_module)
+
+    for start in (0, 100, 200):
+        response = _short_media(client, headers={"Range": f"bytes={start}-{start + 9}"})
+        assert response.status_code == 206
+    assert _short_media(client, "KS2").status_code == 200
+
+    assert len(read) == 6
+    assert len({path.resolve() for path in read}) == 6
+
+
+def test_short_preview_media_serves_a_rebuilt_preview_after_reading_only_that_file(
+    client, finished_episode, monkeypatch
+):
+    import thousand_sunny.routers.highlight_review as review_module
+
+    _, episode, _ = finished_episode
+    packet = _write_short_packet(episode, "KS1")
+    _write_short_packet(episode, "KS2")
+    read = _count_full_reads(monkeypatch, review_module)
+    assert _short_media(client).status_code == 200
+    del read[:]
+
+    rebuilt = b"rebuilt-short-preview" * 30
+    (packet / "短1_preview.mp4").write_bytes(rebuilt)
+
+    response = _short_media(client)
+    assert response.status_code == 200
+    assert response.content == rebuilt
+    assert [path.resolve() for path in read] == [(packet / "短1_preview.mp4").resolve()]
+
+
+def test_short_page_and_subtitles_still_read_every_file_and_playback_reuses_it(
+    client, finished_episode, monkeypatch
+):
+    # 沿用只給預覽影片；審核頁與字幕每次都完整算。頁面算過的，接下來播影片可以直接用。
+    import thousand_sunny.routers.highlight_review as review_module
+
+    _, episode, _ = finished_episode
+    _write_short_packet(episode, "KS1")
+    _write_short_packet(episode, "KS2")
+    read = _count_full_reads(monkeypatch, review_module)
+
+    for _ in range(2):
+        page = client.get(f"{_SHORT_EPISODE_URL}?format=short", cookies=_auth_cookie())
+        assert page.status_code == 200
+    assert len(read) == 12
+
+    assert _short_media(client).status_code == 200
+    assert len(read) == 12
+
+    subtitles = client.get(
+        f"{_SHORT_EPISODE_URL}/subtitles/KS1?format=short", cookies=_auth_cookie()
+    )
+    assert subtitles.status_code == 200
+    assert len(read) > 12
+
+
+def test_simultaneous_cold_preview_requests_read_the_file_once(tmp_path, monkeypatch):
+    # 播放器一開就會同時送好幾個 Range 請求
+    import thousand_sunny.routers.highlight_review as review_module
+
+    preview = tmp_path / "preview.mp4"
+    preview.write_bytes(b"cold-preview" * 100)
+    real = review_module._file_sha256
+    reads: list[int] = []
+
+    def slow(path: Path) -> str:
+        reads.append(1)
+        time.sleep(0.2)
+        return real(path)
+
+    monkeypatch.setattr(review_module, "_file_sha256", slow)
+    results: list[str] = []
+    threads = [
+        threading.Thread(target=lambda: results.append(review_module._preview_file_sha256(preview)))
+        for _ in range(6)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert results == [hashlib.sha256(preview.read_bytes()).hexdigest()] * 6
+    assert len(reads) == 1
+
+
+def test_preview_media_route_runs_off_the_event_loop():
+    # 需要重算的那一次要把整支預覽讀完。寫成 async 的話那段時間整個 Bridge 都不回應
+    # （2026-12-12 用合成審核包實測：影片請求進行中 /healthz 等了 0.40 秒）。
+    import thousand_sunny.routers.highlight_review as review_module
+
+    assert not inspect.iscoroutinefunction(review_module.finished_review_media)
