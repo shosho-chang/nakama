@@ -1,5 +1,6 @@
 # Memory Index
 
+- [feedback_remove_unnecessary_verification.md](feedback_remove_unnecessary_verification.md) — **沒有必要的驗證就拿掉，不要在它上面加快取**（修修 2026-12-12：「之前已經講過很多次了」）。慢或卡的驗證先問「必要嗎」：上下游都驗過、中間只是人在看 → 拿掉貴的那部分，留便宜的身分比對；不要先做快取／移到背景／給他挑沿用方案
 - [reference_fluentcrm_newsletter_gmail_clip.md](reference_fluentcrm_newsletter_gmail_clip.md) — **電子報在 Gmail 結尾被截斷＝寄出的 HTML 超過約 102 KB，不是字數上限**（2026-12-11 實測：120.8 KB 被截、併段落到 93.7 KB 就完整）；FluentCRM 區塊編輯器每段固定多 0.8 KB，一般段落抓 60 段內、總量 100 KB 內；含量法（FluentSMTP 紀錄／不寄信重算）與修法（併段落，不刪字）
 - [feedback_launch_resolve_myself.md](feedback_launch_resolve_myself.md) — **需要 Resolve 而它沒在跑：自己 `Start-Process` 開，不要叫修修開、不要停下來等**（修修 2026-12-06 糾正；`resolve-project/SKILL.md` 的「沒開請修修開」已過時）；開完輪詢 scripting 連得上再跑，約 22 秒
 - [feedback_restart_bridge_via_schtasks.md](feedback_restart_bridge_via_schtasks.md) — **在 session 裡重啟本機 Bridge：`restart_thousand_sunny.ps1 -StopOnly` 再 `Start-ScheduledTask Nakama-ThousandSunny`**，不要直接跑重啟腳本——新行程繼承 pipe 讓指令卡住、還被關進 session 的 job object（2026-12-05）
