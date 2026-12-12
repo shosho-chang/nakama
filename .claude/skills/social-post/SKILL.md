@@ -261,5 +261,6 @@ FAIL 一定修掉。WARN 逐條判斷，其中「對話轉播」那一條幾乎�
 
 - 只出 FB 貼文。IG carousel 文案歸 ig-cards。
 - 不改逐字稿、不動 vault、不發布（發布是他在審核頁手動做的）。
+- 不挑圖、不動 `repurpose/images/` 與 `repurpose/images.json`：要發哪幾張圖是他在審核頁的圖片區自己選的。
 - 全程用 subagent，不呼叫付費 API。舊的 `agents/brook/fb_renderer.py` /
   `ig_renderer.py` 已退役，不要呼叫。

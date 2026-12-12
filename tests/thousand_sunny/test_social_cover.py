@@ -301,14 +301,22 @@ class TestPage:
         assert r.status_code == 404 and "找不到集數資料夾" in r.text
         assert client.post(_url("/cover", "20990101 沒有"), json={}).status_code == 404
 
-    def test_review_page_links_to_the_cover_and_shows_it_once_rendered(self, client, episode):
+    def test_review_page_links_to_the_cover_and_lists_it_once_rendered(self, client, episode):
+        # 審核頁的圖片區（JS 畫的）靠頁面裡那段 JSON：封面頁的連結一直在，出過圖才多一張方形封面
         review = f"/bridge/social-post/{quote(EP, safe='')}"
-        html = client.get(review).text
-        assert f'href="{_url()}"' in html and "排封面" in html and "cover.png" not in html
+
+        def boot() -> dict:
+            html = client.get(review).text
+            start = html.index("data-spi-boot>") + len("data-spi-boot>")
+            return json.loads(html[start : html.index("</script>", start)])
+
+        before = boot()
+        assert before["coverHref"] == _url()
+        assert "square-cover" not in [i["id"] for i in before["gallery"]["images"]]
         sc.save_recipe(episode, sc.default_recipe(episode))
         renderer.render_cover(episode, chrome=Path("chrome.exe"), run=_fake_chrome())
-        html = client.get(review).text
-        assert "調整封面" in html and "cover.png?small=1" in html
+        (square,) = [i for i in boot()["gallery"]["images"] if i["id"] == "square-cover"]
+        assert (square["w"], square["h"], square["selected"]) == (1080, 1080, False)
 
     def test_requires_login_when_a_password_is_set(self, monkeypatch, tmp_path, episode):
         monkeypatch.setenv("WEB_PASSWORD", "pw")

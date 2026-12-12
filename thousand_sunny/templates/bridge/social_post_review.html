@@ -78,14 +78,6 @@
         </div>
         {% endif %}
 
-        {# 貼文封面（1080×1080）：出過圖就放小圖，點下去到調整頁 #}
-        <dl class="spr-angle spr-cover">
-          <div><dt>封面</dt><dd>
-            {% if cover_version %}<a href="/bridge/social-cover/{{ episode | urlencode }}"><img src="/bridge/social-cover/{{ episode | urlencode }}/cover.png?small=1&amp;v={{ cover_version }}" alt="貼文封面" width="120" height="120" loading="lazy"></a>{% endif %}
-            <a class="sho-lk" href="/bridge/social-cover/{{ episode | urlencode }}">{{ '調整封面' if cover_version else '排封面' }}</a>
-          </dd></div>
-        </dl>
-
         <dl class="spr-angle">
           {% if brief %}
             <div><dt>主軸</dt><dd>{{ brief.chosen or '—' }}</dd></div>
@@ -130,9 +122,66 @@
       </div>
     </div>
 
+    {# ── 圖片：要發哪幾張、照什麼順序（內容由 bridge-social-post-images.js 畫） ── #}
+    {% if images_boot %}
+    <section class="spr-imgs" aria-label="圖片" data-spi>
+      <div class="spr-imgs-head">
+        <p class="sho-kicker"><span class="sho-kicker-n">[ 001 ]</span> 圖片 <span class="pjd-dl-ep" data-spi-count></span></p>
+        <div class="spr-imgs-acts">
+          <button class="sho-btn sho-btn--ghost" type="button" data-spi-add>加圖</button>
+          <button class="sho-btn sho-btn--ghost" type="button" data-spi-shot hidden>截圖</button>
+          <a class="sho-btn" data-spi-zip>下載</a>
+        </div>
+      </div>
+      <p class="spr-imgs-msg" role="alert" data-spi-msg hidden></p>
+      <ol class="spr-imgs-row spr-imgs-row--on" aria-label="要發的圖" data-spi-on></ol>
+      <ul class="spr-imgs-row spr-imgs-row--off" aria-label="沒選的圖" data-spi-off></ul>
+      <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-spi-file>
+      <script type="application/json" data-spi-boot>{{ images_boot | safe }}</script>
+
+      <dialog class="spr-dlg spr-view" aria-label="看圖" data-spi-view>
+        <div class="spr-dlg-head">
+          <span class="spr-dlg-t" data-spi-view-title></span>
+          <a class="sho-lk" data-spi-view-save>下載</a>
+          <button class="spr-x" type="button" aria-label="關閉" data-spi-close></button>
+        </div>
+        <div class="spr-view-stage">
+          <button class="spr-nav spr-nav--prev" type="button" aria-label="上一張" data-spi-view-prev></button>
+          <img alt="" data-spi-view-img>
+          <button class="spr-nav spr-nav--next" type="button" aria-label="下一張" data-spi-view-next></button>
+        </div>
+      </dialog>
+
+      <dialog class="spr-dlg spr-shot" aria-label="從成片截圖" data-spi-shotdlg>
+        <div class="spr-dlg-head">
+          <span class="spr-dlg-t">從成片截圖</span>
+          <div class="pjd-dl-tabs" role="group" aria-label="字幕" data-spi-srcs>
+            <button type="button" class="pjd-dl-tab" data-spi-src="clean" aria-pressed="true">沒有字幕</button>
+            <button type="button" class="pjd-dl-tab" data-spi-src="subs" aria-pressed="false">有字幕</button>
+          </div>
+          <button class="spr-x" type="button" aria-label="關閉" data-spi-close></button>
+        </div>
+        <div class="spr-shot-body">
+          <div class="spr-shot-main">
+            <video controls preload="none" playsinline data-spi-video></video>
+            <div class="spr-shot-bar">
+              <button class="sho-btn sho-btn--ghost" type="button" aria-label="退一格" data-spi-step="-1">‹ 一格</button>
+              <button class="sho-btn sho-btn--ghost" type="button" aria-label="進一格" data-spi-step="1">一格 ›</button>
+              <span class="spr-shot-tc" data-spi-tc>0:00</span>
+              <button class="sho-btn" type="button" data-spi-grab disabled>截這一格</button>
+            </div>
+            <p class="spr-imgs-msg" role="alert" data-spi-shotmsg hidden></p>
+            <ul class="spr-shot-got" aria-label="這次截的圖" data-spi-got></ul>
+          </div>
+          <ol class="spr-shot-ch" aria-label="章節" data-spi-ch></ol>
+        </div>
+      </dialog>
+    </section>
+    {% endif %}
+
     {# ── 方向：寫之前對過的 brief ── #}
     <section class="spr-brief" aria-label="方向">
-      <p class="sho-kicker"><span class="sho-kicker-n">[ 001 ]</span> 方向
+      <p class="sho-kicker"><span class="sho-kicker-n">[ {{ '002' if images_boot else '001' }} ]</span> 方向
         {%- if brief and brief.date %} <span class="pjd-dl-ep">{{ brief.date }}</span>{% endif %}</p>
       {% if brief %}
         {% for s in brief.sections %}
@@ -176,6 +225,7 @@
   </section>
   </main>
 
+<script src="/static/shosho/bridge-social-post-images.js?v={{ asset_version | default('') }}"></script>
 <script>
 (function () {
   var ZWSP = '​';

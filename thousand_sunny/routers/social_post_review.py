@@ -17,19 +17,27 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Cookie, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import APIRouter, Cookie, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.templating import Jinja2Templates
 
 from shared.config import get_vault_path
 from shared.log import get_logger
 from shared.markdown import render_markdown
 from shared.project_index import list_projects
-from thousand_sunny import episode_deliverables, social_cover
+from thousand_sunny import episode_deliverables
+from thousand_sunny import social_post_images as spi
 from thousand_sunny import social_post_review as spr
 from thousand_sunny.auth import check_auth
 
@@ -52,6 +60,7 @@ def _shosho_asset_version() -> str:
         "bridge-pages.css",
         "bridge-projects.css",
         "bridge-social-post.css",
+        "bridge-social-post-images.js",
         "theme.js",
     ):
         path = static_dir / name
@@ -86,6 +95,20 @@ def _page_url(episode: str) -> str:
 
 def _login(episode: str) -> RedirectResponse:
     return RedirectResponse(f"/login?next={_page_url(episode)}", status_code=302)
+
+
+def _images_boot(episode: str, episode_dir: Path) -> str:
+    """圖片區開頁時要的東西，塞進頁面裡的一段 JSON（圖片區是 JS 畫的）。"""
+    boot = {
+        "base": _page_url(episode),
+        "coverHref": f"/bridge/social-cover/{quote(episode, safe='')}",
+        "gallery": spi.gallery(episode_dir).as_json(),
+        "video": sorted(spi.video_sources(episode_dir)),
+        "chapters": spi.chapters(episode_dir),
+        "maxBytes": spi.MAX_BYTES,
+    }
+    # </script> 不能原樣出現在 inline JSON 裡
+    return json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
 
 
 def _back(episode: str) -> tuple[str, str]:
@@ -123,7 +146,7 @@ def _render(
         "brief": None,
         "published": None,
         "unsaved": unsaved,
-        "cover_version": None,
+        "images_boot": None,
     }
     if episode_dir is None:
         ctx["error_msg"] = error_msg or (
@@ -143,9 +166,9 @@ def _render(
         ctx["diff"] = spr.diff(spr.read_baseline(episode_dir), draft.text)
     ctx["brief"] = spr.read_brief(episode_dir, render_markdown)
     try:
-        ctx["cover_version"] = social_cover.status(episode_dir).get("png_version")
-    except Exception:  # noqa: BLE001 — 封面配方讀不懂不該讓審核頁掛掉
-        logger.exception("social cover status failed: %s", episode_dir)
+        ctx["images_boot"] = _images_boot(episode, episode_dir)
+    except Exception:  # noqa: BLE001 — 圖片區壞掉不該讓人連草稿都看不到
+        logger.exception("social post images failed: %s", episode_dir)
     if row.marked:
         ctx["published"] = {
             "text": row.targets[0].text,
@@ -236,3 +259,136 @@ async def social_post_mark(
         logger.exception("social post mark failed: %s", episode_dir)
         return RedirectResponse(f"{back}?err=mark", status_code=303)
     return RedirectResponse(back, status_code=303)
+
+
+# ── 圖片區（JS 呼叫，回 JSON；沒登入回 401 而不是轉去登入頁） ────────────────────
+
+
+def _api_dir(episode: str, nakama_auth: Optional[str]) -> Path:
+    if not check_auth(nakama_auth):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    episode_dir = _episode_dir(episode)
+    if episode_dir is None:
+        raise HTTPException(status_code=404, detail="episode not found")
+    return episode_dir
+
+
+def _gallery(episode_dir: Path, *, status_code: int = 200, **extra) -> JSONResponse:
+    return JSONResponse({**spi.gallery(episode_dir).as_json(), **extra}, status_code=status_code)
+
+
+@page_router.get("/{episode}/images")
+def social_post_images(episode: str, nakama_auth: str | None = Cookie(None)):
+    return _gallery(_api_dir(episode, nakama_auth))
+
+
+@page_router.get("/{episode}/images/file")
+def social_post_image_file(
+    episode: str,
+    id: str,
+    thumb: int = 0,
+    download: int = 0,
+    nakama_auth: str | None = Cookie(None),
+):
+    image = spi.gallery(_api_dir(episode, nakama_auth)).find(id)
+    if image is None:
+        raise HTTPException(status_code=404, detail="image not found")
+    if thumb:
+        return FileResponse(spi.thumbnail(image), media_type="image/jpeg")
+    return FileResponse(
+        image.path,
+        filename=spi.download_name(image) if download else None,
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@page_router.get("/{episode}/images/download")
+def social_post_images_download(episode: str, nakama_auth: str | None = Cookie(None)):
+    episode_dir = _api_dir(episode, nakama_auth)
+    try:
+        payload = spi.zip_selected(episode_dir)
+    except spi.ImageError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    name = quote(f"{episode_dir.name}-fb-images.zip", safe="")
+    return Response(
+        payload,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"},
+    )
+
+
+@page_router.post("/{episode}/images/upload")
+async def social_post_images_upload(
+    episode: str,
+    files: list[UploadFile] = File(...),
+    shot_at: Optional[float] = Form(None),
+    nakama_auth: str | None = Cookie(None),
+):
+    """收圖：合照（一次可以多張）或一張訪談截圖（``shot_at`` 是成片的第幾秒）。"""
+    episode_dir = _api_dir(episode, nakama_auth)
+    added: list[str] = []
+    errors: list[str] = []
+    for upload in files:
+        name = upload.filename or "image"
+        data = await upload.read(spi.MAX_BYTES + 1)
+        try:
+            added.append(spi.add_image(episode_dir, name, data, shot_at=shot_at).id)
+        except spi.ImageError as error:
+            errors.append(str(error))
+        except OSError:
+            logger.exception("social post image upload failed: %s / %s", episode_dir, name)
+            errors.append(f"「{name}」沒有存成功——集數資料夾現在寫不了。")
+    return _gallery(episode_dir, status_code=200 if added else 400, added=added, errors=errors)
+
+
+async def _json_body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="invalid json") from error
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="invalid json")
+    return body
+
+
+def _change(episode_dir: Path, action) -> JSONResponse:
+    """改清單的動作共用的收尾：做不了就把原因跟現在的清單一起回去，頁面照它重畫。"""
+    try:
+        action()
+    except spi.ImageError as error:
+        return _gallery(episode_dir, status_code=409, errors=[str(error)])
+    except OSError:
+        logger.exception("social post images write failed: %s", episode_dir)
+        return _gallery(episode_dir, status_code=500, errors=["沒有存成功——集數資料夾現在寫不了。"])
+    return _gallery(episode_dir)
+
+
+@page_router.post("/{episode}/images/select")
+async def social_post_images_select(
+    request: Request, episode: str, nakama_auth: str | None = Cookie(None)
+):
+    episode_dir = _api_dir(episode, nakama_auth)
+    selected = (await _json_body(request)).get("selected")
+    if not isinstance(selected, list) or not all(isinstance(i, str) for i in selected):
+        raise HTTPException(status_code=400, detail="selected must be a list of ids")
+    return _change(episode_dir, lambda: spi.save_selection(episode_dir, selected))
+
+
+@page_router.post("/{episode}/images/remove")
+async def social_post_images_remove(
+    request: Request, episode: str, nakama_auth: str | None = Cookie(None)
+):
+    episode_dir = _api_dir(episode, nakama_auth)
+    image_id = (await _json_body(request)).get("id")
+    if not isinstance(image_id, str):
+        raise HTTPException(status_code=400, detail="id required")
+    return _change(episode_dir, lambda: spi.remove_image(episode_dir, image_id))
+
+
+@page_router.get("/{episode}/video")
+def social_post_video(episode: str, src: str = "clean", nakama_auth: str | None = Cookie(None)):
+    """截圖視窗播的成片。``clean`` 沒有字幕（Editorial Master），``subs`` 是 final/ 的成片。"""
+    path = spi.video_sources(_api_dir(episode, nakama_auth)).get(src)
+    if path is None:
+        raise HTTPException(status_code=404, detail="video not found")
+    return FileResponse(path, media_type="video/mp4")
