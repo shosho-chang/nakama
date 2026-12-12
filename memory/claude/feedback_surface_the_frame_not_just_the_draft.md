@@ -34,4 +34,4 @@ created: 2026-07-29
 
 這條與 [feedback_dont_ask_permission_at_every_step](feedback_dont_ask_permission_at_every_step.md)
 不衝突：那條講的是**執行步驟**不用一步一問；這條講的是**框架選擇**不可以代決。
-落地在 `.claude/skills/social-post/SKILL.md` 第 2.5 步。
+落地在 `.claude/skills/social-brief/SKILL.md` 第 3 輪（角度菜單）。
