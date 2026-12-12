@@ -602,6 +602,11 @@ async def get_book_progress(book_id: str, _auth=Depends(require_auth_or_key)):
     return dict(row)
 
 
+# POST 是給閱讀器關分頁／切走時的 ``navigator.sendBeacon`` 用：sendBeacon 只能發 POST，
+# 原本只開 PUT → 回 405，關分頁當下那一筆進度就這樣掉了（sendBeacon 只回「已排入」、
+# 看不到 405，前端也就不會退回 fetch keepalive）。兩個 method 走同一個 handler、同樣的
+# auth 與驗證，行為完全一致。
+@router.post("/api/books/{book_id}/progress")
 @router.put("/api/books/{book_id}/progress")
 async def put_book_progress(
     book_id: str,
