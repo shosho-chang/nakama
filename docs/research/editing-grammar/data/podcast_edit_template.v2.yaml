@@ -2,22 +2,26 @@
 # Human-readable spec: docs/research/editing-grammar/2026-12-05-podcast-auto-edit-template-v2.md
 # Source: DOAC Nate Soares (RYn8d5hmKgw) shot-by-shot, plus deep passes on Michael Cembalest (H09zz0PMOIQ),
 # Ryan Montgomery (Uj81Qo15wBc) and Steve Eisman (4Unch--PmW0), measured 2026-12-05.
-# Per-episode numbers: data/doac-cross-episode/xep_compare.json
+# Per-episode numbers: data/doac-cross-episode/xep_compare.json and each episode's stats_*.json.
+#   Note: xep_compare.json's studio_time_G_FRONT_MS / studio_time_H_FRONT_MS / guest_speaking_angle_G_FRONT_MS merge the
+#   over-the-shoulder framings into the front cameras; the framing-label shares used below come from stats_edit.json camera_main.
+# Audited for numeric consistency on 2026-12-06: data/doac-cross-episode/qc.yaml
+# target / accept_* values are starting points chosen from the four-episode measurements, not measured values.
 # evidence: four_ep_constant | four_ep_range | single_episode | inferred
 version: 2
 reference: [doac-nate-soares, doac-michael-cembalest, doac-ryan-montgomery, doac-steve-eisman]
 
 structure:
   cold_open: {target_sec: [100, 121], evidence: four_ep_constant}
-  host_ask: {target_sec: 25, graphics: none, evidence: four_ep_constant}
-  ident: {target_sec: 4, music: full_level, evidence: four_ep_constant}
+  host_ask: {target_sec: 23, graphics: none, evidence: four_ep_constant} # host ask + ident = 26.4-27.0 s in four episodes; minus the ident shot, about 23 s (Nate 22.7)
+  ident: {target_sec: 4, music: full_level, evidence: four_ep_constant} # picture about 4 s; full-level music 3.7-3.8 s, bed incl. tail 5-7 s (audio.A2_ident_music)
   intro_total_sec: [129, 147] # cold_open + host_ask + ident
   ads:
     first_at_min: [39, 54] # incl. the shallow brain-health episode (53:31)
     gap_min: [24, 33]
     length_sec: [116, 144]
-    evidence: four_ep_constant
-  end_card_sec: [15, 20]
+    evidence: four_ep_constant # gap_min, length_sec: four episodes; first_at_min: five episodes
+  end_card_sec: [15, 20] # measured 17.5 in 4/4 episodes (the last shot of each episode)
   chapters: 30
 
 rhythm:
@@ -26,22 +30,23 @@ rhythm:
     asl_sec: [6.2, 8.8]
     median_sec: [4.8, 5.8]
     cuts_per_min: [6.9, 9.7]
-    camera_change_only_share: [0.76, 0.84]
-    evidence: four_ep_range
+    camera_change_only_share: [0.76, 0.84] # four_ep_constant (>= 0.76)
+    evidence: four_ep_range # asl_sec, median_sec, cuts_per_min
   ads: {asl_sec: [3.7, 4.7], evidence: four_ep_constant}
   long_hold_max_sec: [31, 81] # longest studio shot per episode; always guest front MS
 
 cut_timing:
   speaker_change:
     must_cut: true
-    target_coverage: 0.95 # measured 0.961-0.996
+    coverage: {target: 0.95, accept_min: 0.90} # starting points, not measured values; measured 0.961-0.996 with a -3..+6 s window around the new speaker's first word (wide: to be re-stated with a +-1 s window, see analysis section 11.2)
     offset_from_new_speaker_first_word_sec: -0.2 # medians -0.10..-0.22, p25 -0.23..-0.34
     allowed_offset_sec: [-0.5, 0.0]
     real_turn_definition: {min_words: 4, min_sec: 1.2}
     evidence: four_ep_constant
   place_cuts:
     pause_min_sec: 0.15
-    angle_change_and_into_reaction_min_share_in_pause: 0.75 # angle changes 0.73-0.85, into reaction 0.59-0.75, random 0.29-0.34
+    angle_change_share_in_pause: {target: 0.75, accept_min: 0.70} # R3; starting points, not measured values; measured 0.73-0.85, random 0.29-0.34
+    into_reaction_share_in_pause: {target: 0.60, accept_min: 0.55} # R3a; starting points, not measured values; measured 0.59-0.75
     out_of_reaction_snap_to_pause: false # only 0.39-0.66 in pause; 0.31-0.46 inside words
     max_share_inside_word_all_cuts: 0.25 # measured 0.135-0.23
     pause_beats_sentence_end: true # single_episode: pause 2.5x random, sentence boundary 1.6x
@@ -88,16 +93,21 @@ cameras:
   excursion_asl_sec: {G_34_CU: [5.7, 7.9], G_SIDE_WIDE: [4.6, 7.6]}
   over_the_shoulder:
     is_separate_camera: false # OTS_TO_HOST = host front camera in 4/4; OTS_TO_GUEST = guest front direction in 3/4
+    # evidence: the ORB reference frames for the guest side included over-the-shoulder shots in all 4 episodes, so the guest-side match
+    # is not independent yet (to be re-measured; analysis 8.8, 11.1). Host side is independent in 2 episodes (Nate, Eisman).
     cut_between_front_and_ots_to_guest: avoid # 2 of 124 entries, 5 of 125 exits
   same_camera_consecutive_cuts_in_studio: [0, 4]
+  wide_master_share_of_studio_time: {target_max: 0.035, accept_max: 0.04} # C5; starting points, not measured values; measured 0.004-0.034
   operated_camera_slow_push: {camera: G_34_CU, in_shot_scale_change_pct: [2, 8], evidence: single_episode}
   main_opener: host_front_ms_question # 4/4
   speaker_on_screen_share_of_speech: [0.81, 0.95]
   reaction:
     dur_sec_median: [2.3, 2.9] # four_ep_constant
-    host_reactions_per_min_guest_speech: [0.08, 1.43] # explanatory episodes 0.08-0.52; demo episode 1.43
-    target_per_min: {explanatory: 0.6, demonstration: 1.5}
-    give_reaction_to_the_one_asked: true # single_episode: 10 of 13 host turns >= 30 s
+    # denominator = main-body minutes: host reaction shots while the guest talks / main_minutes (xep_compare.json host_reaction_while_guest_per_min).
+    # NOT per minute of guest speech: on that denominator the same counts give 0.10 / 0.39 / 1.83 / 0.69.
+    host_reactions_per_main_min: [0.08, 1.43] # explanatory episodes 0.08-0.52; demo episode 1.43
+    target_per_min: {explanatory: 0.6, demonstration: 1.5} # same denominator (main-body minutes); starting points, not measured values
+    give_reaction_to_the_one_asked: true # single_episode: 9 of 12 host turns >= 30 s (ad read excluded)
   shosho_rig: # confirmed by Shosho 2026-12-05
     now: {CAM1: host, CAM2: guest, CAM3: wide_two_shot, CAMERA_4_6: empty}
     planned_cam4: {role: G_34_CU, framing: guest_three_quarter_cu, decided: 2026-12-05 option A, angle_offset_from_cam2: set_by_test_shoot}
@@ -117,21 +127,24 @@ graphics:
     step_highlight: {frames: [6, 7], easing: ease_out, after_keyword_sec: [0.2, 0.35], placeholders: [faint, blurred], evidence: two_episodes}
     fade_in: {frames: [12, 24], easing: ease_out}
     fade_out: {frames: [11, 24], easing: [linear, ease_in]}
-    draw_line: {frames: [15, 17], easing: linear}
+    draw_line: {frames: [15, 17], easing: [linear, ease_out]} # linear in Nate (12 of 12); Cembalest ease_out 2 + ease_in_out 1
     typewriter: {frames_per_letter: 2, easing: linear}
     highlight_sweep: {frames: 22, easing: linear, evidence: single_episode}
     flash_transition: {frames: 2}
-    kinetic_caption_word: {frames: 1, lead_frames: [0, 6], variant_blur_to_focus_frames: [4, 11]} # variant: Nate n=5 (mostly first line after a cut), Eisman n=1
+    kinetic_caption_word: {frames: 1, lead_frames: [0, 6], variant_blur_to_focus_frames: [4, 11]} # variant: Nate n=5 (mostly first line after a cut), Eisman n=1. lead_frames = per-word lead read off the frame-level review notes (local micro_review); it is NOT micro_summary.json caption_word lead_s, which is caption-batch start minus a reviewer-chosen trigger word
     cold_open_transition: {zoom_or_slide_frames: [3, 4], motion_blur: true, block_dissolve_frames: 6, evidence: single_episode}
-  entrance_vs_trigger_sec: # frame-level, four episodes
-    element_start_target: 0.0
-    element_start_allowed: [-0.3, 0.3]
-    per_episode_median: [-0.30, 0.22] # Montgomery -0.30 .. Eisman +0.22
+  entrance_vs_trigger_sec: # frame-level, four episodes; all element_appears events that have a trigger word
+    element_start_target: 0.0 # starting point, not a measured value
+    element_start_allowed: [-0.3, 0.3] # per event; starting point, not a measured value
+    accept_median_range: [-0.5, 0.4] # acceptance for the episode median; starting point
+    per_episode_median: [-0.14, 0.13] # Nate -0.14 (n=30), Cembalest -0.10 (n=9), Montgomery +0.13 (n=3), Eisman +0.13 (n=4)
+    main_sample_p25_p75: [-0.68, 0.18] # single events scatter: 11 of 30 within +-0.3 s
+    per_episode_median_slide_in_only: [-0.30, 0.22] # footnote: Nate -0.05 (n=8), Cembalest -0.10 (n=5), Montgomery -0.30 (n=2), Eisman +0.22 (n=3)
     typed_text: no_common_rule # Nate -0.49, Cembalest +0.4..+0.8
   triggers:
-    - {trigger: jargon_needed_later, visual: lower_third_box, style: context_box, dur_sec: 24, evidence: four_episodes}
+    - {trigger: jargon_needed_later, visual: lower_third_box, style: context_box, dur_sec: [14, 16], evidence: four_episodes} # shot-span medians (overestimate on-screen time): Cembalest 15.6 (n=23), Montgomery 13.7 (n=9), Eisman 16.25 (n=21); Nate has one case, about 24 s on screen inside a 40.9 s shot span
     - {trigger: prop_interaction_or_live_demo, visual: table_insert, dur_sec: [2, 13], evidence: four_episodes}
-    - {trigger: structured_concept, visual: split_panel, style: [chalkboard, data, steps], panel_width: [0.5, 0.76], dur_sec: [20, 90], evidence: three_episodes}
+    - {trigger: structured_concept, visual: split_panel, style: [chalkboard, data, steps], panel_width: [0.5, 0.76], dur_sec: [16.0, 24.5], evidence: three_episodes} # shot-span medians (overestimate): Nate 24.5 (n=13, min-max 5-79), Cembalest 16.0 (n=7, 8-30), Eisman 17.4 (n=12, 9-56)
     - {trigger: enumerated_events_or_process, visual: split_panel, style: [hud, steps], dur_sec: [45, 80], evidence: two_episodes}
     - {trigger: numbers_comparison, visual: split_panel, style: data, row_interval_sec: [0.5, 0.6], evidence: two_episodes}
     - {trigger: named_tweet_or_post, visual: overlay_card, style: tweet, dur_sec: [13, 30], evidence: single_episode}
@@ -148,33 +161,35 @@ graphics:
   never_visualise: [tragedy_details, court_case_readout, sincere_monologue] # inferred from single episode
   density: # main body, four_ep_range
     events_per_min: [0.31, 0.89]
-    gap_between_events_sec_median: [26, 107]
+    gap_between_events_sec_median: [26, 107] # event start to next event start; Nate measured end-to-next-start is 77.6
     fullscreen_time_share: [0.013, 0.076]
     split_panel_events_per_min: [0, 0.14] # 0 in the demonstration episode
     front_loaded: {first_15_min_per_min: 0.73, rest_per_min: 0.25, evidence: single_episode}
 
 cold_open:
-  quotes: [15, 25]
+  transcript_sentences: [27, 44] # sentences inside the cold open, four episodes; the number of quote clips was not measured
   order: [threat_claim, concrete_events_numbers, host_sharp_question, emotional_close] # single_episode
   captions:
-    every_shot: true
+    every_studio_shot: true # kinetic captions on 63-69% of cold-open shots in four episodes; Nate 52 of 53 studio shots
+    non_studio_shots: small_burned_in_subtitles # Nate 20 of 22 non-studio shots
     sync: word
     word_appears_frames: 1
     lines: [2, 4]
     color: {guest: white, host: yellow, emphasis: [red, serif_italic, bold_italic]}
-  non_studio_insert_every_sec: [15, 25]
+  non_studio_insert_groups: [7, 14] # groups of non-studio shots per cold open, four episodes
+  non_studio_insert_gap_sec_median: [5, 14] # start-to-start, per-episode medians (Nate: 8 groups, 14.0 s)
   guest_title: descriptor_not_name
   evidence: four_ep_constant
 
 audio: # four_ep_constant
-  A1_cold_open_music_bed: {time_share: [0.64, 0.83], under_speech_db: [-16, -11]}
-  A2_ident_music: {sec: [4, 5], level_db: [-16, -9]}
+  A1_cold_open_music_bed: {time_share: [0.65, 0.83], under_speech_db: [-16, -11]}
+  A2_ident_music: {sec: [3.7, 3.8], bed_incl_tail_sec: [5.0, 7.1], level_db: [-16, -9]} # sec = the full-level part; the bed incl. its decaying tail is 5.0 / 7.1 / 5.0 / 5.1 s and runs into the first main shot
   A3_ad_shutter_sfx: {at: [before_ad, between_sponsors, before_return], level_db: [-19, -15]}
   A4_main_body: {music_beds: 0, sfx_on_graphic_entrance_share: [0.01, 0.03]}
 
 ads:
   black_in: {value: true, sec: [0.7, 1.0], fade_up_frames: [3, 4], evidence: two_episodes} # sec from Nate, fade from Eisman
   progress_bar: {value: true, evidence: four_episodes}
-  url_button_or_qr_on_spoken_url: {value: true, evidence: four_episodes}
+  url_button_or_qr_on_spoken_url: {value: true, evidence: four_episodes} # url_cta in 4/4 episodes; QR code only in Cembalest and Montgomery (stats_edit.json elements_all_segments other:qr_code)
   logo_on_first_brand_mention: {value: true, evidence: single_episode}
   product_ui_leads_speech_sec: {value: 3, evidence: single_episode}
