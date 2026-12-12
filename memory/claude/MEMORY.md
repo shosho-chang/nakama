@@ -1,5 +1,7 @@
 # Memory Index
 
+- [reference_fluentcrm_newsletter_gmail_clip.md](reference_fluentcrm_newsletter_gmail_clip.md) — **電子報在 Gmail 結尾被截斷＝寄出的 HTML 超過約 102 KB，不是字數上限**（2026-12-11 實測：120.8 KB 被截、併段落到 93.7 KB 就完整）；FluentCRM 區塊編輯器每段固定多 0.8 KB，一般段落抓 60 段內、總量 100 KB 內；含量法（FluentSMTP 紀錄／不寄信重算）與修法（併段落，不刪字）
+- [feedback_launch_resolve_myself.md](feedback_launch_resolve_myself.md) — **需要 Resolve 而它沒在跑：自己 `Start-Process` 開，不要叫修修開、不要停下來等**（修修 2026-12-06 糾正；`resolve-project/SKILL.md` 的「沒開請修修開」已過時）；開完輪詢 scripting 連得上再跑，約 22 秒
 - [feedback_restart_bridge_via_schtasks.md](feedback_restart_bridge_via_schtasks.md) — **在 session 裡重啟本機 Bridge：`restart_thousand_sunny.ps1 -StopOnly` 再 `Start-ScheduledTask Nakama-ThousandSunny`**，不要直接跑重啟腳本——新行程繼承 pipe 讓指令卡住、還被關進 session 的 job object（2026-12-05）
 - [問修修之前先自己查到底](feedback_resolve_before_asking_shosho.md) — **subagent 的「待確認清單」不要直接轉給修修**（2026-11-20 直播字幕 14 處，13 處我自己查得到）：先 web search、查 repo 記憶、翻聊天室／投影片／前後文、截音檔重聽，只問真的只有他知道的；人馬筆記本＝Centaur 筆記系統、克朗＝LLM 比喻
 - [feedback_manual_version_history_at_end.md](feedback_manual_version_history_at_end.md) — **使用手冊：開頭不放「這一版更新了什麼」，每版更新內容寫進版本紀錄、版本紀錄放最後**（修修 2026-12-03）；改版必升版號、列更新、舊版整組歸檔
@@ -403,3 +405,4 @@
 - [Podcast 錄影機位](project_podcast_camera_rig.md) — 現在三機 CAM1 修修／CAM2 來賓／CAM3 全景，CAMERA 4–6 空；第四機 2026-12-05 修修裁決 **3/4 近景拍來賓**（不是過肩：DOAC 過肩不是獨立機）；錯開角度到位後試拍定
 - [8 月以前的決策不算數](feedback_pre_august_2026_decisions_void.md) — 修修 2026-12-06：2026 年大約 8 月以前的決策全部可以不予理會；引用舊裁決當理由前先看日期；安全與工作面規則不在此限（我的解讀）
 - [剪輯標竿是高手](project_editing_benchmark_masters.md) — 標準不是他的舊片：Podcast 長片看 DOAC，Explainer 看 Ali Abdaal／Jeff Su／Vox；七月的 Ali／Jeff 淺拆解作廢、要深度重拆
+- [改 skill 要改成完整的方法](feedback_skill_rewrite_as_whole_method.md) — 修修 2026-12-12：教訓寫回 skill 時先 review 整份、重寫成一套方法；不要在舊手冊上逐條追加帶日期的例外

@@ -70,7 +70,7 @@
 
 ## 4. 關卡 2 核准之後
 
-1. 燒整場（SKILL §5，拿掉 `--preview-seconds`）。
+1. 燒整場（SKILL §5，拿掉 `--preview-seconds`）。同一個指令會寫出成片字幕 `burn\final-vN.srt`，不必另外產。
 2. 抽畫面驗：每處人工勘誤句至少抽一張、中場剪接點前後各一張。
    `ffmpeg -hide_banner -loglevel error -y -ss <成片秒數> -i <整場 mp4> -frames:v 1 <episode>\burn\check-<秒數>.png`
    （`-y` 不能少，檔案已存在時 ffmpeg 會停下來等輸入），再用 Read 看圖。
@@ -131,7 +131,7 @@
   - `subtitle-v2\`、`subtitle-work\memo-dual-audit-v1\`（§2–§3；`podcast_subtitle_release.py status` 告訴你走到哪一態）；
   - `subtitle-release\memo-dual-audit-v1\release.srt`（§3 finalize）；
   - `refs\fixes.json`、`refs\terms.txt`、`refs\intro.html`、`refs\intro-preview.md`、`refs\chapters.json`；
-  - `burn\display-vN.srt`、`burn\preview-vN.mp4`、`burn\*-字幕版-vN.mp4`（取最大的 N）。
+  - `burn\display-vN.srt`、`burn\preview-vN.mp4`、`burn\*-字幕版-vN.mp4`、`burn\final-vN.srt`（取最大的 N）。
 - 修修的回覆只影響他回的那一關；其他已完成的產物沿用。
 
 ## 9. 失敗時

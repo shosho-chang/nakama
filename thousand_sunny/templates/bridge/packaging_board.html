@@ -688,7 +688,10 @@
             <input type="radio" name="primary_package" value="{{ item.pkg.title_rank }}"
                    {% if approval and approval.approved and approval.primary_package == item.pkg.title_rank %}checked{% endif %}
                    {% if not approval or not approval.approved %}{% if loop.first %}checked{% endif %}{% endif %}>
-            <img src="/bridge/packaging/{{ episode_slug }}/thumbnail/{{ item.pkg.thumbnail_png.split('/')[-1] }}"
+            {#-- 網址的 ?v= 跟著圖檔本身走（router 的 _thumbnail_url）。原本這裡沒有版本號，
+                 瀏覽器可以拿舊圖交差；輪詢回來的網址又是照配方時間戳編的，圖檔還沒同步到時
+                 會把舊圖記在新網址底下（修修 2026-12-11：存完配方，下面的縮圖一直沒換）。 --#}
+            <img src="{{ item.thumbnail_url }}"
                  data-package-thumbnail-rank="{{ item.pkg.title_rank }}"
                  alt="package {{ item.pkg.title_rank }} 封面：{{ item.title.text if item.title else '' }}" loading="lazy">
             <div class="pkg-card-title">{{ item.title.text if item.title else '（缺 rank ' ~ item.pkg.title_rank ~ ' 標題）' }}</div>
@@ -1243,16 +1246,20 @@
     position: relative; height: 4px; overflow: hidden;
     background: var(--sho-line); border-radius: var(--sho-r-pill);
   }
-  /* 沒人在聽的時候不准動：會動的進度條就是在說「正在處理」。 */
-  .pkg-render-progress[data-attended="false"] .pkg-render-progress-track::after {
-    animation: none; background: var(--sho-warn, var(--sho-muted)); width: 100%;
-  }
-  .pkg-render-progress[data-attended="false"] .pkg-render-progress-state { color: var(--sho-warn, var(--sho-muted)); }
   .pkg-render-progress[data-status="queued"] .pkg-render-progress-track::after,
   .pkg-render-progress[data-status="running"] .pkg-render-progress-track::after {
     content: ""; position: absolute; inset-block: 0; width: 38%;
     background: var(--sho-accent); animation: pkg-render-indeterminate 1.4s linear infinite;
   }
+  /* 下面兩條必須排在「排隊中」那條之後：選擇器權重相同，後寫的才算數。2026-12-11 在
+     瀏覽器量到的實況是相反的——「沒人在聽」寫在前面，被後面的動畫蓋掉，條照樣在跑。 */
+  /* 沒人在聽的時候不准動：會動的進度條就是在說「正在處理」。 */
+  .pkg-render-progress[data-attended="false"] .pkg-render-progress-track::after {
+    animation: none; background: var(--sho-warn, var(--sho-muted)); width: 100%;
+  }
+  .pkg-render-progress[data-attended="false"] .pkg-render-progress-state { color: var(--sho-warn, var(--sho-muted)); }
+  /* 這台只是 gate、看不到桌機的出圖進度：不知道有沒有人在做，就不放任何進度條。 */
+  .pkg-render-progress[data-attended="unknown"] .pkg-render-progress-track::after { content: none; }
   .pkg-render-progress[data-status="done"] { border-color: color-mix(in oklch, var(--sho-success) 45%, var(--sho-line)); }
   .pkg-render-progress[data-status="done"] .pkg-render-progress-track { background: var(--sho-success); }
   .pkg-render-progress[data-status="failed"] { border-color: color-mix(in oklch, var(--sho-error) 45%, var(--sho-line)); }
@@ -1885,13 +1892,20 @@
     panel.dataset.status = payload.status;
     // attended=false → 配方存好了但沒有 watcher 在看，永遠不會被撿走。標成
     // NO WATCHER 並停掉動畫，不要讓一條會動的條假裝有人在處理。
+    //
+    // attended=null → 這台只是 gate，出圖在桌機，進度記在那一台、這裡讀不到。不知道
+    // 就說不知道：不寫「沒有人在做」（2026-12-11 修修對著那句話等，桌機其實已經在出圖），
+    // 也不放會動的條（那是在說「正在處理」，而這台並不知道）。
+    const unknown = payload.attended === null && payload.status === "queued";
     const attended = payload.attended !== false;
-    panel.dataset.attended = String(attended);
+    panel.dataset.attended = unknown ? "unknown" : String(attended);
     panel.hidden = false;
     panel.querySelector(".pkg-render-progress-state").textContent = (
-      attended
-        ? { queued: "排隊中", running: "出圖中", done: "完成", failed: "失敗" }[payload.status]
-        : "沒有人在做"
+      unknown
+        ? "等桌機出圖"
+        : attended
+          ? { queued: "排隊中", running: "出圖中", done: "完成", failed: "失敗" }[payload.status]
+          : "沒有人在做"
     ) || "狀態不明";
     const message = panel.querySelector(".pkg-render-progress-message");
     message.textContent = payload.error ? `${payload.message}：${payload.error}` : payload.message;
@@ -1918,9 +1932,39 @@
     if (payload.status === "done" && payload.thumbnail_url) {
       const rank = panel.dataset.packageRank;
       const image = document.querySelector(`[data-package-thumbnail-rank="${rank}"]`);
-      if (image) image.src = payload.thumbnail_url;
-      message.textContent = `${payload.message}；下面第 ${rank} 張封面已更新。`;
+      // 網址的版本跟著圖檔走，所以「網址跟畫面上那張一樣」＝這台的圖檔還沒換。原本
+      // 一看到 done 就寫「已更新」並停止檢查；gate 與出圖不在同一台時，配方檔比圖檔
+      // 先同步到，那句話就是假的（修修 2026-12-11）。有換才說換了。
+      if (image && image.getAttribute("src") !== payload.thumbnail_url) {
+        image.src = payload.thumbnail_url;
+        panel.dataset.thumbnailSwapped = "true";
+      }
+      if (panel.dataset.thumbnailSwapped === "true") {
+        message.textContent = `${payload.message}；下面第 ${rank} 張封面已更新。`;
+      } else if (panel.dataset.sawPending === "true") {
+        // 配方說出完了、這台的圖還是舊的：右上角不能寫「完成」，那跟下面那張舊圖對不上。
+        panel.querySelector(".pkg-render-progress-state").textContent = "等新圖同步";
+        message.textContent = `${payload.message}，新圖還在同步，到了會自己換上。`;
+      }
     }
+  }
+
+  // done 之後還要再看多久圖檔：每 2 秒一次、最多 2 分鐘。只在這一頁親眼看過「還沒出完」
+  // 的時候才等——單純打開一張早就交付的封面，沒有東西可等。
+  const AFTER_DONE_POLL_MS = 2000;
+  const AFTER_DONE_POLL_MAX = 60;
+
+  function nextRenderPollDelay(panel, payload) {
+    if (payload.status === "queued" || payload.status === "running") {
+      panel.dataset.sawPending = "true";
+      return 1500;
+    }
+    if (payload.status !== "done") return null;
+    if (panel.dataset.sawPending !== "true" || panel.dataset.thumbnailSwapped === "true") return null;
+    const tries = Number(panel.dataset.afterDonePolls || 0);
+    if (tries >= AFTER_DONE_POLL_MAX) return null;
+    panel.dataset.afterDonePolls = String(tries + 1);
+    return AFTER_DONE_POLL_MS;
   }
 
   async function pollRenderStatus(panel) {
@@ -1939,9 +1983,8 @@
       }
       const payload = await response.json();
       showRenderState(panel, payload);
-      if (payload.status === "queued" || payload.status === "running") {
-        window.setTimeout(() => pollRenderStatus(panel), 1500);
-      }
+      const delay = nextRenderPollDelay(panel, payload);
+      if (delay !== null) window.setTimeout(() => pollRenderStatus(panel), delay);
     } catch (_) {
       showRenderState(panel, { status: "queued", message: "Bridge 暫時連線中斷，正在重試" });
       window.setTimeout(() => pollRenderStatus(panel), 2500);
