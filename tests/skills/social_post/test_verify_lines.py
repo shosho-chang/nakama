@@ -159,6 +159,19 @@ def test_stale_transcript_is_refused(tmp_path, capsys):
     assert "對不上" in capsys.readouterr().out
 
 
+def test_missing_transcript_exits_2_without_traceback(tmp_path, capsys):
+    ep = tmp_path / "20990104 沒逐字稿"
+    ep.mkdir()
+    (ep / "transcript.srt").write_text(SRT, encoding="utf-8")
+    lines = tmp_path / "lines.txt"
+    lines.write_text("我: 我做超多功課的啊\n", encoding="utf-8")
+    assert vl.main([str(ep), str(lines)]) == 2
+    assert "查不了" in capsys.readouterr().out
+    empty = tmp_path / "20990105 沒字幕"
+    empty.mkdir()
+    assert vl.main([str(empty), str(lines)]) == 2
+
+
 def test_cli_exit_code(episode, tmp_path, capsys):
     ep = tmp_path / "20990101 測試"
     good = tmp_path / "good.txt"

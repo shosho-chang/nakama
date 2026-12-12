@@ -99,3 +99,21 @@ def test_too_many_long_quotes_warns():
 def test_person_checks_do_not_apply_to_ig():
     results = lint.check(_post(_filler(24, THIRD_PERSON)), platform="ig", source=None)
     assert not any("第一人稱" in m for _lv, m in results)
+
+
+def test_long_quote_may_come_from_any_source(tmp_path):
+    quote = "要好好呵護自己愛跑步的心"
+    text = _post(
+        _filler(23, FIRST_PERSON) + [f"我最喜歡他講的一句話是「{quote}」，這句話我記了很久。"]
+    )
+    transcript = tmp_path / "transcript_prose.md"
+    transcript.write_text("**來賓**：今天聊的是別的事情。\n", encoding="utf-8")
+    narration = tmp_path / "description-full.txt"
+    narration.write_text(f"他常說{quote}。\n", encoding="utf-8")
+
+    def quote_fails(source):
+        results = lint.check(text, platform="fb", source=source)
+        return [m for lv, m in results if lv == "FAIL" and "引號內容" in m]
+
+    assert quote_fails(str(transcript))
+    assert not quote_fails([str(transcript), str(narration)])

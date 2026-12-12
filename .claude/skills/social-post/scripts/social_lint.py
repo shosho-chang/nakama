@@ -10,8 +10,11 @@
 後面三道（出處、連貫讀者、逐段自查）的事。機械層過關不等於文章可用。
 
 用法：
-    python social_lint.py <post.md> --platform fb  [--source <transcript_prose.md>]
+    python social_lint.py <post.md> --platform fb  [--source <transcript_prose.md>] [--source ...]
     python social_lint.py <post.md> --platform ig  [--source ...]
+
+`--source` 可以給不只一份：「」裡 8 個字以上的內容，要逐字出現在其中一份裡。
+FB 貼文給逐字稿與 `final/description-full.txt`（片頭片尾不在逐字稿主體裡）。
 exit 0 = 無 FAIL（WARN 不影響 exit code）。
 """
 
@@ -122,7 +125,9 @@ def _norm(s: str) -> str:
     return re.sub(r"[\s，。？！、；：…「」『』（）()]", "", s)
 
 
-def check(text: str, *, platform: str, source: str | None) -> list[tuple[str, str]]:
+def check(
+    text: str, *, platform: str, source: str | Path | list[str] | None
+) -> list[tuple[str, str]]:
     """回傳 [(level, message)]；level ∈ {FAIL, WARN}。"""
     out: list[tuple[str, str]] = []
     fail = lambda m: out.append(("FAIL", m))  # noqa: E731
@@ -194,7 +199,10 @@ def check(text: str, *, platform: str, source: str | None) -> list[tuple[str, st
         if singular == 0:
             fail("全篇沒有單數「我」— FB 貼文是修修第一人稱寫的，不是節目摘要")
         elif density < I_DENSITY_MIN:
-            warn(f"「我」只有 {density:.1f}／千字（五篇真貼文最低 5.0）— 他有沒有在這篇裡？")
+            warn(
+                f"「我」只有 {density:.1f}／千字（門檻 {I_DENSITY_MIN}，五篇真貼文最低 5.0）"
+                "— 他有沒有在這篇裡？"
+            )
         replays = REPLAY_RE.findall(text)
         if replays:
             warn(
@@ -248,10 +256,11 @@ def check(text: str, *, platform: str, source: str | None) -> list[tuple[str, st
 
     # --- 引號逐字回檔 ---
     if source:
-        src = _norm(Path(source).read_text(encoding="utf-8"))
+        paths = [source] if isinstance(source, (str, Path)) else list(source)
+        src = _norm("\n".join(Path(p).read_text(encoding="utf-8") for p in paths))
         for q in re.findall(r"「([^」]{8,})」", text):
             if _norm(q) not in src:
-                fail(f"引號內容不在逐字稿裡（誠信紅線 20-negative §4）：「{q[:28]}…」")
+                fail(f"引號內容不在來源裡（誠信紅線 20-negative §4）：「{q[:28]}…」")
     return out
 
 
@@ -259,7 +268,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="社群貼文機械檢查")
     ap.add_argument("post", help="貼文檔（純文字／md）")
     ap.add_argument("--platform", choices=("fb", "ig"), required=True)
-    ap.add_argument("--source", default=None, help="逐字稿路徑（給引號回檔驗證用）")
+    ap.add_argument(
+        "--source",
+        action="append",
+        default=None,
+        help="引號回檔用的來源檔（逐字稿、節目敘述），可重複給",
+    )
     args = ap.parse_args(argv)
 
     text = Path(args.post).read_text(encoding="utf-8")

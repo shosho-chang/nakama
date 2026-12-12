@@ -28,7 +28,8 @@
 
 逐字稿對不上字幕（例如逐字稿是舊版字幕產的）就直接報錯，不猜講者。
 
-exit 0 = 每一句都找得到、講者相符、不在可疑 cue 上；1 = 有句子要處理；2 = 逐字稿與字幕對不上。
+exit 0 = 每一句都找得到、講者相符、不在可疑 cue 上；1 = 有句子要處理；
+2 = 查不了（缺逐字稿、缺字幕，或兩者對不上）。
 """
 
 from __future__ import annotations
@@ -209,10 +210,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--outside-body", action="store_true", help="列出片頭片尾旁白的 cue")
     args = ap.parse_args(argv)
 
+    from shared.episode_transcript import EpisodeTranscriptError
+
     try:
         episode = Episode(Path(args.episode), host=args.host)
-    except TranscriptMismatch as exc:
-        print(f"❌ {exc}")
+    except (TranscriptMismatch, FileNotFoundError, EpisodeTranscriptError) as exc:
+        print(f"❌ 查不了：{exc}")
         return 2
     if args.outside_body:
         for number, start, text in episode.outside_body():
