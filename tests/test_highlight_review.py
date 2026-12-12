@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import inspect
 import json
+import os
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -354,6 +358,190 @@ def test_program_media_supports_range_requests_for_seeking(client):
     assert response.status_code == 206
     assert response.headers["content-range"] == "bytes 2-5/12"
     assert response.content == b"ster"
+
+
+# ── 播影片：檔案沒變就沿用上一次驗證 ─────────────────────────────────────────
+# 完整驗證要把整支 master 算一次雜湊（8 GB 實測 6 秒），而播放器每拖一下就送一個新請求。
+
+
+def _count_verifications(monkeypatch, episode_root, *, fail: bool = False, delay: float = 0.0):
+    """把 Editorial Master 的驗證換成會數次數的替身；回傳讀次數用的函式。"""
+    import thousand_sunny.routers.highlight_review as highlight_module
+
+    episode = episode_root / "ep-001"
+    lineage = json.loads((episode / "highlights" / "candidates.json").read_text(encoding="utf-8"))[
+        "editorial_master_lineage"
+    ]
+    media = episode / "editorial-master" / "v1" / "master.mp4"
+    calls: list[int] = []
+
+    def counted_open(_request):
+        calls.append(1)
+        if delay:
+            time.sleep(delay)
+        if fail:
+            raise highlight_module.EditorialMasterContractError("tampered master")
+        return SimpleNamespace(media_path=media, identity=lambda: lineage)
+
+    monkeypatch.setattr(highlight_module.EditorialMasterRequest, "open", counted_open)
+    return lambda: len(calls)
+
+
+def _media(client, **kwargs):
+    return client.get("/bridge/highlights/ep-001/media", cookies=_auth_cookie(), **kwargs)
+
+
+def test_program_media_verifies_once_then_reuses_it_while_nothing_changed(
+    client, episode_root, monkeypatch
+):
+    verifications = _count_verifications(monkeypatch, episode_root)
+
+    for start in (0, 4, 8):
+        response = _media(client, headers={"Range": f"bytes={start}-{start + 3}"})
+        assert response.status_code == 206
+
+    assert verifications() == 1
+
+
+def test_program_media_reuses_the_verification_the_page_just_did(client, episode_root, monkeypatch):
+    verifications = _count_verifications(monkeypatch, episode_root)
+
+    assert client.get("/bridge/highlights/ep-001", cookies=_auth_cookie()).status_code == 200
+    assert verifications() == 1
+    assert _media(client).status_code == 200
+    assert _media(client).status_code == 200
+
+    assert verifications() == 1
+
+
+def test_page_gate_verifies_every_time(client, episode_root, monkeypatch):
+    # 沿用只給播影片用；頁面是 gate，每次都要真的驗
+    verifications = _count_verifications(monkeypatch, episode_root)
+
+    for _ in range(3):
+        assert client.get("/bridge/highlights/ep-001", cookies=_auth_cookie()).status_code == 200
+    _media(client)
+
+    assert verifications() == 3
+
+
+def _replace_master_with_other_bytes(episode: Path) -> None:
+    (episode / "editorial-master" / "v1" / "master.mp4").write_bytes(b"another-master-video")
+
+
+def _touch_master_keeping_its_size(episode: Path) -> None:
+    media = episode / "editorial-master" / "v1" / "master.mp4"
+    before = media.stat()
+    media.write_bytes(b"MASTER-VIDEO")  # 跟原本一樣 12 bytes
+    os.utime(media, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+
+
+def _add_file_to_the_master_folder(episode: Path) -> None:
+    (episode / "editorial-master" / "v1" / "EDITORIAL-MASTER.json").write_text(
+        "{}", encoding="utf-8"
+    )
+
+
+def _rewrite_candidates(episode: Path) -> None:
+    candidates_path = episode / "highlights" / "candidates.json"
+    payload = json.loads(candidates_path.read_text(encoding="utf-8"))
+    payload["note"] = "rewritten"
+    candidates_path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _replace_master_with_other_bytes,
+        _touch_master_keeping_its_size,
+        _add_file_to_the_master_folder,
+        _rewrite_candidates,
+    ],
+)
+def test_program_media_verifies_again_when_the_trust_root_changes(
+    client, episode_root, monkeypatch, change
+):
+    verifications = _count_verifications(monkeypatch, episode_root)
+    assert _media(client).status_code == 200
+    assert verifications() == 1
+
+    change(episode_root / "ep-001")
+
+    assert _media(client).status_code == 200
+    assert verifications() == 2
+    # 驗過新的樣子之後，又可以沿用
+    assert _media(client).status_code == 200
+    assert verifications() == 2
+
+
+def test_program_media_is_refused_when_the_changed_master_no_longer_verifies(
+    client, episode_root, monkeypatch
+):
+    _count_verifications(monkeypatch, episode_root)
+    assert _media(client).status_code == 200
+
+    _replace_master_with_other_bytes(episode_root / "ep-001")
+    verifications = _count_verifications(monkeypatch, episode_root, fail=True)
+
+    response = _media(client)
+    assert response.status_code == 422 and "tampered master" in response.text
+    # 失敗不會被記住成「驗過」：下一個請求還是要驗
+    assert _media(client).status_code == 422
+    assert verifications() == 2
+
+
+def test_program_media_forgets_a_verification_once_a_gate_sees_it_fail(
+    client, episode_root, monkeypatch
+):
+    # 檔案的大小與修改時間都沒變，但頁面（完整驗證）發現 master 驗不過：
+    # 播影片不可以繼續沿用之前那次
+    _count_verifications(monkeypatch, episode_root)
+    assert _media(client).status_code == 200
+
+    verifications = _count_verifications(monkeypatch, episode_root, fail=True)
+    assert client.get("/bridge/highlights/ep-001", cookies=_auth_cookie()).status_code == 422
+    assert _media(client).status_code == 422
+    assert verifications() == 2
+
+
+def test_program_media_verifies_when_the_master_folder_cannot_be_read(
+    client, episode_root, monkeypatch
+):
+    import thousand_sunny.routers.highlight_review as highlight_module
+
+    verifications = _count_verifications(monkeypatch, episode_root)
+    monkeypatch.setattr(highlight_module, "_trust_root_stamp", lambda _episode_dir: None)
+
+    assert _media(client).status_code == 200
+    assert _media(client).status_code == 200
+    assert verifications() == 2
+
+
+def test_simultaneous_cold_media_requests_share_one_verification(client, episode_root, monkeypatch):
+    # 播放器一開就會同時送好幾個 Range 請求；每個都各驗一次的話就是好幾個 6 秒
+    import thousand_sunny.routers.highlight_review as highlight_module
+
+    verifications = _count_verifications(monkeypatch, episode_root, delay=0.2)
+    results: list[Path] = []
+    threads = [
+        threading.Thread(target=lambda: results.append(highlight_module._program_video("ep-001")))
+        for _ in range(6)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert len(results) == 6 and len(set(results)) == 1
+    assert verifications() == 1
+
+
+def test_program_media_route_runs_off_the_event_loop():
+    # 需要重驗的那一次要把整支 master 讀完。寫成 async 的話那幾秒整個 Bridge 都不回應
+    # （2026-12-12 實測：影片請求進行中 /healthz 等了 5.8 秒）。
+    import thousand_sunny.routers.highlight_review as highlight_module
+
+    assert not inspect.iscoroutinefunction(highlight_module.highlight_review_media)
 
 
 def _stale_brand_lens(highlights: Path) -> None:

@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
 
 from agents.brook.script_video.editorial_master import (
+    VERSION_RELATIVE,
     EditorialMasterContractError,
     EditorialMasterRequest,
 )
@@ -920,7 +922,67 @@ def _finished_revision_jobs(
     return jobs
 
 
+# ── 播影片：檔案沒變就沿用上一次驗證 ─────────────────────────────────────────
+# 驗證 Editorial Master 要把整支 master 算一次雜湊（毛巾那集 8 GB，實測 6 秒）。瀏覽器播
+# 影片、每拖一下時間軸都會送一個新的 Range 請求；每個請求都重驗，影片就拖不動。
+#
+# 所以每次完整驗證通過，記下那個當下 trust root 裡每個檔案的（大小, 修改時間）。播影片的
+# 請求只要這些都沒變，就沿用那次驗證；有任何一個變了、驗證失敗過、或這個 process 還沒
+# 驗過，照樣完整驗證。
+#
+# 只有播影片走這條。頁面與 decide 是 gate，每次都完整驗證（見 `_verified_editorial_master`
+# 的呼叫點）——「大小與修改時間都沒變」不等於「內容沒變」，那個差距只留在預覽播放上。
+_verified_trust_roots: dict[str, tuple[tuple, Path]] = {}
+_verified_trust_roots_lock = threading.Lock()
+# 冷啟動時瀏覽器會同時送好幾個 Range 請求：只讓一個去驗，其他的等它驗完再沿用
+_media_verification_lock = threading.Lock()
+
+
+def _trust_root_stamp(episode_dir: Path) -> tuple | None:
+    """Editorial Master 那個資料夾裡每個檔案、加上 candidates.json 現在的（大小, 修改時間）。
+
+    任何一個讀不到就回 None（沒有東西可以沿用）。
+    """
+    version_dir = episode_dir / VERSION_RELATIVE
+    try:
+        files = sorted(path for path in version_dir.iterdir() if path.is_file())
+        files.append(episode_dir / "highlights" / "candidates.json")
+        return tuple(
+            (str(path), status.st_size, status.st_mtime_ns)
+            for path in files
+            for status in (path.stat(),)
+        )
+    except OSError:
+        return None
+
+
+def _still_verified_media(episode_dir: Path) -> Path | None:
+    with _verified_trust_roots_lock:
+        remembered = _verified_trust_roots.get(str(episode_dir))
+    if remembered is None:
+        return None
+    stamp, media_path = remembered
+    return media_path if _trust_root_stamp(episode_dir) == stamp else None
+
+
 def _verified_editorial_master(episode_dir: Path):
+    """完整驗證 trust root（Editorial Master＋candidates 的 lineage）。每次呼叫都真的驗。"""
+    # 先記下驗證開始之前的樣子：驗證途中檔案被換掉的話，記住的是舊樣子，下一個請求會重驗
+    stamp = _trust_root_stamp(episode_dir)
+    try:
+        master = _verify_trust_root(episode_dir)
+    except Exception:
+        # 不管是哪一種失敗，之前記住的都不能再用
+        with _verified_trust_roots_lock:
+            _verified_trust_roots.pop(str(episode_dir), None)
+        raise
+    if stamp is not None:
+        with _verified_trust_roots_lock:
+            _verified_trust_roots[str(episode_dir)] = (stamp, Path(master.media_path))
+    return master
+
+
+def _verify_trust_root(episode_dir: Path):
     try:
         master = EditorialMasterRequest(
             episode_dir,
@@ -1006,7 +1068,15 @@ def _context(episode_slug: str, review_format: str = "long") -> dict:
 
 def _program_video(episode_slug: str) -> Path:
     episode_dir = _episode_dir(episode_slug)
-    return Path(_verified_editorial_master(episode_dir).media_path)
+    media_path = _still_verified_media(episode_dir)
+    if media_path is not None:
+        return media_path
+    with _media_verification_lock:
+        # 等鎖的這段時間，前一個請求可能已經驗完了
+        media_path = _still_verified_media(episode_dir)
+        if media_path is not None:
+            return media_path
+        return Path(_verified_editorial_master(episode_dir).media_path)
 
 
 @page_router.get("/{episode_slug}", response_class=HTMLResponse)
@@ -1025,10 +1095,12 @@ async def highlight_review_board(
 
 
 @page_router.get("/{episode_slug}/media")
-async def highlight_review_media(
+def highlight_review_media(
     episode_slug: str,
     nakama_auth: str | None = Cookie(None),
 ):
+    # 刻意不是 async：需要重驗的那一次要把整支 master 讀完，FastAPI 會把一般函式丟到
+    # 執行緒池跑；寫成 async 的話那幾秒整個 Bridge 都不回應別的請求。
     if not check_auth(nakama_auth):
         raise HTTPException(status_code=401, detail="authentication required")
     return FileResponse(_program_video(episode_slug), media_type="video/mp4")
