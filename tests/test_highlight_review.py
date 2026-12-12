@@ -187,7 +187,9 @@ def _install_verified_master(monkeypatch, episode_root):
         "editorial_master_lineage"
     ]
     selection = SimpleNamespace(media_path=media, identity=lambda: lineage)
-    monkeypatch.setattr(highlight_module.EditorialMasterRequest, "open", lambda self: selection)
+    monkeypatch.setattr(
+        highlight_module.EditorialMasterRequest, "open", lambda self, **_kwargs: selection
+    )
     return media, lineage
 
 
@@ -264,7 +266,7 @@ def test_program_media_serves_verified_editorial_master_not_raw(client, episode_
 def test_program_media_does_not_fallback_to_raw_when_master_verification_fails(client, monkeypatch):
     import thousand_sunny.routers.highlight_review as highlight_module
 
-    def fail_open(_request):
+    def fail_open(_request, **_kwargs):
         raise highlight_module.EditorialMasterContractError("tampered master")
 
     monkeypatch.setattr(highlight_module.EditorialMasterRequest, "open", fail_open)
@@ -322,7 +324,7 @@ def test_decide_rechecks_master_immediately_before_durable_write(client, episode
     lineage = json.loads(candidates_path.read_text(encoding="utf-8"))["editorial_master_lineage"]
     calls = 0
 
-    def changing_master(_request):
+    def changing_master(_request, **_kwargs):
         nonlocal calls
         calls += 1
         current = lineage if calls == 1 else {**lineage, "content_hash": "f" * 64}
@@ -343,6 +345,44 @@ def test_decide_rechecks_master_immediately_before_durable_write(client, episode
     assert response.status_code == 422
     assert calls == 2
     assert not (episode_root / "ep-001" / "highlights" / "winners.json").exists()
+
+
+def test_the_selection_gate_never_rereads_the_whole_master_video(client, episode_root, monkeypatch):
+    # 這一頁要確認的是「候選是不是從現在這份 Master 產生的」，比對收據就夠了。把 8 GB 的
+    # master.mp4 整支重讀一遍算雜湊要 6 秒，而頁面、播影片的每個 Range 請求、送出決定
+    # 都會走到驗證（2026-12-12 實測：每拖一下時間軸等 6 秒，整個 Bridge 跟著不回應）。
+    import thousand_sunny.routers.highlight_review as highlight_module
+
+    episode = episode_root / "ep-001"
+    lineage = json.loads((episode / "highlights" / "candidates.json").read_text(encoding="utf-8"))[
+        "editorial_master_lineage"
+    ]
+    asked: list[dict] = []
+
+    def recording_open(_request, **kwargs):
+        asked.append(kwargs)
+        return SimpleNamespace(
+            media_path=episode / "editorial-master" / "v1" / "master.mp4",
+            identity=lambda: lineage,
+        )
+
+    monkeypatch.setattr(highlight_module.EditorialMasterRequest, "open", recording_open)
+
+    assert client.get("/bridge/highlights/ep-001", cookies=_auth_cookie()).status_code == 200
+    media = client.get(
+        "/bridge/highlights/ep-001/media", headers={"Range": "bytes=2-5"}, cookies=_auth_cookie()
+    )
+    assert media.status_code == 206
+    decided = client.post(
+        "/bridge/highlights/ep-001/decide",
+        data={"candidate_id": ["L1", "L2", "L4"]},
+        cookies=_auth_cookie(),
+        follow_redirects=False,
+    )
+    assert decided.status_code == 303
+
+    assert len(asked) == 4  # 頁面、影片、送出決定兩次（寫入前再比對一次身分）
+    assert all(kwargs == {"rehash_media": False} for kwargs in asked)
 
 
 def test_program_media_supports_range_requests_for_seeking(client):
