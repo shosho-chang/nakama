@@ -3,34 +3,43 @@
 
 Usage: python -I assign_speakers.py <analysis_dir> [--k 4]
 Reads asr_aligned.json, spk_emb.npy, spk_emb_times.npy
-Writes words.json [{w,s,e,spk,conf}], sentences.json [{id,s,e,spk,text,words:[i0,i1]}],
-       spk_clusters.json (cluster stats)
+Writes words.json [{w,s,e,seg,spk,conf,best_sim}] (plus repaired: true on words the
+       segment-level repair flipped), sentences.json [{id,s,e,spk,text,w0,w1}] (w0 / w1:
+       first and last index into words.json), spk_clusters.json (cluster stats)
+--k is the number of voice clusters, at least 2; the two largest become speaker 0 and 1.
+A video with one speaker: single_speaker.py writes the same two files without clustering.
 """
 
 import json
-import re
 import sys
 from pathlib import Path
 
 import numpy as np
 from sklearn.cluster import KMeans
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import word_sentences  # noqa: E402
+
 
 def main():
     d = Path(sys.argv[1])
     k = int(sys.argv[sys.argv.index("--k") + 1]) if "--k" in sys.argv else 4
+    if k < 2:
+        sys.exit(
+            f"assign_speakers: --k {k} cannot work: this script tells two speakers apart, so it "
+            "needs at least 2 voice clusters.\n"
+            "A video with one speaker needs no clustering. Run\n"
+            f"  python -I single_speaker.py {d}\n"
+            "It writes the same words.json / sentences.json with every word on speaker 0 (and "
+            "does not need spk_embed.py)."
+        )
     asr = json.load(open(d / "asr_aligned.json", encoding="utf-8"))
     E = np.load(d / "spk_emb.npy")
     T = np.load(d / "spk_emb_times.npy")
     ok = np.isfinite(E).all(1)
     E = E / (np.linalg.norm(E, axis=1, keepdims=True) + 1e-9)
 
-    words = []
-    for si, seg in enumerate(asr["segments"]):
-        for w in seg.get("words", []):
-            if "start" not in w:
-                continue
-            words.append({"w": w["word"], "s": float(w["start"]), "e": float(w["end"]), "seg": si})
+    words = word_sentences.words_from_asr(asr)
     # speech mask: windows whose centre lies inside a word span (+-0.15s)
     speech = np.zeros(len(T), bool)
     for w in words:
@@ -113,35 +122,7 @@ def main():
                     words[t]["repaired"] = True
 
     # sentences: split ASR segments at speaker changes and at sentence punctuation
-    sents = []
-    cur = []
-
-    def flush():
-        if cur:
-            spk = np.bincount([words[t]["spk"] for t in cur], minlength=2).argmax()
-            text = "".join(
-                words[t]["w"] if t == cur[0] else " " + words[t]["w"] for t in cur
-            ).strip()
-            sents.append(
-                {
-                    "id": len(sents) + 1,
-                    "s": round(words[cur[0]]["s"], 2),
-                    "e": round(words[cur[-1]]["e"], 2),
-                    "spk": int(spk),
-                    "text": text,
-                    "w0": cur[0],
-                    "w1": cur[-1],
-                }
-            )
-            cur.clear()
-
-    for t, w in enumerate(words):
-        if cur and (w["spk"] != words[cur[-1]]["spk"] or w["seg"] != words[cur[-1]]["seg"]):
-            flush()
-        cur.append(t)
-        if re.search(r"[.?!]$", w["w"]) and len(cur) >= 3:
-            flush()
-    flush()
+    sents = word_sentences.split_sentences(words)
     tot = np.bincount([w["spk"] for w in words], minlength=2)
     stats["words_per_spk"] = tot.tolist()
     stats["low_conf_words"] = int(sum(1 for w in words if w["conf"] < 0.7))

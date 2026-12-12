@@ -9,6 +9,8 @@ Usage: python -I triage_sheets.py <A> <cluster_cam.json> [--per 30] [--cols 5] [
 cluster_cam.json: {"<cluster id>": "<camera>"} for clusters that are one clean studio camera;
   used only when camera_orb.json has no label (close-ups with a blurred background give ORB too
   few features).
+--tile is the long side of a tile; the other side follows the aspect ratio of the video
+(A/video_meta.json, else the first shot frame): 16:9 -> 384x216, 9:16 -> 216x384.
 Writes A/cams.json {shot_id: {cam, src: orb|cluster|none, scale}} and A/triage/sheet_XX.jpg,
        A/triage/index.json [{sheet, ids}].
 """
@@ -19,6 +21,9 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import videometa  # noqa: E402
 
 
 def fmt(t):
@@ -54,7 +59,15 @@ def main():
 
     out = A / "triage"
     out.mkdir(exist_ok=True)
-    th = tw * 9 // 16
+    # tile size: long side = --tile, aspect ratio of the video (16:9 if nothing says otherwise)
+    src_size = videometa.size_of(videometa.read_meta(A))
+    if src_size is None:
+        for s in shots:
+            im = cv2.imread(str(A / "shotframes" / s["frames"]["b"]))
+            if im is not None:
+                src_size = (im.shape[1], im.shape[0])
+                break
+    tw, th = videometa.fit_long_side(*(src_size or (16, 9)), tw, floor=True)
     index = []
     for k in range(0, len(shots), per):
         chunk = shots[k : k + per]

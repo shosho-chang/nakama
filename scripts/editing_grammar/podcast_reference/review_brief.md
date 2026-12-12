@@ -73,9 +73,11 @@ Field rules:
 - **on_screen_text:** verbatim visible text (keep English as-is). Mark visually emphasized words
   (bigger / colored / italic serif) with [brackets]. "" if none.
 - **trigger:** the spoken words (≤12, quoted from speech) that the visual illustrates, or "none".
-- **sync:** word-synced | sentence-level | precedes | follows | n/a.
+- **sync:** word-synced | sentence-level | precedes | follows | n/a | unknown.
 - **motion:** observed entry/animation style (e.g. "slides in from right", "hand-drawn line build",
-  "slow zoom-in", "glitch cut", "static").
+  "slow zoom-in", "glitch cut", "static"), or unknown.
+  Three frames often cannot show when a graphic arrives or how it moves: write `unknown` for
+  `sync` or `motion` instead of guessing (`n/a` is for shots with no graphic at all).
 - **confidence:** high | medium | low.
 
 ## Done when

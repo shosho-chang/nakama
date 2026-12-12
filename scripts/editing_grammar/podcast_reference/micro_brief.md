@@ -8,11 +8,17 @@ could reproduce it.
 ## Inputs (paths filled in by the dispatcher)
 
 - `<batch.json>`: list of events `{shot, k, layout, segment, t0, t1, n_frames, bbox, area, sheet, words}`
-  - `t0`/`t1`: seconds (24 fps, frame-accurate) of the first/last changed frame
+  - `t0`/`t1`: seconds, frame-accurate, of the first/last changed frame. Frame times and frame
+    counts (`n_frames`, and the `frames` you report) are in the video's own frame rate, which is
+    in `<A>/video_meta.json` (`fps_num`/`fps_den`): do not assume 24 fps
   - `bbox`: normalized [x0, y0, x1, y1] of the changed area (yellow box on the sheet)
   - `words`: the transcript words spoken from `t0 − 3 s` to `t1 + 1 s` as `[{w, s, spk}]`
   - `sheet`: one image per shot; **one row per event**, labelled `#shot.k` and the frame count:
     frame before | up to 8 frames inside the event | frame after | enlarged crop of the box after
+  - You are not given what the earlier shot-level review wrote about these shots, on purpose:
+    describe what the frames show. Only when the dispatcher ran `micro_prep.py --with-context`
+    do events also carry `shot_description_zh` / `shot_on_screen_text`; treat those as a
+    claim to check against the frames, never as the answer
 - `<video>`: only if you must read small text. CPU ffmpeg only:
   `ffmpeg -v error -ss <seconds> -i "<video>" -frames:v 1 <tmp>/x.jpg`, then Read it.
 
