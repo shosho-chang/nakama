@@ -1,0 +1,101 @@
+"""social_lint.py 的人稱與敘事距離檢查（SKILL.md〈這篇貼文是什麼〉第 1、3 條）。
+
+禁用詞黑名單來自 gitignored 的風格側寫，CI 上沒有——這裡把它換成空清單，
+只測這支自己的規則。
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_SCRIPT = _REPO_ROOT / ".claude" / "skills" / "social-post" / "scripts" / "social_lint.py"
+ZWSP = "\u200b"
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("social_lint_under_test", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+lint = _load()
+
+
+@pytest.fixture(autouse=True)
+def _no_profile(monkeypatch):
+    monkeypatch.setattr(lint, "_load_zeros", lambda: [])
+
+
+def _post(paragraphs: list[str]) -> str:
+    return f"\n{ZWSP}\n".join(paragraphs) + "\n"
+
+
+def _messages(text: str, level: str) -> list[str]:
+    return [m for lv, m in lint.check(text, platform="fb", source=None) if lv == level]
+
+
+def _filler(n: int, sentence: str) -> list[str]:
+    return [sentence] * n
+
+
+FIRST_PERSON = "我在訪談裡問了他這個問題，聽完之後我覺得這件事其實比我原本想的還要更深入一些。"
+THIRD_PERSON = "來賓在節目裡分享了他這幾年的轉變，還有他們夫妻一路走過來遇到的各種困難與選擇。"
+
+
+def test_post_without_singular_i_fails():
+    fails = _messages(_post(_filler(24, THIRD_PERSON)), "FAIL")
+    assert any("第一人稱" in m for m in fails)
+
+
+def test_we_does_not_count_as_i():
+    text = _post(_filler(24, THIRD_PERSON.replace("來賓", "我們")))
+    assert any("第一人稱" in m for m in _messages(text, "FAIL"))
+
+
+def test_i_inside_quotes_does_not_count():
+    quoted = (
+        "來賓在節目裡說：「我以前完全沒有想過這件事會變成現在這個樣子」，然後他就繼續往下講了。"
+    )
+    assert any("第一人稱" in m for m in _messages(_post(_filler(24, quoted)), "FAIL"))
+
+
+def test_first_person_post_passes_the_person_check():
+    results = lint.check(_post(_filler(24, FIRST_PERSON)), platform="fb", source=None)
+    assert not any("第一人稱" in m or "／千字" in m for _lv, m in results)
+
+
+def test_sparse_i_warns():
+    once = FIRST_PERSON.replace("我覺得", "覺得").replace("比我", "比")
+    text = _post([once] + _filler(23, THIRD_PERSON))
+    assert any("／千字" in m for m in _messages(text, "WARN"))
+
+
+def test_dialogue_replay_warns():
+    replay = "他說這個時代就是要創業，我當場接了一句，他後來也把話收斂了一下才繼續往下講這件事。"
+    warns = _messages(_post(_filler(23, FIRST_PERSON) + [replay]), "WARN")
+    assert any("對話轉播" in m for m in warns)
+
+
+def test_retelling_does_not_trip_the_replay_check():
+    retold = "他們那時候其實很迷惘，於是到處探索，我聽完之後覺得這個轉變其實是更深入了一層。"
+    warns = _messages(_post(_filler(24, retold)), "WARN")
+    assert not any("對話轉播" in m for m in warns)
+
+
+def test_too_many_long_quotes_warns():
+    quote = "他說：「這是一句超過八個中文字的來賓原話引句」，我聽了之後也覺得這句話講得很有道理。"
+    warns = _messages(_post(_filler(24, quote)), "WARN")
+    assert any("引句" in m for m in warns)
+
+
+def test_person_checks_do_not_apply_to_ig():
+    results = lint.check(_post(_filler(24, THIRD_PERSON)), platform="ig", source=None)
+    assert not any("第一人稱" in m for _lv, m in results)

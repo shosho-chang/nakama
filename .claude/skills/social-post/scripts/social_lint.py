@@ -4,10 +4,10 @@
 實測數字，不是我訂的。禁用詞黑名單直接 import 側寫自己的 `verify_quotes.ZEROS`，
 不在這裡重抄一份（抄了就會漂）。
 
-這一層只擋機械可查的東西——版式、字數、禁用詞、markdown 殘留、引號有沒有回檔。
-「這篇會不會讓人想點開節目」擋不了，那是冷讀者 persona 那一層的事
-（2026-07-05 財富階梯 postmortem 的根因二：**review 方法認證了爛文案**，
-機械層過關不等於文案可用）。
+這一層只擋機械可查的東西——版式、字數、禁用詞、markdown 殘留、引號有沒有回檔，
+以及兩個看得出來的敘事訊號：全篇有沒有「我」、有沒有在重播對話。
+「這篇通不通、有沒有一句話、有沒有用到沒交代的事」擋不了，那是 SKILL.md〈檢查〉
+後面三道（出處、連貫讀者、逐段自查）的事。機械層過關不等於文章可用。
 
 用法：
     python social_lint.py <post.md> --platform fb  [--source <transcript_prose.md>]
@@ -38,6 +38,17 @@ EMOJI_ALLOWED = set("🤣😓☺️")  # §9.1 白名單，全語料只用這三
 EMOJI_MAX_FB = 1  # §9.1 訪談宣傳配額 0–1，期望值 0.2
 LINKS_MAX = 2  # §9.2 連結密度 0.4／篇 → 上限 2
 IG_FOLD_CHARS = 125  # IG caption「⋯更多」截斷點
+
+# --- 人稱與敘事距離（§6a 全量計數；五篇真貼文 2026-12-12 重量）-----------------
+# 單數「我」（不含「我們」、不含「」裡的）每千字：4.97 / 24.0 / 13.7 / 18.9 / 21.5。
+# 下限抓在真語料最小值底下一點——規則不能把他自己的貼文打成 WARN。
+I_DENSITY_MIN = 4.5
+# 8 個中文字以上的「」：1 / 5 / 1 / 0 / 1。這個數包含書名與概念詞（機械層分不出來），
+# 所以門檻放在真語料的最大值：只擋「引句串成摘要」，整句引句兩句的上限由 SKILL.md 管。
+LONG_QUOTES_MAX = 5
+# 逐輪重播對話時會出現的句型：標出「現場誰接誰的話」。不是窮舉，只是粗訊號。
+# 五篇真貼文 0 處；逐輪重播的那一版 4 處。
+REPLAY_RE = re.compile(r"我當場|反問我|接了一句|[他她]接著說|我回[他她]|我就回|我就問")
 
 # AI slop：cowork-outputs/ig-repurpose-skills/AI-SLOP-GOTCHAS.md（修修 2026-07-05）
 SLOP_PATTERNS = [
@@ -174,6 +185,28 @@ def check(text: str, *, platform: str, source: str | None) -> list[tuple[str, st
             fail("emoji 單獨成段（§9.1 零單獨成段）")
     if re.search(f"[{''.join(EMOJI_ALLOWED)}]{{2,}}", text):
         fail("連續兩個 emoji（§9.1 零連續）")
+
+    # --- 人稱與敘事距離（§6a；SKILL.md〈這篇貼文是什麼〉第 1、3 條）---
+    if platform == "fb" and chars:
+        outside = re.sub(r"「[^」]*」", "", text)
+        singular = len(re.findall(r"我(?!們)", outside))
+        density = singular / chars * 1000
+        if singular == 0:
+            fail("全篇沒有單數「我」— FB 貼文是修修第一人稱寫的，不是節目摘要")
+        elif density < I_DENSITY_MIN:
+            warn(f"「我」只有 {density:.1f}／千字（五篇真貼文最低 5.0）— 他有沒有在這篇裡？")
+        replays = REPLAY_RE.findall(text)
+        if replays:
+            warn(
+                f"對話轉播 {len(replays)} 處（{'、'.join(sorted(set(replays)))}）— "
+                "貼文是訪談之後退一步寫的，來賓的話用轉述，不重播現場對話"
+            )
+        long_quotes = [q for q in re.findall(r"「([^」]+)」", text) if _cjk_len(q) >= 8]
+        if len(long_quotes) > LONG_QUOTES_MAX:
+            warn(
+                f"8 字以上的「」有 {len(long_quotes)} 個（真貼文最多 {LONG_QUOTES_MAX}）— "
+                "引句串起來就是逐字稿摘要"
+            )
 
     # --- 禁用詞與 AI slop ---
     for w in _load_zeros():
