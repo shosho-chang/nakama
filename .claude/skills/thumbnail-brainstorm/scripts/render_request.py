@@ -45,6 +45,13 @@ from shared.config import get_vault_path  # noqa: E402
 
 CANVAS_H, CANVAS_W = 720.0, 1280.0
 TARGET_HEAD_PX = 468.0  # N1 house style：頭高 65% 畫布
+# 眼線落在畫布的 y（720p）。人物沒被拖過時（`geometry_manual` 為 false）頭頂留白由它決定。
+# 修修 2026-12-11（20261208 張旭嵐）：「你的 headspace 都留太多了，你把預設改一下」。
+# 依據是他在 gate 上手調過的 14 張完整節目封面（12 集，20260721 呂冠緯～20261208 張旭嵐），
+# 用配方的 geometry × `cutouts_manifest.json` 地標換算成畫布像素：眼線中位數 host 248／
+# guest 254，頭頂離上緣 14／19px。舊值 307 在張旭嵐集把頭頂壓到 60–95px。
+# 單集要不同的值寫 `<packaging>/geometry.json` 的 `eye_target`，或下 `--eye-target`。
+EYE_TARGET_PX = 250.0
 HOST_HEAD_X, GUEST_HEAD_X = 192.0, 1075.0  # 15% / 84%（設計系統驗收帶）
 BALANCE_TOL = 600
 _DIFF_RE = re.compile(r"左遮 (\d+)px² 右遮 (\d+)px²")
@@ -451,7 +458,7 @@ def main() -> int:
     ap.add_argument(
         "--eye-target",
         type=float,
-        default=307.0,
+        default=EYE_TARGET_PX,
         help="眼線落在畫布的 y（px）。**調小 = 兩人一起往上、headroom 變少**（修修 2026-08-14）",
     )
     ap.add_argument(

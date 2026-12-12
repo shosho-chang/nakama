@@ -147,6 +147,20 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\livestream_subtitle_burn.py burn -
 - 樣式（修修 2026-11-20 看過試片）：LINE Seed TW 粗體、半透明深底、置中於左側投影片區（右側 224px 是 Zoom 視訊欄）。字型在使用者字型夾，程式預設已指好。
 - 2 小時片 medium preset 約 7 分鐘。燒完抽幾張畫面確認勘誤過的句子；跨中場剪接點確認前後句接得上。
 - 版本號往上加（v1、v2…），舊版不覆蓋。
+- **成片字幕 `burn\final-vN.srt`**：燒整場時 `burn` 會自動寫在 `display-vN.srt` 旁邊（試片不產生），時間軸＝成片
+  （開頭與 `--cut` 都扣掉），文字＝畫面上燒的字。三份字幕不要搞混：
+
+  | 檔案 | 時間軸 | 用途 |
+  | --- | --- | --- |
+  | `subtitle-release\…\release.srt` | 原始錄影 | 校對後的正式文字（保留 Memo 標點） |
+  | `burn\display-vN.srt` | 只扣掉開頭（中間剪掉的段落還沒扣，因為字幕先燒再剪） | 只給 `burn` 用 |
+  | `burn\final-vN.srt` | 成片 | 外掛字幕、對著成片找句子與時間 |
+
+  已經燒好的場次要補產（不必重燒），用當時同一組剪接點：
+  ```powershell
+  E:\nakama\.venv-v2\Scripts\python.exe scripts\livestream_subtitle_burn.py final-srt --srt "<episode>\burn\display-vN.srt" `
+    --start <開頭秒> --end <結尾秒> --cut <休息起>-<休息迄>
+  ```
 
 ## 6. 介紹文與章節
 
@@ -171,6 +185,7 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\livestream_subtitle_burn.py burn -
 - 依成片時間軸切 **20–30 章**（上一場 30 章：開場、各主題段、每個會員提問各一章、結尾）。
 - 時間換算：成片秒數＝原始錄影秒數 − 開頭秒；在中場之後的再減（休息迄 − 休息起）。
   注意 display-vN.srt 只做了頭的平移，中場之後的時間**還沒**扣掉休息長度，不能直接拿來當章節時間。
+  不想手算：先跑 §5 的 `final-srt` 產出 `final-vN.srt`，它的 cue 時間就是成片時間。
 - 格式（`E:\freedom-fleet-runtime\fleet\course\cli.py` 的 `_read_chapters`）：
   ```json
   [{"start": 0, "title": "開場"}, {"start": 80, "title": "<主題>"}, {"start": 457, "title": "會員提問：<問題>"}]
