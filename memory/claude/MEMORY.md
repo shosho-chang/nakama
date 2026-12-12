@@ -405,3 +405,4 @@
 - [Podcast 錄影機位](project_podcast_camera_rig.md) — 現在三機 CAM1 修修／CAM2 來賓／CAM3 全景，CAMERA 4–6 空；第四機 2026-12-05 修修裁決 **3/4 近景拍來賓**（不是過肩：DOAC 過肩不是獨立機）；錯開角度到位後試拍定
 - [8 月以前的決策不算數](feedback_pre_august_2026_decisions_void.md) — 修修 2026-12-06：2026 年大約 8 月以前的決策全部可以不予理會；引用舊裁決當理由前先看日期；安全與工作面規則不在此限（我的解讀）
 - [剪輯標竿是高手](project_editing_benchmark_masters.md) — 標準不是他的舊片：Podcast 長片看 DOAC，Explainer 看 Ali Abdaal／Jeff Su／Vox；七月的 Ali／Jeff 淺拆解作廢、要深度重拆
+- [改 skill 要改成完整的方法](feedback_skill_rewrite_as_whole_method.md) — 修修 2026-12-12：教訓寫回 skill 時先 review 整份、重寫成一套方法；不要在舊手冊上逐條追加帶日期的例外
