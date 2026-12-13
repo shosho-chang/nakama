@@ -141,3 +141,56 @@ def test_init_tables_is_idempotent_on_already_migrated_db(tmp_path: Path, monkey
         if state._conn is not None:
             state._conn.close()
             state._conn = None
+
+
+def test_init_tables_adds_token_columns_to_pre_existing_agent_runs(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """舊 DB 的 agent_runs 沒有 input_tokens / output_tokens，_init_tables 要補上。
+
+    2026-12-13 事故：VPS 的 state.db 建於 2026-04，當時 agent_runs 還沒有這兩欄。
+    `CREATE TABLE IF NOT EXISTS` 不會替既有的表補欄位，於是 record_api_call 的
+    `UPDATE agent_runs SET input_tokens = ...` 在 VPS 上每次都 `no such column`，
+    交易卡在共用連線上，整個 state.db 被鎖到該次 agent run 結束。
+    """
+    db_path = tmp_path / "state.db"
+    old = sqlite3.connect(str(db_path))
+    old.executescript(
+        """
+        CREATE TABLE agent_runs (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent       TEXT NOT NULL,
+            started_at  TEXT NOT NULL,
+            finished_at TEXT,
+            status      TEXT NOT NULL DEFAULT 'running',
+            summary     TEXT
+        );
+        INSERT INTO agent_runs (agent, started_at) VALUES ('robin', '2026-04-07T08:57:29+00:00');
+        """
+    )
+    old.commit()
+    old.close()
+
+    import shared.state as state
+
+    if state._conn is not None:
+        state._conn.close()
+        state._conn = None
+    monkeypatch.setattr(state, "get_db_path", lambda: db_path)
+
+    try:
+        state._get_conn()
+    finally:
+        if state._conn is not None:
+            state._conn.close()
+            state._conn = None
+
+    check_conn = sqlite3.connect(str(db_path))
+    try:
+        assert _column_exists(check_conn, "agent_runs", "input_tokens")
+        assert _column_exists(check_conn, "agent_runs", "output_tokens")
+        # 既有的 row 拿到預設值，不是 NULL——UPDATE 的 `input_tokens + ?` 才算得出來
+        row = check_conn.execute("SELECT input_tokens, output_tokens FROM agent_runs").fetchone()
+        assert row == (0, 0)
+    finally:
+        check_conn.close()
