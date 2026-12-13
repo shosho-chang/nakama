@@ -19,9 +19,15 @@ created: 2026-12-12
 再驗；審核頁只需要比對收據上的身分。改成 #1497（直接不重讀），兩個快取 PR 關掉。開頁面
 6 秒 → 0.02–0.06 秒，而且程式比加快取的版本少。
 
-「講過很多次」查得到的前例：[[codebase-minimalism-first-principle]]（2026-05-17：程式庫精簡是
-最高指導原則，預設動作是砍）、ADR-069（2026-09-12：Finished Cut Production 回到 inexpensive
-structural gates，當時的實作有 991 個 `raise`）、[[redline-is-self-discipline-not-architecture-enforcement]]
+「講過很多次」查得到的前例，最直接的一條是 [[feedback_his_edit_wins_no_drift_checks]]
+（2026-09-18）：「這個路線不要有太多無謂的檢查」；**已經在 seal／gate 驗過的東西，下游只讀、
+不重驗**；當時就點名 `verify_editorial_master` 會把 8–10 GB 的 master.mp4 整支 sha256。判準也
+在那一條：**它擋下來之後，修修的下一步是什麼？答案是「還是照做」就不要加。** Bridge 選段
+審核頁的重驗是 2026-08-30 加的，9/18 那次裁決之後沒有回頭清，才留到 12 月。
+
+其他前例：[[codebase-minimalism-first-principle]]（2026-05-17：程式庫精簡是最高指導原則，預設
+動作是砍）、ADR-069（2026-09-12：Finished Cut Production 回到 inexpensive structural gates，
+當時的實作有 991 個 `raise`）、[[redline-is-self-discipline-not-architecture-enforcement]]
 （不為了防 owner 自己而加嚴格 enforcement）。
 
 **How to apply**：
@@ -33,5 +39,7 @@ structural gates，當時的實作有 991 個 `raise`）、[[redline-is-self-dis
   （整支重讀）。不是全有全無。
 - 修修問「為什麼會卡」時，連同「這個檢查有沒有必要」一起回答，不要只解釋機制。
 - 要給他選項之前先自問：這些選項是不是都建立在「這個驗證要留著」的前提上？是的話，先質疑前提。
+- 一條裁決下來之後，**回頭 grep 同一種檢查還有哪些地方在做**，一次清完；不要只修被點名的
+  那一處（9/18 只清了發布線，審核頁就漏了三個月）。
 - 寫新功能時同一條：不要預設加 fail-closed 的雜湊比對／重複 gate；單人本機工具，被擋下來的
   代價是修修多等或多一步，要有對應得上的真實風險才加。
