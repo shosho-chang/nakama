@@ -768,10 +768,40 @@ function hidePopup() {
   popup.hidden = true;
 }
 
+// 修修 2026-12-16（電子閱讀器，Android Chrome 實機回報）: 觸控選字時瀏覽器會在選取
+// 範圍旁邊畫自己的選取工具列（複製／分享／全選…），正好蓋住我們浮在選取範圍上方的
+// 螢光／註解，兩顆按鈕按不到。原生工具列跟著選取範圍走，所以觸控／手寫筆的選取
+// 改把選單停靠在畫面最下緣（CSS `.ann-popup.is-docked`）。滑鼠選取沒有這條工具列，
+// 維持浮在選取範圍旁邊。
+//
+// 用「做出這次選取的那支指標」判斷，而不是螢幕寬度：電子閱讀器 / 平板的寬度落在
+// 桌機版面（> 768px），但輸入是手指。`selectionPointerType` 由章節 iframe 的
+// pointerdown 記錄；長按選字雖然以 pointercancel 收尾，pointerdown 仍會先送達
+// （下方 attachSelectionListener 的 pointerDown 旗標靠的是同一件事）。
+let selectionPointerType = '';
+const coarsePointerMQ = window.matchMedia('(pointer: coarse)');
+
+function shouldDockPopup() {
+  if (selectionPointerType === 'mouse') return false;
+  if (selectionPointerType === 'touch' || selectionPointerType === 'pen') return true;
+  // 還沒看過任何指標事件（例如鍵盤選取）— 跟著裝置的主要輸入方式走。
+  return coarsePointerMQ.matches;
+}
+
 function showPopup(rect) {
+  const docked = shouldDockPopup();
+  popup.classList.toggle('is-docked', docked);
+  popup.hidden = false;
+  if (docked) {
+    // CSS 把它釘在下緣；清掉上一次浮動定位留下的 inline 座標。
+    popup.style.left = '';
+    popup.style.top = '';
+    // 標註內容泡泡也住在畫面下方 — 新的選取取代它，兩者不疊在一起。
+    hideAnnotationBubble();
+    return;
+  }
   // rect is in viewport coords. Place popup just above the selection's top
   // edge; if there's no room, drop to below.
-  popup.hidden = false;
   const popW = popup.offsetWidth || 200;
   const popH = popup.offsetHeight || 40;
   let left = rect.left + rect.width / 2 - popW / 2;
@@ -798,7 +828,10 @@ function attachSelectionListener(doc) {
   // takes the gesture over), which is exactly why pointerup alone missed it.
   let pointerDown = false;
   const pointerEnded = () => { pointerDown = false; };
-  doc.addEventListener('pointerdown', () => { pointerDown = true; }, { passive: true });
+  doc.addEventListener('pointerdown', e => {
+    pointerDown = true;
+    if (e.pointerType) selectionPointerType = e.pointerType;   // see shouldDockPopup
+  }, { passive: true });
   doc.addEventListener('pointercancel', pointerEnded, { passive: true });
   doc.addEventListener('touchend', pointerEnded, { passive: true });
   doc.addEventListener('pointerup', () => {

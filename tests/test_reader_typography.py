@@ -117,6 +117,44 @@ class TestMobileReading:
         assert "pointercancel" in js  # 長按被選取 UI 接手時要解除 pointerDown
 
 
+class TestTouchSelectionDock:
+    """修修 2026-12-16 電子閱讀器：觸控選字時，原生選取工具列貼著選取範圍，會蓋住
+    浮在同一處的 螢光／註解 選單 —— 觸控／手寫筆的選取改停靠在畫面下緣。"""
+
+    def _css(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "shosho" / "book_reader.css").read_text(
+            encoding="utf-8"
+        )
+
+    def _js(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "book_reader.js").read_text(encoding="utf-8")
+
+    def test_docked_variant_is_pinned_to_the_bottom_edge(self):
+        css = self._css()
+        start = css.index("body.sho .ann-popup.is-docked {")
+        rule = css[start : css.index("}", start)]
+        assert "bottom: 0" in rule
+        assert "left: 0" in rule and "right: 0" in rule
+        assert "top: auto" in rule  # 不能留著浮動版的 top 座標
+
+    def test_docking_follows_the_pointer_not_the_screen_width(self):
+        """電子閱讀器／平板寬度落在桌機版面（> 768px）但輸入是手指 —— 以寬度判斷會漏掉。"""
+        js = self._js()
+        assert "function shouldDockPopup()" in js
+        body = js[js.index("function shouldDockPopup()") : js.index("function showPopup(")]
+        assert "selectionPointerType" in body
+        assert "mobileMQ" not in body
+        # 長按選字以 pointercancel 收尾，指標類型要在 pointerdown 就記下來
+        assert "selectionPointerType = e.pointerType" in js
+
+    def test_floating_coordinates_are_cleared_when_docked(self):
+        """先用滑鼠選過（寫入 inline left/top）再用手指選，inline 座標會蓋過 CSS 的停靠。"""
+        js = self._js()
+        body = js[js.index("function showPopup(") : js.index("function getRendererSectionIndex(")]
+        assert "classList.toggle('is-docked'" in body
+        assert "popup.style.left = ''" in body and "popup.style.top = ''" in body
+
+
 class TestReaderShellHeight:
     """工具列高度不固定（平板／電子閱讀器寬度會折行）—— shell 高度不能假設它是 56px。"""
 

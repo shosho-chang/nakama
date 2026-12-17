@@ -417,6 +417,38 @@ body.sho .ann-popup button:focus-visible {
   outline: none;
 }
 
+/* Docked variant — 觸控／手寫筆選字（修修 2026-12-16，電子閱讀器）。
+   瀏覽器原生的選取工具列跟著選取範圍走，會蓋住浮在同一處的選單（Android Chrome
+   實機回報）；選單改停靠在畫面下緣，蓋在閱讀進度列上（選字的當下不需要看進度）。
+   何時停靠由 book_reader.js 的 shouldDockPopup() 決定。髮絲線分層、不靠陰影；
+   按鈕 48px 高，手指按得準。 */
+body.sho .ann-popup.is-docked {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto;
+  justify-content: center;
+  gap: var(--sho-s-3);
+  padding: var(--sho-s-2) var(--sho-s-4);
+  padding-bottom: calc(var(--sho-s-2) + env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-top: 1px solid var(--sho-line-2);
+  border-radius: 0;
+  box-shadow: none;
+}
+body.sho .ann-popup.is-docked button {
+  flex: 1 1 0;
+  max-width: 240px;
+  min-height: 48px;
+  padding: var(--sho-s-2) var(--sho-s-4);
+  font-size: 15px;
+  border-color: var(--sho-line-2);
+}
+body.sho .ann-popup.is-docked button:active {
+  background: var(--sho-accent-soft);
+  border-color: var(--sho-accent);
+}
+
 /* ── Native <dialog> — annotation / comment / reflection ────────────── */
 body.sho dialog.ann-dialog {
   background: var(--sho-bg);
