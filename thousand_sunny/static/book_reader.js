@@ -1151,6 +1151,64 @@ function dismissSidebarsOnOutsideClick(target) {
 }
 document.addEventListener('click', e => dismissSidebarsOnOutsideClick(e.target));
 
+// ── 工具列「更多」選單（修修 2026-12-17）──────────────────────────────────────
+//
+// 帶文字的完整工具列要約 1380px 才排得下；769–1366px（平板、電子閱讀器、小筆電）
+// 按鈕文字會折成直排、工具列長到 119px 高。這個寬度區間改成：常用的（字級／目錄／
+// 明暗）留在列上，其餘帶 data-overflow 的控制項搬進「更多」選單。
+//
+// 搬的是同一個 DOM 節點（不是複製）：id、事件處理、ingest-confirm 的表單掛勾都
+// 原封不動，寬螢幕搬回原位後畫面與原本相同。原位用一個註解節點記住。
+const moreToggle = document.getElementById('moreToggle');
+const morePanel = document.getElementById('readerMore');
+const compactBarMQ = window.matchMedia('(min-width: 769px) and (max-width: 1279px)');
+const _overflowItems = [...document.querySelectorAll('.reader-bar [data-overflow]')]
+  .map(el => {
+    const home = document.createComment('overflow-home');
+    el.parentNode.insertBefore(home, el);
+    return { el, home, order: Number(el.dataset.overflow) || 0 };
+  })
+  .sort((a, b) => a.order - b.order);
+
+function setMoreOpen(open) {
+  if (!moreToggle || !morePanel) return;
+  morePanel.hidden = !open;
+  moreToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function syncOverflowMenu() {
+  if (!moreToggle || !morePanel) return;
+  if (compactBarMQ.matches) {
+    _overflowItems.forEach(({ el }) => morePanel.appendChild(el));
+  } else {
+    setMoreOpen(false);
+    _overflowItems.forEach(({ el, home }) => home.parentNode.insertBefore(el, home.nextSibling));
+  }
+}
+
+if (moreToggle && morePanel) {
+  syncOverflowMenu();
+  compactBarMQ.addEventListener('change', syncOverflowMenu);
+  moreToggle.addEventListener('click', () => setMoreOpen(morePanel.hidden));
+  // 選了任何一項就收起選單（字體下拉除外 — 要留著讓人選）。
+  morePanel.addEventListener('click', e => {
+    if (e.target.closest('a, button')) setMoreOpen(false);
+  });
+  // 點選單以外的地方收起。章節 iframe 裡的點擊不會冒泡到這裡，另在 view 的
+  // load 事件裡鏡射（同側欄的做法）。
+  document.addEventListener('click', e => {
+    if (morePanel.hidden) return;
+    if (morePanel.contains(e.target) || moreToggle.contains(e.target)) return;
+    setMoreOpen(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !morePanel.hidden) {
+      setMoreOpen(false);
+      moreToggle.focus();
+    }
+  });
+}
+
 // ── Ingest button label ──────────────────────────────────────────────────────
 //
 // The button is a <form method="post" action="/start-book"> submit (book_reader.html):
@@ -1173,7 +1231,7 @@ const deleteBookBtn = document.getElementById('deleteBookBtn');
 if (deleteBookBtn) {
   deleteBookBtn.addEventListener('click', async () => {
     if (!confirm('刪除整本書？此動作會同時清掉註解、進度與 ingest 紀錄，且無法復原。')) return;
-    const prevText = deleteBookBtn.textContent;
+    const prevHTML = deleteBookBtn.innerHTML;   // 含「更多」選單用的文字標籤
     deleteBookBtn.disabled = true;
     deleteBookBtn.textContent = '刪除中⋯';
     try {
@@ -1183,7 +1241,7 @@ if (deleteBookBtn) {
     } catch (err) {
       alert('刪除失敗：' + err.message);
       deleteBookBtn.disabled = false;
-      deleteBookBtn.textContent = prevText;
+      deleteBookBtn.innerHTML = prevHTML;
     }
   });
 }
@@ -1642,6 +1700,8 @@ view.addEventListener('load', e => {
     // θ.2 — same mirroring for the sidebars: a click on the book content is
     // by definition outside both sidebars and toggles.
     doc.addEventListener('click', () => dismissSidebarsOnOutsideClick(doc.body));
+    // 同理：點書本內容就收起「更多」選單。
+    doc.addEventListener('click', () => setMoreOpen(false));
   }
 });
 

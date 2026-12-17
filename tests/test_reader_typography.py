@@ -170,3 +170,77 @@ class TestReaderShellHeight:
         body_start = css.index("body.sho {\n  margin: 0;")
         body_rule = css[body_start : css.index("}", body_start)]
         assert "display: flex" in body_rule and "flex-direction: column" in body_rule
+
+
+class TestToolbarOverflowMenu:
+    """修修 2026-12-17：工具列在平板／電子閱讀器寬度排不下 —— 常用的（字級／目錄／明暗）
+    留在列上，其餘收進「更多」選單。"""
+
+    COMPACT_RANGE = "(min-width: 769px) and (max-width: 1279px)"
+
+    def _css(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "shosho" / "book_reader.css").read_text(
+            encoding="utf-8"
+        )
+
+    def _js(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "book_reader.js").read_text(encoding="utf-8")
+
+    @staticmethod
+    def _tag_containing(body: str, marker: str) -> str:
+        idx = body.find(marker)
+        assert idx != -1, marker
+        return body[body.rfind("<", 0, idx) : body.find(">", idx)]
+
+    def test_secondary_controls_are_tagged_for_the_menu(self):
+        body = _render()
+        secondary = (
+            "back-inbox",  # 首頁
+            'id="ingestForm"',
+            "/robin/literature/",  # 觀看筆記
+            "type-font-row",  # 字體
+            'id="commentsToggle"',  # 反思
+            'id="kbdHelpBtn"',
+            'id="deleteBookBtn"',
+        )
+        orders = []
+        for marker in secondary:
+            tag = self._tag_containing(body, marker)
+            assert "data-overflow=" in tag, f"{marker} 沒有 data-overflow，窄寬度會留在列上"
+            orders.append(tag.split('data-overflow="')[1].split('"')[0])
+        assert len(set(orders)) == len(orders)  # 選單順序不重複
+
+    def test_common_controls_stay_on_the_bar(self):
+        body = _render()
+        for marker in ('id="fontSmaller"', 'id="fontLarger"', 'id="tocToggle"'):
+            assert "data-overflow" not in self._tag_containing(body, marker), marker
+        assert "data-overflow" not in self._tag_containing(body, "data-theme-toggle-slot")
+
+    def test_toggle_and_panel_render_closed(self):
+        body = _render()
+        toggle = self._tag_containing(body, 'id="moreToggle"')
+        assert 'aria-expanded="false"' in toggle and 'aria-controls="readerMore"' in toggle
+        assert "hidden" in self._tag_containing(body, 'id="readerMore"')
+
+    def test_css_and_js_agree_on_the_compact_range(self):
+        """CSS 決定「更多」按鈕何時出現，JS 決定項目何時搬進選單 —— 兩邊範圍不一致
+        就會出現按鈕在、選單卻是空的（或反過來）。"""
+        assert f"@media {self.COMPACT_RANGE}" in self._css()
+        assert f"window.matchMedia('{self.COMPACT_RANGE}')" in self._js()
+
+    def test_items_are_moved_not_cloned(self):
+        """搬同一個節點才能保住 id 與事件處理；複製會讓 #commentsToggle 之類出現兩份。"""
+        js = self._js()
+        body = js[
+            js.index("function syncOverflowMenu()") : js.index("if (moreToggle && morePanel)")
+        ]
+        assert "morePanel.appendChild(el)" in body
+        assert "home.parentNode.insertBefore(el, home.nextSibling)" in body
+        assert "cloneNode" not in js
+
+    def test_toolbar_buttons_never_wrap_into_a_column(self):
+        css = self._css()
+        start = css.index("@media (min-width: 769px) {")
+        block = css[start : css.index("\n}\n", start)]
+        assert ".reader-bar .right { flex-shrink: 0; }" in block
+        assert ".reader-bar .icon-btn { white-space: nowrap; }" in block
