@@ -209,6 +209,8 @@ class TestToolbarOverflowMenu:
             assert "data-overflow=" in tag, f"{marker} 沒有 data-overflow，窄寬度會留在列上"
             orders.append(tag.split('data-overflow="')[1].split('"')[0])
         assert len(set(orders)) == len(orders)  # 選單順序不重複
+        # 首頁排在選單第一個（修修 2026-12-17 指定）；secondary[0] 就是首頁
+        assert int(orders[0]) == min(int(o) for o in orders)
 
     def test_common_controls_stay_on_the_bar(self):
         body = _render()
