@@ -115,3 +115,20 @@ class TestMobileReading:
         js = (_ROOT / "thousand_sunny" / "static" / "book_reader.js").read_text(encoding="utf-8")
         assert "addEventListener('selectionchange'" in js
         assert "pointercancel" in js  # 長按被選取 UI 接手時要解除 pointerDown
+
+
+class TestReaderShellHeight:
+    """工具列高度不固定（平板／電子閱讀器寬度會折行）—— shell 高度不能假設它是 56px。"""
+
+    def test_shell_height_is_not_hardcoded_to_the_toolbar(self):
+        css = (_ROOT / "thousand_sunny" / "static" / "shosho" / "book_reader.css").read_text(
+            encoding="utf-8"
+        )
+        start = css.index("body.sho .reader-shell {")
+        rule = css[start : css.index("}", start)]
+        assert "100vh" not in rule  # 寫死 calc(100vh - 56px) 會讓最後一行被進度列裁掉
+        assert "flex: 1 1 auto" in rule and "min-height: 0" in rule
+        # 第一條 `body.sho { height: 100%; }` 只設高度；版面在帶 margin 的那一條
+        body_start = css.index("body.sho {\n  margin: 0;")
+        body_rule = css[body_start : css.index("}", body_start)]
+        assert "display: flex" in body_rule and "flex-direction: column" in body_rule

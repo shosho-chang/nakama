@@ -15,6 +15,12 @@ html,
 body.sho { height: 100%; }
 body.sho {
   margin: 0;
+  /* 直向 flex：工具列／衝突橫幅／進度細條各佔自己的高度，剩下的全部給
+     .reader-shell。原本 shell 寫死 calc(100vh - 56px)，假設工具列一定 56px ——
+     工具列在平板／電子閱讀器寬度折成兩三行（實測 119px）時 shell 就比視窗高，
+     整頁多出捲動，每頁最後一行被底部進度列裁掉（修修 2026-12-16）。 */
+  display: flex;
+  flex-direction: column;
   background: var(--sho-bg);
   color: var(--sho-text);
   transition: background var(--sho-t-base) var(--sho-ease),
@@ -201,9 +207,10 @@ body.sho .ingest-wrap[data-disabled-reason]:focus-within::after {
 
 /* ── Reader shell + foliate view ────────────────────────────────────── */
 body.sho .reader-shell {
-  height: calc(100vh - 56px);
+  flex: 1 1 auto;      /* 視窗高度扣掉上方各列後剩下的空間（見 body.sho 的 flex） */
+  min-height: 0;
   width: 100%;
-  padding-bottom: 2.2rem;
+  padding-bottom: 2.2rem;   /* 讓出固定在底部的閱讀進度列 */
 }
 body.sho foliate-view {
   display: block;
