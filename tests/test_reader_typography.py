@@ -246,3 +246,52 @@ class TestToolbarOverflowMenu:
         block = css[start : css.index("\n}\n", start)]
         assert ".reader-bar .right { flex-shrink: 0; }" in block
         assert ".reader-bar .icon-btn { white-space: nowrap; }" in block
+
+
+class TestTouchPageTurn:
+    """修修 2026-12-17：邊緣點擊翻頁開給所有觸控裝置（原本只在 ≤768px），並修掉點擊位置
+    拿去跟「整章排成一長條的 iframe 寬度」比的定位錯誤。"""
+
+    def _js(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "book_reader.js").read_text(encoding="utf-8")
+
+    def _wire(self) -> str:
+        js = self._js()
+        return js[
+            js.index("function _wireTouchPageTurn(") : js.index("function attachTouchPageTurn(")
+        ]
+
+    def test_edge_tap_is_not_gated_by_screen_width(self):
+        """電子閱讀器／平板寬度落在桌機版面，但只有手指 —— 用寬度把關就點不動。"""
+        js = self._js()
+        assert "tracking && mobileMQ.matches" not in js
+        wire = self._wire()
+        tap_branch = wire[wire.index("// Edge tap") :]
+        assert "mobileMQ" not in tap_branch
+        # 滑動補強仍只在手機（>768px 交給 foliate 內建的滑動）
+        assert "swipe && mobileMQ.matches" in wire
+
+    def test_tap_position_is_measured_against_the_reading_area(self):
+        """分頁模式下章節 iframe 的寬度是所有頁的總和；touch.clientX 是 iframe 內座標。
+        直接拿它跟 iframe 寬度比，章節中段的頁面永遠點不到邊緣區。"""
+        js = self._js()
+        assert "doc.documentElement.clientWidth" not in js
+        wire = self._wire()
+        assert "view.getBoundingClientRect()" in wire
+        attach = js[js.index("function attachTouchPageTurn(") :]
+        assert (
+            "frame.getBoundingClientRect().left"
+            in attach[: attach.index("_wireTouchPageTurn(view")]
+        )
+
+    def test_reading_area_margins_are_wired_too(self):
+        """較寬的螢幕上邊緣區幾乎整個落在內文欄兩側的留白，那裡不屬於章節 iframe。"""
+        assert "_wireTouchPageTurn(view, {" in self._js()
+
+    def test_tap_does_not_turn_the_page_under_an_overlay_or_on_a_highlight(self):
+        wire = self._wire()
+        tap_branch = wire[wire.index("// Edge tap") :]
+        assert "_readerOverlayOpen()" in tap_branch
+        js = self._js()
+        attach = js[js.index("function attachTouchPageTurn(") : js.index("_wireTouchPageTurn(view")]
+        assert "_tapHitsAnnotation(doc, t)" in attach
