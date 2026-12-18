@@ -640,8 +640,48 @@
       </details>
       {% endif %}
 
+      {# composition gate 與 server 對齊：long 且非 full 才需要 receipt（packaging_approve 的豁免） #}
+      {#-- 修修 2026-12-18：封面預覽要在描述上面——先看封面、再看描述。HTML 表單不能巢狀，描述
+           有自己的儲存表單，所以 Approve 表單只包住封面卡；下面的 Approve 鈕用 form= 屬性送這張表單。 --#}
+      <form method="post" action="/bridge/packaging/{{ episode_slug }}/approve" class="pkg-approve-form"
+            id="pkg-approve-{{ cut.cut_id }}"
+            data-composition-required="{{ 'true' if cut.cut_id != 'full' else 'false' }}">
+        <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
+        <fieldset class="pkg-cards" aria-label="選一組封面 Approve">
+          {% for item in view.packages %}
+          <label class="pkg-card{% if approval and approval.approved and approval.primary_package == item.pkg.title_rank %} pkg-card--primary{% endif %}"
+                 title="Package #{{ item.pkg.title_rank }} · archetype {{ item.pkg.thumb_archetype_id }} · pairing {{ item.pkg.joint_pairing_id }}"
+                 data-composition-verified="{{ 'true' if cut.cut_id == 'full' or item.composition.verified else 'false' }}">
+            <input type="radio" name="primary_package" value="{{ item.pkg.title_rank }}"
+                   {% if approval and approval.approved and approval.primary_package == item.pkg.title_rank %}checked{% endif %}
+                   {% if not approval or not approval.approved %}{% if loop.first %}checked{% endif %}{% endif %}>
+            {#-- 網址的 ?v= 跟著圖檔本身走（router 的 _thumbnail_url）。原本這裡沒有版本號，
+                 瀏覽器可以拿舊圖交差；輪詢回來的網址又是照配方時間戳編的，圖檔還沒同步到時
+                 會把舊圖記在新網址底下（修修 2026-12-11：存完配方，下面的縮圖一直沒換）。 --#}
+            <img src="{{ item.thumbnail_url }}"
+                 data-package-thumbnail-rank="{{ item.pkg.title_rank }}"
+                 alt="package {{ item.pkg.title_rank }} 封面：{{ item.title.text if item.title else '' }}" loading="lazy">
+            <div class="pkg-card-title">{{ item.title.text if item.title else '（缺 rank ' ~ item.pkg.title_rank ~ ' 標題）' }}</div>
+            {#-- 原本在標題下面掛一顆「Package #N」。修修 2026-09-15 點名拿掉——他是
+                 看封面挑的，編號只在我們的資料結構裡有意義。選中的那張靠 --primary
+                 邊框標示。溯源資料（archetype／pairing／編號）留在 label 的 title。 --#}
+            {#-- full 集原本印「N1 FULL EPISODE · COMPOSITION GATE NOT APPLICABLE」加一句
+                 解釋。那是在公告「有一項檢查對這一集不適用」——對要挑封面的人，一個不適用
+                 的檢查等於沒有這項檢查，不必出現。長精華的版面結果仍然照常顯示。 --#}
+            {% if cut.cut_id != 'full' %}
+            <div class="sho-mono pkg-composition-status{% if not item.composition.verified %} pkg-composition-status--warning{% endif %}"
+                 role="status" data-composition-verified="{{ 'true' if item.composition.verified else 'false' }}">
+              {% if item.composition.verified %}版面已驗證{% else %}版面有疑慮 · 你的 Approve 仍然說了算{% endif %}
+              <span>{{ item.composition.reason }}</span>
+            </div>
+            {% endif %}
+          </label>
+          {% endfor %}
+        </fieldset>
+      </form>
+
       {#-- 修修 2026-11-27：「我希望你能把 description 放到 packaging 的頁面裡面」；
-           同日：「把敘述區放在挑封面的下方」。
+           同日：「把敘述區放在挑封面的下方」；2026-12-18 再移到封面預覽卡的下方。
            本體存在 release target，跟 /bridge/publish 是同一欄；這裡只是另一個入口。 --#}
       {% set desc = view.description %}
       <section class="pkg-title-edit" id="desc-edit-{{ cut.cut_id }}">
@@ -676,41 +716,6 @@
         {% endif %}
       </section>
 
-      {# composition gate 與 server 對齊：long 且非 full 才需要 receipt（packaging_approve 的豁免） #}
-      <form method="post" action="/bridge/packaging/{{ episode_slug }}/approve" class="pkg-approve-form"
-            data-composition-required="{{ 'true' if cut.cut_id != 'full' else 'false' }}">
-        <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
-        <fieldset class="pkg-cards" aria-label="選一組封面 Approve">
-          {% for item in view.packages %}
-          <label class="pkg-card{% if approval and approval.approved and approval.primary_package == item.pkg.title_rank %} pkg-card--primary{% endif %}"
-                 title="Package #{{ item.pkg.title_rank }} · archetype {{ item.pkg.thumb_archetype_id }} · pairing {{ item.pkg.joint_pairing_id }}"
-                 data-composition-verified="{{ 'true' if cut.cut_id == 'full' or item.composition.verified else 'false' }}">
-            <input type="radio" name="primary_package" value="{{ item.pkg.title_rank }}"
-                   {% if approval and approval.approved and approval.primary_package == item.pkg.title_rank %}checked{% endif %}
-                   {% if not approval or not approval.approved %}{% if loop.first %}checked{% endif %}{% endif %}>
-            {#-- 網址的 ?v= 跟著圖檔本身走（router 的 _thumbnail_url）。原本這裡沒有版本號，
-                 瀏覽器可以拿舊圖交差；輪詢回來的網址又是照配方時間戳編的，圖檔還沒同步到時
-                 會把舊圖記在新網址底下（修修 2026-12-11：存完配方，下面的縮圖一直沒換）。 --#}
-            <img src="{{ item.thumbnail_url }}"
-                 data-package-thumbnail-rank="{{ item.pkg.title_rank }}"
-                 alt="package {{ item.pkg.title_rank }} 封面：{{ item.title.text if item.title else '' }}" loading="lazy">
-            <div class="pkg-card-title">{{ item.title.text if item.title else '（缺 rank ' ~ item.pkg.title_rank ~ ' 標題）' }}</div>
-            {#-- 原本在標題下面掛一顆「Package #N」。修修 2026-09-15 點名拿掉——他是
-                 看封面挑的，編號只在我們的資料結構裡有意義。選中的那張靠 --primary
-                 邊框標示。溯源資料（archetype／pairing／編號）留在 label 的 title。 --#}
-            {#-- full 集原本印「N1 FULL EPISODE · COMPOSITION GATE NOT APPLICABLE」加一句
-                 解釋。那是在公告「有一項檢查對這一集不適用」——對要挑封面的人，一個不適用
-                 的檢查等於沒有這項檢查，不必出現。長精華的版面結果仍然照常顯示。 --#}
-            {% if cut.cut_id != 'full' %}
-            <div class="sho-mono pkg-composition-status{% if not item.composition.verified %} pkg-composition-status--warning{% endif %}"
-                 role="status" data-composition-verified="{{ 'true' if item.composition.verified else 'false' }}">
-              {% if item.composition.verified %}版面已驗證{% else %}版面有疑慮 · 你的 Approve 仍然說了算{% endif %}
-              <span>{{ item.composition.reason }}</span>
-            </div>
-            {% endif %}
-          </label>
-          {% endfor %}
-        </fieldset>
 
         {#-- 修修 2026-09-15 第二輪：「你在下面的落選標題把 4 到 5 名放進來，根本一點意義
              都沒有，因為 4 到 5 名就已經在上面有出現了。我要的是 5 名以外的，或許有漏網
@@ -758,9 +763,8 @@
         {% endif %}
 
         <div class="pkg-actions">
-          <button class="sho-btn" type="submit">Approve</button>
+          <button class="sho-btn" type="submit" form="pkg-approve-{{ cut.cut_id }}">Approve</button>
         </div>
-      </form>
 
       {% else %}{# short cut #}
       <form method="post" action="/bridge/packaging/{{ episode_slug }}/title" class="pkg-short-form">

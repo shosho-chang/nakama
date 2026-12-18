@@ -115,3 +115,183 @@ class TestMobileReading:
         js = (_ROOT / "thousand_sunny" / "static" / "book_reader.js").read_text(encoding="utf-8")
         assert "addEventListener('selectionchange'" in js
         assert "pointercancel" in js  # 長按被選取 UI 接手時要解除 pointerDown
+
+
+class TestTouchSelectionDock:
+    """修修 2026-12-16 電子閱讀器：觸控選字時，原生選取工具列貼著選取範圍，會蓋住
+    浮在同一處的 螢光／註解 選單 —— 觸控／手寫筆的選取改停靠在畫面下緣。"""
+
+    def _css(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "shosho" / "book_reader.css").read_text(
+            encoding="utf-8"
+        )
+
+    def _js(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "book_reader.js").read_text(encoding="utf-8")
+
+    def test_docked_variant_is_pinned_to_the_bottom_edge(self):
+        css = self._css()
+        start = css.index("body.sho .ann-popup.is-docked {")
+        rule = css[start : css.index("}", start)]
+        assert "bottom: 0" in rule
+        assert "left: 0" in rule and "right: 0" in rule
+        assert "top: auto" in rule  # 不能留著浮動版的 top 座標
+
+    def test_docking_follows_the_pointer_not_the_screen_width(self):
+        """電子閱讀器／平板寬度落在桌機版面（> 768px）但輸入是手指 —— 以寬度判斷會漏掉。"""
+        js = self._js()
+        assert "function shouldDockPopup()" in js
+        body = js[js.index("function shouldDockPopup()") : js.index("function showPopup(")]
+        assert "selectionPointerType" in body
+        assert "mobileMQ" not in body
+        # 長按選字以 pointercancel 收尾，指標類型要在 pointerdown 就記下來
+        assert "selectionPointerType = e.pointerType" in js
+
+    def test_floating_coordinates_are_cleared_when_docked(self):
+        """先用滑鼠選過（寫入 inline left/top）再用手指選，inline 座標會蓋過 CSS 的停靠。"""
+        js = self._js()
+        body = js[js.index("function showPopup(") : js.index("function getRendererSectionIndex(")]
+        assert "classList.toggle('is-docked'" in body
+        assert "popup.style.left = ''" in body and "popup.style.top = ''" in body
+
+
+class TestReaderShellHeight:
+    """工具列高度不固定（平板／電子閱讀器寬度會折行）—— shell 高度不能假設它是 56px。"""
+
+    def test_shell_height_is_not_hardcoded_to_the_toolbar(self):
+        css = (_ROOT / "thousand_sunny" / "static" / "shosho" / "book_reader.css").read_text(
+            encoding="utf-8"
+        )
+        start = css.index("body.sho .reader-shell {")
+        rule = css[start : css.index("}", start)]
+        assert "100vh" not in rule  # 寫死 calc(100vh - 56px) 會讓最後一行被進度列裁掉
+        assert "flex: 1 1 auto" in rule and "min-height: 0" in rule
+        # 第一條 `body.sho { height: 100%; }` 只設高度；版面在帶 margin 的那一條
+        body_start = css.index("body.sho {\n  margin: 0;")
+        body_rule = css[body_start : css.index("}", body_start)]
+        assert "display: flex" in body_rule and "flex-direction: column" in body_rule
+
+
+class TestToolbarOverflowMenu:
+    """修修 2026-12-17：工具列在平板／電子閱讀器寬度排不下 —— 常用的（字級／目錄／明暗）
+    留在列上，其餘收進「更多」選單。"""
+
+    COMPACT_RANGE = "(min-width: 769px) and (max-width: 1279px)"
+
+    def _css(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "shosho" / "book_reader.css").read_text(
+            encoding="utf-8"
+        )
+
+    def _js(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "book_reader.js").read_text(encoding="utf-8")
+
+    @staticmethod
+    def _tag_containing(body: str, marker: str) -> str:
+        idx = body.find(marker)
+        assert idx != -1, marker
+        return body[body.rfind("<", 0, idx) : body.find(">", idx)]
+
+    def test_secondary_controls_are_tagged_for_the_menu(self):
+        body = _render()
+        secondary = (
+            "back-inbox",  # 首頁
+            'id="ingestForm"',
+            "/robin/literature/",  # 觀看筆記
+            "type-font-row",  # 字體
+            'id="commentsToggle"',  # 反思
+            'id="kbdHelpBtn"',
+            'id="deleteBookBtn"',
+        )
+        orders = []
+        for marker in secondary:
+            tag = self._tag_containing(body, marker)
+            assert "data-overflow=" in tag, f"{marker} 沒有 data-overflow，窄寬度會留在列上"
+            orders.append(tag.split('data-overflow="')[1].split('"')[0])
+        assert len(set(orders)) == len(orders)  # 選單順序不重複
+        # 首頁排在選單第一個（修修 2026-12-17 指定）；secondary[0] 就是首頁
+        assert int(orders[0]) == min(int(o) for o in orders)
+
+    def test_common_controls_stay_on_the_bar(self):
+        body = _render()
+        for marker in ('id="fontSmaller"', 'id="fontLarger"', 'id="tocToggle"'):
+            assert "data-overflow" not in self._tag_containing(body, marker), marker
+        assert "data-overflow" not in self._tag_containing(body, "data-theme-toggle-slot")
+
+    def test_toggle_and_panel_render_closed(self):
+        body = _render()
+        toggle = self._tag_containing(body, 'id="moreToggle"')
+        assert 'aria-expanded="false"' in toggle and 'aria-controls="readerMore"' in toggle
+        assert "hidden" in self._tag_containing(body, 'id="readerMore"')
+
+    def test_css_and_js_agree_on_the_compact_range(self):
+        """CSS 決定「更多」按鈕何時出現，JS 決定項目何時搬進選單 —— 兩邊範圍不一致
+        就會出現按鈕在、選單卻是空的（或反過來）。"""
+        assert f"@media {self.COMPACT_RANGE}" in self._css()
+        assert f"window.matchMedia('{self.COMPACT_RANGE}')" in self._js()
+
+    def test_items_are_moved_not_cloned(self):
+        """搬同一個節點才能保住 id 與事件處理；複製會讓 #commentsToggle 之類出現兩份。"""
+        js = self._js()
+        body = js[
+            js.index("function syncOverflowMenu()") : js.index("if (moreToggle && morePanel)")
+        ]
+        assert "morePanel.appendChild(el)" in body
+        assert "home.parentNode.insertBefore(el, home.nextSibling)" in body
+        assert "cloneNode" not in js
+
+    def test_toolbar_buttons_never_wrap_into_a_column(self):
+        css = self._css()
+        start = css.index("@media (min-width: 769px) {")
+        block = css[start : css.index("\n}\n", start)]
+        assert ".reader-bar .right { flex-shrink: 0; }" in block
+        assert ".reader-bar .icon-btn { white-space: nowrap; }" in block
+
+
+class TestTouchPageTurn:
+    """修修 2026-12-17：邊緣點擊翻頁開給所有觸控裝置（原本只在 ≤768px），並修掉點擊位置
+    拿去跟「整章排成一長條的 iframe 寬度」比的定位錯誤。"""
+
+    def _js(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "book_reader.js").read_text(encoding="utf-8")
+
+    def _wire(self) -> str:
+        js = self._js()
+        return js[
+            js.index("function _wireTouchPageTurn(") : js.index("function attachTouchPageTurn(")
+        ]
+
+    def test_edge_tap_is_not_gated_by_screen_width(self):
+        """電子閱讀器／平板寬度落在桌機版面，但只有手指 —— 用寬度把關就點不動。"""
+        js = self._js()
+        assert "tracking && mobileMQ.matches" not in js
+        wire = self._wire()
+        tap_branch = wire[wire.index("// Edge tap") :]
+        assert "mobileMQ" not in tap_branch
+        # 滑動補強仍只在手機（>768px 交給 foliate 內建的滑動）
+        assert "swipe && mobileMQ.matches" in wire
+
+    def test_tap_position_is_measured_against_the_reading_area(self):
+        """分頁模式下章節 iframe 的寬度是所有頁的總和；touch.clientX 是 iframe 內座標。
+        直接拿它跟 iframe 寬度比，章節中段的頁面永遠點不到邊緣區。"""
+        js = self._js()
+        assert "doc.documentElement.clientWidth" not in js
+        wire = self._wire()
+        assert "view.getBoundingClientRect()" in wire
+        attach = js[js.index("function attachTouchPageTurn(") :]
+        assert (
+            "frame.getBoundingClientRect().left"
+            in attach[: attach.index("_wireTouchPageTurn(view")]
+        )
+
+    def test_reading_area_margins_are_wired_too(self):
+        """較寬的螢幕上邊緣區幾乎整個落在內文欄兩側的留白，那裡不屬於章節 iframe。"""
+        assert "_wireTouchPageTurn(view, {" in self._js()
+
+    def test_tap_does_not_turn_the_page_under_an_overlay_or_on_a_highlight(self):
+        wire = self._wire()
+        tap_branch = wire[wire.index("// Edge tap") :]
+        assert "_readerOverlayOpen()" in tap_branch
+        js = self._js()
+        attach = js[js.index("function attachTouchPageTurn(") : js.index("_wireTouchPageTurn(view")]
+        assert "_tapHitsAnnotation(doc, t)" in attach
