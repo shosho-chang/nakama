@@ -3606,6 +3606,24 @@ def test_description_section_shows_the_release_description(client):
     assert "上架時會用這份" in body
 
 
+def test_cover_cards_come_before_the_description(client):
+    """修修 2026-12-18（20261218 傑克飛）：封面預覽卡要在 YouTube 影片描述的上面。
+
+    描述有自己的儲存表單，HTML 表單不能巢狀，所以 Approve 表單只包封面卡，描述下面的
+    Approve 鈕靠 form= 送出同一張表單——鈕還在，而且選的封面跟著送。
+    """
+    _release_with_description("國中時他上課側坐")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    cards = body.index('class="pkg-cards"')
+    desc = body.index('id="desc-edit-punch-L1"')
+    approve = body.index('form="pkg-approve-punch-L1"')
+    assert cards < desc < approve
+    form = body.split('id="pkg-approve-punch-L1"', 1)[1].split("</form>", 1)[0]
+    assert 'name="primary_package"' in form
+    assert 'name="cut_id" value="punch-L1"' in form
+    assert 'name="description"' not in form
+
+
 def test_description_save_writes_the_release_target(client):
     _release_with_description("")
     r = client.post(
