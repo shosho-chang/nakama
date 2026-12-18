@@ -404,7 +404,7 @@
 - [封存 Editorial Master 是我的工作](feedback_editorial_master_sealing_is_mine.md) — 「我完成 Editorial Master 了」＝他剪定了（含 intro/outro），不是封存了；封存前我要先去 Obsidian 抓講稿、用 **Memo** 辨識 intro/outro、依稿校對字幕，才 seal；錯誤訊息不要丟指令給他
 - [他動過的就是定案，不要偵測分岔](feedback_his_edit_wins_no_drift_checks.md) — 封存後他再改 timeline 就直接 overwrite 重封存，不比 uid／長度／hash；「一道永遠得到同一個答案的閘，價值是負的」；已在 seal 驗過的下游只讀不重驗
 - [遷移要帶走手藝](feedback_migration_must_carry_the_craft.md) — 系統取代系統時權威／資料模型會被搬、手藝（設計語彙、定版配方、內容標準、節奏規則）不會；先列舊系統的手藝清單逐項確認去向，否則新系統會重新發明而且更差（2026-09-08 蘇予昕長精華 ADR-066 對照）
-- [Podcast 片頭片尾音樂規則](reference_podcast_intro_outro_music_rules.md) — 8 集實測：畫面切在歌曲結尾前 **80 格**那記重拍（不是拜拜後固定格數）、最後 126 格拉高且接縫對齊「拜拜」、片頭音樂先出 0.5 秒（第 15 格）畫面＋人聲才進、開頭音樂大聲人聲一進就壓；片頭音樂要在正片開始後淡出（關鍵格不會跟著 Compound 走）
+- [Podcast 片頭片尾音樂規則](reference_podcast_intro_outro_music_rules.md) — 8 集實測：畫面切在歌曲結尾前 **80 格**那記重拍（不是拜拜後固定格數）、最後 126 格拉高且接縫對齊「拜拜」、片頭音樂先出 0.5 秒（第 15 格）畫面＋人聲才進、開頭音樂大聲人聲一進就壓；片頭音樂要在正片開始後淡出（關鍵格不會跟著 Compound 走）；2026-12-18 起片頭音樂用固定 5 分 21 秒長版 `excusez-moi-intro-remix-5m21s-0dB.wav`
 - [Podcast 錄影機位](project_podcast_camera_rig.md) — 現在三機 CAM1 修修／CAM2 來賓／CAM3 全景，CAMERA 4–6 空；第四機 2026-12-05 修修裁決 **3/4 近景拍來賓**（不是過肩：DOAC 過肩不是獨立機）；錯開角度到位後試拍定
 - [8 月以前的決策不算數](feedback_pre_august_2026_decisions_void.md) — 修修 2026-12-06：2026 年大約 8 月以前的決策全部可以不予理會；引用舊裁決當理由前先看日期；安全與工作面規則不在此限（我的解讀）
 - [剪輯標竿是高手](project_editing_benchmark_masters.md) — 標準不是他的舊片：Podcast 長片看 DOAC，Explainer 看 Ali Abdaal／Jeff Su／Vox；七月的 Ali／Jeff 淺拆解作廢、要深度重拆
