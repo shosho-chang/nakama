@@ -295,3 +295,49 @@ class TestTouchPageTurn:
         js = self._js()
         attach = js[js.index("function attachTouchPageTurn(") : js.index("_wireTouchPageTurn(view")]
         assert "_tapHitsAnnotation(doc, t)" in attach
+
+
+class TestColumnWidthFollowsFontSize:
+    """修修 2026-12-18：內文欄寬上限跟著字級放寬。foliate 預設 720px 不隨字級變，字級 140%
+    時在閱讀器上兩側留白各 15.6%、中文每行只剩 29 字；修修選定 140% 時內文欄約 750px
+    （上限 811px）。"""
+
+    def _js(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "book_reader.js").read_text(encoding="utf-8")
+
+    def _cap(self, pct: int) -> int:
+        """照 JS 裡的常數重算 maxInlineSizeFor(pct)，常數改了這裡就會跟著變。"""
+        import re
+
+        js = self._js()
+        base = int(re.search(r"const BASE_MAX_INLINE_PX = (\d+);", js).group(1))
+        hi, lo, hi_pct, lo_pct = map(
+            int,
+            re.search(
+                r"const MAX_INLINE_PX_PER_FONT_PCT = \((\d+) - (\d+)\) / \((\d+) - (\d+)\);", js
+            ).groups(),
+        )
+        assert lo == base and lo_pct == 100
+        # JS 的 Math.round 對正數 .5 進位；Python round 是四捨六入五成雙，自己算
+        return int(base + max(0, pct - 100) * (hi - lo) / (hi_pct - lo_pct) + 0.5)
+
+    def test_cap_anchors(self):
+        assert self._cap(100) == 720  # 桌機預設畫面不變
+        assert self._cap(140) == 811  # 968px 寬的閱讀器上內文欄 750px
+        assert self._cap(200) > self._cap(140) > self._cap(110) > self._cap(100)
+
+    def test_small_fonts_keep_the_default_cap(self):
+        """字級 ≤100% 不縮欄寬 —— 靠 Math.max(0, …) 的下限。"""
+        js = self._js()
+        body = js[js.index("function maxInlineSizeFor(pct)") : js.index("function applyColumns()")]
+        assert "Math.max(0, pct - 100)" in body
+        assert self._cap(80) == self._cap(90) == 720
+
+    def test_cap_is_applied_with_the_columns_and_on_font_change(self):
+        js = self._js()
+        apply_cols = js[js.index("function applyColumns()") : js.index("wideMQ.addEventListener")]
+        assert (
+            "setAttribute('max-inline-size', maxInlineSizeFor(readFontSize()) + 'px')" in apply_cols
+        )
+        step = js[js.index("function stepFontSize(delta)") : js.index("function buildFontPicker()")]
+        assert "applyColumns()" in step  # 按 A＋／A− 要即時跟著變，不必重新整理

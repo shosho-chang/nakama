@@ -135,6 +135,22 @@ function pushReaderStyles() {
 
 const wideMQ = window.matchMedia('(min-width: 1500px)');
 const mobileMQ = window.matchMedia('(max-width: 768px)');
+
+// 內文欄寬上限跟著字級放寬（修修 2026-12-18，電子閱讀器）。
+// foliate 預設把內文欄上限定在 720px（vendor/foliate-js/paginator.js 的
+// `--_max-inline-size`），本頁原本沒改過。字級放大時欄寬不跟著動：968px 寬的閱讀器、
+// 字級 140%，實測內文欄 666px、兩側留白各 15.6%、中文每行只剩 29 字，英文左右對齊
+// 的字距也被撐開。修修看過三種寬度的模擬後選定「140% 時內文欄 750px 左右」——
+// 對應上限 811px。所以上限從 100% 的 720px 線性放寬到 140% 的 811px，再往上照同一
+// 斜率；字級 ≤100% 維持 720px，桌機預設畫面不變。
+// 上限隨字級等比放大（140% → 1008px）也模擬過：英文每行到 93 字元，太長，沒採用。
+const BASE_MAX_INLINE_PX = 720;
+const MAX_INLINE_PX_PER_FONT_PCT = (811 - 720) / (140 - 100);
+
+function maxInlineSizeFor(pct) {
+  return Math.round(BASE_MAX_INLINE_PX + Math.max(0, pct - 100) * MAX_INLINE_PX_PER_FONT_PCT);
+}
+
 function applyColumns() {
   if (!view.renderer) return;
   // 修修 2026-08-29: mobile now PAGINATES too (was continuous scroll) — 手機也要
@@ -143,6 +159,7 @@ function applyColumns() {
   // move page-by-page and cross section boundaries at the ends.
   view.renderer.setAttribute('flow', 'paginated');
   view.renderer.setAttribute('max-column-count', !mobileMQ.matches && wideMQ.matches ? '2' : '1');
+  view.renderer.setAttribute('max-inline-size', maxInlineSizeFor(readFontSize()) + 'px');
 }
 wideMQ.addEventListener('change', applyColumns);
 mobileMQ.addEventListener('change', applyColumns);
@@ -322,6 +339,7 @@ function stepFontSize(delta) {
   localStorage.setItem(FONT_SIZE_KEY, String(next));
   renderTypeControls();
   pushReaderStyles();
+  applyColumns();   // 欄寬上限跟著字級走（maxInlineSizeFor）
 }
 
 function buildFontPicker() {
