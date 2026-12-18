@@ -768,10 +768,40 @@ function hidePopup() {
   popup.hidden = true;
 }
 
+// 修修 2026-12-16（電子閱讀器，Android Chrome 實機回報）: 觸控選字時瀏覽器會在選取
+// 範圍旁邊畫自己的選取工具列（複製／分享／全選…），正好蓋住我們浮在選取範圍上方的
+// 螢光／註解，兩顆按鈕按不到。原生工具列跟著選取範圍走，所以觸控／手寫筆的選取
+// 改把選單停靠在畫面最下緣（CSS `.ann-popup.is-docked`）。滑鼠選取沒有這條工具列，
+// 維持浮在選取範圍旁邊。
+//
+// 用「做出這次選取的那支指標」判斷，而不是螢幕寬度：電子閱讀器 / 平板的寬度落在
+// 桌機版面（> 768px），但輸入是手指。`selectionPointerType` 由章節 iframe 的
+// pointerdown 記錄；長按選字雖然以 pointercancel 收尾，pointerdown 仍會先送達
+// （下方 attachSelectionListener 的 pointerDown 旗標靠的是同一件事）。
+let selectionPointerType = '';
+const coarsePointerMQ = window.matchMedia('(pointer: coarse)');
+
+function shouldDockPopup() {
+  if (selectionPointerType === 'mouse') return false;
+  if (selectionPointerType === 'touch' || selectionPointerType === 'pen') return true;
+  // 還沒看過任何指標事件（例如鍵盤選取）— 跟著裝置的主要輸入方式走。
+  return coarsePointerMQ.matches;
+}
+
 function showPopup(rect) {
+  const docked = shouldDockPopup();
+  popup.classList.toggle('is-docked', docked);
+  popup.hidden = false;
+  if (docked) {
+    // CSS 把它釘在下緣；清掉上一次浮動定位留下的 inline 座標。
+    popup.style.left = '';
+    popup.style.top = '';
+    // 標註內容泡泡也住在畫面下方 — 新的選取取代它，兩者不疊在一起。
+    hideAnnotationBubble();
+    return;
+  }
   // rect is in viewport coords. Place popup just above the selection's top
   // edge; if there's no room, drop to below.
-  popup.hidden = false;
   const popW = popup.offsetWidth || 200;
   const popH = popup.offsetHeight || 40;
   let left = rect.left + rect.width / 2 - popW / 2;
@@ -798,7 +828,10 @@ function attachSelectionListener(doc) {
   // takes the gesture over), which is exactly why pointerup alone missed it.
   let pointerDown = false;
   const pointerEnded = () => { pointerDown = false; };
-  doc.addEventListener('pointerdown', () => { pointerDown = true; }, { passive: true });
+  doc.addEventListener('pointerdown', e => {
+    pointerDown = true;
+    if (e.pointerType) selectionPointerType = e.pointerType;   // see shouldDockPopup
+  }, { passive: true });
   doc.addEventListener('pointercancel', pointerEnded, { passive: true });
   doc.addEventListener('touchend', pointerEnded, { passive: true });
   doc.addEventListener('pointerup', () => {
@@ -1118,6 +1151,64 @@ function dismissSidebarsOnOutsideClick(target) {
 }
 document.addEventListener('click', e => dismissSidebarsOnOutsideClick(e.target));
 
+// ── 工具列「更多」選單（修修 2026-12-17）──────────────────────────────────────
+//
+// 帶文字的完整工具列要約 1380px 才排得下；769–1366px（平板、電子閱讀器、小筆電）
+// 按鈕文字會折成直排、工具列長到 119px 高。這個寬度區間改成：常用的（字級／目錄／
+// 明暗）留在列上，其餘帶 data-overflow 的控制項搬進「更多」選單。
+//
+// 搬的是同一個 DOM 節點（不是複製）：id、事件處理、ingest-confirm 的表單掛勾都
+// 原封不動，寬螢幕搬回原位後畫面與原本相同。原位用一個註解節點記住。
+const moreToggle = document.getElementById('moreToggle');
+const morePanel = document.getElementById('readerMore');
+const compactBarMQ = window.matchMedia('(min-width: 769px) and (max-width: 1279px)');
+const _overflowItems = [...document.querySelectorAll('.reader-bar [data-overflow]')]
+  .map(el => {
+    const home = document.createComment('overflow-home');
+    el.parentNode.insertBefore(home, el);
+    return { el, home, order: Number(el.dataset.overflow) || 0 };
+  })
+  .sort((a, b) => a.order - b.order);
+
+function setMoreOpen(open) {
+  if (!moreToggle || !morePanel) return;
+  morePanel.hidden = !open;
+  moreToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function syncOverflowMenu() {
+  if (!moreToggle || !morePanel) return;
+  if (compactBarMQ.matches) {
+    _overflowItems.forEach(({ el }) => morePanel.appendChild(el));
+  } else {
+    setMoreOpen(false);
+    _overflowItems.forEach(({ el, home }) => home.parentNode.insertBefore(el, home.nextSibling));
+  }
+}
+
+if (moreToggle && morePanel) {
+  syncOverflowMenu();
+  compactBarMQ.addEventListener('change', syncOverflowMenu);
+  moreToggle.addEventListener('click', () => setMoreOpen(morePanel.hidden));
+  // 選了任何一項就收起選單（字體下拉除外 — 要留著讓人選）。
+  morePanel.addEventListener('click', e => {
+    if (e.target.closest('a, button')) setMoreOpen(false);
+  });
+  // 點選單以外的地方收起。章節 iframe 裡的點擊不會冒泡到這裡，另在 view 的
+  // load 事件裡鏡射（同側欄的做法）。
+  document.addEventListener('click', e => {
+    if (morePanel.hidden) return;
+    if (morePanel.contains(e.target) || moreToggle.contains(e.target)) return;
+    setMoreOpen(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !morePanel.hidden) {
+      setMoreOpen(false);
+      moreToggle.focus();
+    }
+  });
+}
+
 // ── Ingest button label ──────────────────────────────────────────────────────
 //
 // The button is a <form method="post" action="/start-book"> submit (book_reader.html):
@@ -1140,7 +1231,7 @@ const deleteBookBtn = document.getElementById('deleteBookBtn');
 if (deleteBookBtn) {
   deleteBookBtn.addEventListener('click', async () => {
     if (!confirm('刪除整本書？此動作會同時清掉註解、進度與 ingest 紀錄，且無法復原。')) return;
-    const prevText = deleteBookBtn.textContent;
+    const prevHTML = deleteBookBtn.innerHTML;   // 含「更多」選單用的文字標籤
     deleteBookBtn.disabled = true;
     deleteBookBtn.textContent = '刪除中⋯';
     try {
@@ -1150,7 +1241,7 @@ if (deleteBookBtn) {
     } catch (err) {
       alert('刪除失敗：' + err.message);
       deleteBookBtn.disabled = false;
-      deleteBookBtn.textContent = prevText;
+      deleteBookBtn.innerHTML = prevHTML;
     }
   });
 }
@@ -1531,55 +1622,126 @@ document.addEventListener('keydown', handleReaderKey);
 // into each iframe doc. Same function, just the historical name.
 const handleNavKey = handleReaderKey;
 
-// ── Mobile page-turn (touch) ─────────────────────────────────────────────────
+// ── Touch page-turn ──────────────────────────────────────────────────────────
 //
-// Mobile uses foliate's `scrolled` flow (see applyColumns): native vertical
-// scroll reads *within* a section, but scrolled mode never advances across a
-// section boundary on its own, and next()/prev() are only bound to the keyboard
-// — which a phone doesn't have. Net result: you can scroll a chapter but can't
-// reach the next one without opening the TOC. So on mobile we add touch
-// page-turn on each section doc (where foliate also binds its own touch
-// listeners): a horizontal swipe, or a tap in the left/right screen-edge zone,
-// calls goLeft()/goRight() — which in scrolled flow pages within the section and
-// crosses into the adjacent section at the boundary. Vertical reading scroll is
-// left alone: we only react to horizontal-dominant swipes and short edge taps,
-// and never preventDefault, so native scrolling keeps working.
+// 觸控翻頁：點閱讀區的左右邊緣，或（手機上）水平滑動 → goLeft() / goRight()。
+// 掛在每個章節 iframe 的 document 上（foliate 自己的觸控監聽也在那裡）；從不
+// preventDefault。
+//
+// 修修 2026-12-17：邊緣點擊開給所有觸控裝置。原本整段綁在 mobileMQ（≤768px），
+// 電子閱讀器／平板（寬度落在桌機版面、但只有手指）點邊緣沒有反應，只能靠 foliate
+// 內建的「頁面跟著手指走」滑動 —— 電子紙上那是一連串殘影。觸控事件只有手指會送，
+// 不需要再用寬度把關。
+//
+// 同一輪修掉一個定位錯誤：分頁模式下 foliate 把章節 iframe 撐成「所有頁排成一長條」
+// 的寬度（實測 375px 視窗、21 頁的章節，iframe 寬 6626px），由外層容器捲動。
+// touch.clientX 是 iframe 內的座標，原本直接拿去跟整條的寬度比 —— 章節前 18% 的
+// 頁面點哪裡都是上一頁、最後 18% 點哪裡都是下一頁、中間完全沒反應。現在先換算回
+// 外層視窗座標，再跟閱讀區（foliate-view）的寬度比。
+//
+// 水平滑動的補強仍只在手機啟用：分頁模式下 foliate 自己會處理滑動，>768px 一直是
+// 靠它（實測可翻頁），這裡不改它的行為。
 const _TAP_MAX_MOVE = 10;     // px — beyond this a touch is a drag/scroll, not a tap
 const _TAP_MAX_MS = 300;      // ms — longer is a press (selection), not a tap
 const _SWIPE_MIN_X = 45;      // px — minimum horizontal travel to count as a swipe
 const _SWIPE_H_RATIO = 1.5;   // horizontal must dominate vertical by this factor
-const _EDGE_ZONE = 0.18;      // left/right 18% of width are tap-to-turn zones
+const _EDGE_ZONE = 0.18;      // left/right 18% of the reading area are tap-to-turn zones
 
-function attachMobilePageTurn(doc) {
+// 有東西蓋在書頁上（側欄／更多選單／標註泡泡／選字選單）時，點書頁是為了收起它，
+// 不是翻頁。touchend 比 click 早，這時它們都還開著。
+function _readerOverlayOpen() {
+  return Boolean(
+    (tocSidebar && !tocSidebar.hidden)
+    || (commentsSidebar && !commentsSidebar.hidden)
+    || (morePanel && !morePanel.hidden)
+    || (annBubble && !annBubble.hidden)
+    || !popup.hidden
+  );
+}
+
+// 點在既有的螢光／註解上是要看它的內容（foliate 在 click 時發 show-annotation），
+// 不是翻頁 —— 較寬的螢幕上，邊緣區會跟內文欄重疊。
+function _tapHitsAnnotation(doc, touch) {
+  const c = view.renderer && view.renderer.getContents().find(x => x.doc === doc);
+  if (!c || !c.overlayer || typeof c.overlayer.hitTest !== 'function') return false;
+  try {
+    return Boolean(c.overlayer.hitTest({ x: touch.clientX, y: touch.clientY })[0]);
+  } catch (_) {
+    return false;
+  }
+}
+
+// 一個觸控面的接線。兩個觸控面各接一次：
+//   · 章節 iframe 的 document —— 手指落在內文上
+//   · foliate-view 本身 —— 手指落在內文欄兩側／上下的留白。較寬的螢幕上內文欄置中
+//     （foliate 欄寬上限 720px），930px 寬時兩側各留約 130px，邊緣區幾乎整個落在
+//     留白；那裡不屬於 iframe，iframe 的監聽收不到（iframe 內的事件也不會冒泡出來，
+//     所以兩邊不會重複觸發）。
+// `toViewportX` 把 touch 的 clientX 換成外層視窗座標；`isSelecting` / `tapGuard`
+// 回 true 表示這一下不該翻頁。
+function _wireTouchPageTurn(target, { toViewportX, isSelecting, tapGuard, swipe }) {
   let sx = 0, sy = 0, st = 0, tracking = false;
-  doc.addEventListener('touchstart', e => {
+  target.addEventListener('touchstart', e => {
     if (e.touches.length !== 1) { tracking = false; return; }
     const t = e.changedTouches[0];
     sx = t.clientX; sy = t.clientY; st = e.timeStamp; tracking = true;
   }, { passive: true });
-  doc.addEventListener('touchend', e => {
-    const ok = tracking && mobileMQ.matches;
+  target.addEventListener('touchend', e => {
+    const ok = tracking;
     tracking = false;
     if (!ok || e.changedTouches.length !== 1) return;
     // Don't hijack the gesture that just finished a text selection.
-    const sel = doc.getSelection && doc.getSelection();
-    if (sel && !sel.isCollapsed) return;
+    if (isSelecting()) return;
     const t = e.changedTouches[0];
     const dx = t.clientX - sx, dy = t.clientY - sy, dt = e.timeStamp - st;
-    // Horizontal swipe → page turn (swipe left brings in the next page).
-    if (Math.abs(dx) >= _SWIPE_MIN_X && Math.abs(dx) >= Math.abs(dy) * _SWIPE_H_RATIO) {
+    // Horizontal swipe → page turn (swipe left brings in the next page). Phone only.
+    if (swipe && mobileMQ.matches
+        && Math.abs(dx) >= _SWIPE_MIN_X && Math.abs(dx) >= Math.abs(dy) * _SWIPE_H_RATIO) {
       if (dx < 0) view.goRight(); else view.goLeft();
       return;
     }
-    // Edge tap → page turn. Skip links so footnote/anchor taps still work.
+    // Edge tap → page turn, on any touch device.
     if (Math.abs(dx) < _TAP_MAX_MOVE && Math.abs(dy) < _TAP_MAX_MOVE && dt < _TAP_MAX_MS) {
-      if (e.target && e.target.closest && e.target.closest('a')) return;
-      const w = doc.documentElement.clientWidth || window.innerWidth;
-      if (t.clientX > w * (1 - _EDGE_ZONE)) view.goRight();
-      else if (t.clientX < w * _EDGE_ZONE) view.goLeft();
+      if (_readerOverlayOpen() || tapGuard(e, t)) return;
+      const area = view.getBoundingClientRect();
+      if (!area.width) return;
+      const x = toViewportX(t) - area.left;      // 閱讀區內的 x
+      if (x > area.width * (1 - _EDGE_ZONE)) view.goRight();
+      else if (x < area.width * _EDGE_ZONE) view.goLeft();
     }
   }, { passive: true });
 }
+
+function attachTouchPageTurn(doc) {
+  _wireTouchPageTurn(doc, {
+    swipe: true,
+    // iframe 內座標 → 外層視窗座標（frame 的 left 會隨翻頁變成負值）
+    toViewportX: t => {
+      const frame = doc.defaultView && doc.defaultView.frameElement;
+      return t.clientX + (frame ? frame.getBoundingClientRect().left : 0);
+    },
+    isSelecting: () => {
+      const sel = doc.getSelection && doc.getSelection();
+      return Boolean(sel && !sel.isCollapsed);
+    },
+    tapGuard: (e, t) => {
+      // Skip links so footnote/anchor taps still work.
+      if (e.target && e.target.closest && e.target.closest('a')) return true;
+      return _tapHitsAnnotation(doc, t);
+    },
+  });
+}
+
+// 閱讀區留白上的點擊。滑動不在這裡處理（foliate 在自己的元素上已經接了）。
+_wireTouchPageTurn(view, {
+  swipe: false,
+  toViewportX: t => t.clientX,
+  isSelecting: () => Boolean(view.renderer && view.renderer.getContents().some(c => {
+    const sel = c.doc && c.doc.getSelection && c.doc.getSelection();
+    return sel && !sel.isCollapsed;
+  })),
+  tapGuard: () => false,
+});
 
 if (kbdHelpBtn) {
   kbdHelpBtn.addEventListener('click', _openKbdHelp);
@@ -1595,8 +1757,8 @@ view.addEventListener('load', e => {
   const doc = e.detail && e.detail.doc;
   if (doc) {
     attachSelectionListener(doc);
-    // Mobile-only touch page-turn (swipe / edge-tap → next / prev section).
-    attachMobilePageTurn(doc);
+    // Touch page-turn: edge-tap on any touch device, swipe assist on phones.
+    attachTouchPageTurn(doc);
     // Mirror the host-level keydown into each iframe doc so keys still work
     // when focus is inside the EPUB content (foliate-js demo does the same in
     // vendor/foliate-js/reader.js:195).
@@ -1609,6 +1771,8 @@ view.addEventListener('load', e => {
     // θ.2 — same mirroring for the sidebars: a click on the book content is
     // by definition outside both sidebars and toggles.
     doc.addEventListener('click', () => dismissSidebarsOnOutsideClick(doc.body));
+    // 同理：點書本內容就收起「更多」選單。
+    doc.addEventListener('click', () => setMoreOpen(false));
   }
 });
 
