@@ -1,7 +1,9 @@
 """Internal architecture planning page (`/architecture`).
 
 Lists every Nakama web UI surface (existing + planned) with current vs
-proposed paths so 修修 can make routing decisions in one view.
+proposed paths so 修修 can make routing decisions in one view. Content is
+hand-curated in ``docs/pages/architecture.html``; content-only edits take the CI
+fast lane and need no restart (``thousand_sunny/doc_pages.py``).
 
 Formerly a public (noindex) static page; now cookie-authed and rendered
 through the shared chassis nav so it lives inside the Bridge alongside
@@ -14,15 +16,13 @@ from pathlib import Path
 
 from fastapi import APIRouter, Cookie, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
+from thousand_sunny import doc_pages
 from thousand_sunny.auth import check_auth
 
 router = APIRouter()
 
-_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates" / "bridge"
 _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
-_templates = Jinja2Templates(directory=str(_TEMPLATE_DIR))
 
 
 def _asset_version() -> str:
@@ -48,6 +48,4 @@ _ASSET_VERSION = _asset_version()
 def architecture_page(request: Request, nakama_auth: str | None = Cookie(None)):
     if not check_auth(nakama_auth):
         return RedirectResponse("/login?next=/architecture", status_code=302)
-    return _templates.TemplateResponse(
-        request, "architecture.html", {"asset_version": _ASSET_VERSION}
-    )
+    return doc_pages.render(request, "architecture.html", {"asset_version": _ASSET_VERSION})

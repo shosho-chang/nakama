@@ -245,6 +245,68 @@ def test_media_and_srt_tamper_fail_closed(tmp_path: Path, artifact: str) -> None
         verify_editorial_master(episode)
 
 
+def _hashed_files(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """把「整個檔案讀一遍算雜湊」包起來；回傳的清單每讀一個檔就多一個檔名。"""
+    real = editorial_master_module._sha256_file
+    names: list[str] = []
+
+    def recording(path: Path) -> str:
+        names.append(Path(path).name)
+        return real(path)
+
+    monkeypatch.setattr(editorial_master_module, "_sha256_file", recording)
+    return names
+
+
+def test_verification_rereads_every_artifact_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    episode = tmp_path / "Episode"
+    episode.mkdir()
+    _seal(episode)
+    names = _hashed_files(monkeypatch)
+
+    verify_editorial_master(episode)
+
+    assert sorted(names) == ["master.mp4", "master.srt", "timeline-snapshot.json"]
+
+
+def test_verification_can_leave_the_media_file_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Bridge 的選段審核頁只需要 Master 的身分；master.mp4 有 8 GB，重讀一遍要 6 秒
+    episode = tmp_path / "Episode"
+    episode.mkdir()
+    sealed = _seal(episode)
+    names = _hashed_files(monkeypatch)
+
+    selection = _request(episode).open(rehash_media=False)
+
+    assert sorted(names) == ["master.srt", "timeline-snapshot.json"]
+    assert selection.identity() == sealed.identity()
+    assert selection.media_path == sealed.media_path
+
+
+def test_leaving_the_media_unread_still_catches_what_is_cheap_to_check(tmp_path: Path) -> None:
+    episode = tmp_path / "Episode"
+    episode.mkdir()
+    _seal(episode)
+    version = episode / "editorial-master/v1"
+
+    subtitles = version / "master.srt"
+    original = subtitles.read_bytes()
+    subtitles.write_bytes(original[:-1] + (b"X" if original[-1:] != b"X" else b"Y"))
+    with pytest.raises(EditorialMasterContractError, match="hash changed"):
+        verify_editorial_master(episode, rehash_media=False)
+    subtitles.write_bytes(original)
+    verify_editorial_master(episode, rehash_media=False)
+
+    media = version / "master.mp4"
+    media.write_bytes(media.read_bytes() + b"truncated-or-rewritten")
+    with pytest.raises(EditorialMasterContractError, match="size changed"):
+        verify_editorial_master(episode, rehash_media=False)
+
+
 def test_cross_episode_and_partial_destination_fail_closed(tmp_path: Path) -> None:
     source = tmp_path / "Episode"
     target = tmp_path / "Other"

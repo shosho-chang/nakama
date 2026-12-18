@@ -132,18 +132,25 @@
       }
       // 2026-11-12（修修）：commit 代號與「已跑 N 天」對使用者沒意義，平常不顯示。
       // 只在服務落後磁碟程式碼時才出現「⚠ 需重啟」——那才是這顆晶片存在的理由。
+      // 2026-12-04：stale 只看 Bridge 會載入的檔案（見 build_info.py），只動到
+      // gateway／文件的 pull 不再亮燈。
       if (!build.stale) {
         slot.textContent = "";
         return;
       }
       var uptime = describeUptime(build.uptime_seconds);
+      var what =
+        typeof build.bridge_changed_files === "number"
+          ? "磁碟上有 " + build.bridge_changed_files +
+            " 個 Bridge 會用到的檔案比執行中的新，這個服務還跑在舊版上。\n"
+          : "磁碟上的程式碼已經更新，但這個服務還跑在舊版上。\n";
       slot.classList.add("is-stale");
       slot.textContent = "⚠ 需重啟 · 已跑 " + uptime;
       slot.title =
-        "磁碟上的程式碼已經更新，但這個服務還跑在舊版上。\n" +
+        what +
         "執行中：" + build.commit_short + "\n" +
         "磁碟上：" + build.current_commit_short + "\n" +
-        "重啟 Nakama-ThousandSunny 才會套用。";
+        (build.restart_hint || "重啟服務才會套用。");
     })
     .catch(function () {
       // 這是輔助診斷資訊，失敗不該在 header 留一個壞掉的東西。

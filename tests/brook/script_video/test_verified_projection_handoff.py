@@ -750,7 +750,7 @@ def test_core_finalize_to_default_stage5_and_resolve_dry_run_exact_copy(
     episode = tmp_path / "fixture-episode"
     episode.mkdir()
     _early_inputs(episode, cue_count=4)
-    request_path = release.init_request(episode, episode_id=episode.name)
+    request_path = release.init_request(episode, episode_id=episode.name, audio_reading=False)
     text_srt, unresolved_raw = _text_inputs(
         episode,
         cue_count=4,
@@ -1115,3 +1115,363 @@ def test_resolve_cli_keeps_explicit_legacy_switch_and_drops_projection_identity(
     with pytest.raises(SystemExit) as stopped:
         build_resolve_project._parse_args([str(tmp_path), "--projection-id", "projection-123"])
     assert stopped.value.code == 2
+
+
+# --- Memo Dual-Audit release v2 ledger (ADR-063 amendment 2026-12-04) -----------
+
+_V2_DECISIONS = {
+    1: "accept_replacement",
+    2: "retain_memo_original",
+    3: "flag_for_review",
+    4: "retain_memo_original",
+    5: "flag_for_review",
+    6: "retain_memo_original",
+}
+
+
+def _v2_review_item(cue: int) -> dict[str, object]:
+    return {
+        "component_id": f"cue-{cue}",
+        "cue_numbers": [cue],
+        "start_ms": cue * 2000,
+        "end_ms": cue * 2000 + 1000,
+        "original": f"official cue {cue}",
+        "candidates": ["候選甲", "候選乙"],
+        "faster_observation": "聽到別的",
+        "qwen_observation": "",
+    }
+
+
+def _v2_audio_audit() -> dict[str, object]:
+    return {
+        "component_count": 6,
+        "audio_reviewed_count": 6,
+        "accepted_component_count": 1,
+        "retained_component_count": 3,
+        "review_component_count": 2,
+        "major_component_count": 4,
+        "major_audio_reviewed_count": 4,
+        "nonmajor_retained_original_count": 2,
+        "changed_cue_count": 1,
+        "changed_cue_ids": [1],
+        "review_items": [_v2_review_item(3), _v2_review_item(5)],
+        "evidence": [
+            {
+                "component_id": f"cue-{cue}",
+                "cue_numbers": [cue],
+                "decision": decision,
+                "clip": {"path": f"clips/cue-{cue}.wav"},
+                "faster": {"target_observation": "x"},
+                "qwen": {"target_observation": "x"},
+            }
+            for cue, decision in _V2_DECISIONS.items()
+        ],
+    }
+
+
+_V2_RELEASE_POLICY = {
+    "primary_text_authority": "accepted Memo large-v2",
+    "text_correction": "two independent audits plus strict arbitration",
+    "unresolved_audio": (
+        "Faster plus Qwen dual-ASR evidence required for every unresolved component"
+    ),
+    "audio_acceptance": (
+        "replace Memo only when both engines prefer the same audit candidate (s2tw tolerant match)"
+    ),
+    "memo_unsupported": (
+        "both audits flagged and neither engine supports Memo: keep Memo text, "
+        "flag for human review"
+    ),
+    "otherwise": "retain Memo text",
+}
+
+
+def _rebind_ledger(root: Path, handoff_relative: Path, mutate) -> None:
+    """Mutate the release ledger and re-bind every hash that covers it."""
+    handoff_path = root / handoff_relative
+    handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
+    ledger_path = handoff_path.parent / handoff["release_ledger"]["path"]
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    mutate(ledger)
+    ledger_bytes = _canonical_json(ledger) + b"\n"
+    ledger_path.write_bytes(ledger_bytes)
+    handoff["release_ledger"].update(sha256=_sha256(ledger_bytes), size_bytes=len(ledger_bytes))
+    manifest_path = handoff_path.parent / handoff["export_manifest"]["path"]
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["release_ledger_sha256"] = _sha256(ledger_bytes)
+    entry = next(item for item in manifest["files"] if item["path"] == "release-ledger.json")
+    entry.update(sha256=_sha256(ledger_bytes), size_bytes=len(ledger_bytes))
+    manifest_bytes = _canonical_json(manifest) + b"\n"
+    manifest_path.write_bytes(manifest_bytes)
+    handoff["export_manifest"].update(
+        sha256=_sha256(manifest_bytes), size_bytes=len(manifest_bytes)
+    )
+    handoff_path.write_text(json.dumps(handoff, ensure_ascii=False), encoding="utf-8")
+
+
+def _to_v2(ledger: dict) -> None:
+    ledger["policy_version"] = "memo-dual-audit-release-v2"
+    ledger["release_policy"] = dict(_V2_RELEASE_POLICY)
+    ledger["audio_audit"] = _v2_audio_audit()
+
+
+def test_official_release_v1_ledger_still_opens_with_no_review_items(tmp_path: Path) -> None:
+    _memo_dual_audit_release_fixture(tmp_path)
+
+    selected = Stage5SubtitleRequest().open(tmp_path)
+
+    assert selected.handoff.policy_version == "memo-dual-audit-release-v1"
+    assert selected.handoff.review_items == ()
+
+
+def test_official_release_accepts_v2_ledger_and_exposes_review_items(tmp_path: Path) -> None:
+    handoff_relative = _memo_dual_audit_release_fixture(tmp_path)
+    _rebind_ledger(tmp_path, handoff_relative, _to_v2)
+
+    selected = Stage5SubtitleRequest().open(tmp_path)
+
+    assert selected.mode == "memo-dual-audit-v1"
+    assert selected.handoff.policy_version == "memo-dual-audit-release-v2"
+    assert [item["component_id"] for item in selected.handoff.review_items] == ["cue-3", "cue-5"]
+    # Lineage identity is unchanged by the policy version.
+    assert "policy_version" not in selected.identity()
+
+
+def _tamper(field_path: tuple, value):
+    def mutate(ledger: dict) -> None:
+        _to_v2(ledger)
+        target = ledger
+        for key in field_path[:-1]:
+            target = target[key]
+        target[field_path[-1]] = value
+
+    return mutate
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (_tamper(("audio_audit", "audio_reviewed_count"), 5), "audio audit gate"),
+        (_tamper(("audio_audit", "review_component_count"), 1), "audio audit gate"),
+        (_tamper(("audio_audit", "review_items"), [_v2_review_item(3)]), "audio audit gate"),
+        (_tamper(("audio_audit", "changed_cue_ids"), [1, 2]), "audio audit gate"),
+        (
+            _tamper(("audio_audit", "review_items"), [_v2_review_item(3), _v2_review_item(4)]),
+            "review item",
+        ),
+        (_tamper(("audio_audit", "review_items", 0, "component_id"), "cue-9"), "review item"),
+        (_tamper(("audio_audit", "review_items", 0, "start_ms"), -1), "review item"),
+        (_tamper(("audio_audit", "evidence", 0, "decision"), "flag_for_review"), "evidence"),
+        (_tamper(("audio_audit", "unexpected"), 0), "audio audit schema"),
+        (_tamper(("release_policy", "otherwise"), "accept anything"), "policy drift"),
+        (_tamper(("policy_version",), "memo-dual-audit-release-v9"), "contract/status"),
+    ],
+)
+def test_official_release_rejects_tampered_v2_ledger(tmp_path: Path, mutate, message: str) -> None:
+    handoff_relative = _memo_dual_audit_release_fixture(tmp_path)
+    _rebind_ledger(tmp_path, handoff_relative, mutate)
+
+    with pytest.raises(Stage5SubtitleContractError, match=message):
+        Stage5SubtitleRequest().open(tmp_path)
+
+
+def test_official_release_rejects_v1_audio_audit_under_v2_policy(tmp_path: Path) -> None:
+    handoff_relative = _memo_dual_audit_release_fixture(tmp_path)
+
+    def mutate(ledger: dict) -> None:
+        ledger["policy_version"] = "memo-dual-audit-release-v2"
+        ledger["release_policy"] = dict(_V2_RELEASE_POLICY)
+
+    _rebind_ledger(tmp_path, handoff_relative, mutate)
+
+    with pytest.raises(Stage5SubtitleContractError, match="audio audit schema"):
+        Stage5SubtitleRequest().open(tmp_path)
+
+
+# --- Memo Dual-Audit release v3 ledger (candidate default + Reader C) -------------
+
+_V3_DECISIONS = {
+    1: "accept_replacement",
+    2: "retain_memo_original",
+    3: "flag_for_review",
+    4: "accept_audio_reading",
+    5: "flag_for_review",
+    6: "retain_memo_original",
+}
+_V3_REASONS = {
+    "accept_replacement": "dual_asr_consensus",
+    "accept_audio_reading": "reader_high_confidence",
+    "flag_for_review": "memo_unsupported",
+    "retain_memo_original": "dual_asr_conflict",
+}
+
+
+def _v3_review_item(cue: int, *, candidate_shown: bool) -> dict[str, object]:
+    item = _v2_review_item(cue)
+    item.update(
+        shown_text="候選甲" if candidate_shown else item["original"],
+        shown_source="audit_candidate" if candidate_shown else "memo",
+        reading_proposed="讀法" if candidate_shown else None,
+        reading_confidence="medium" if candidate_shown else "low",
+    )
+    return item
+
+
+def _v3_reading(cue: int) -> dict[str, object]:
+    applied = _V3_DECISIONS[cue] == "accept_audio_reading"
+    proposed = {3: "讀法", 4: "聽到的讀法"}.get(cue)
+    return {
+        "component_id": f"cue-{cue}",
+        "cue_numbers": [cue],
+        "proposed": proposed,
+        "confidence": "high" if applied else ("medium" if proposed else "low"),
+        "audio_supported": applied,
+        "applied": applied,
+    }
+
+
+def _v3_audio_audit() -> dict[str, object]:
+    return {
+        "component_count": 6,
+        "audio_reviewed_count": 6,
+        "accepted_component_count": 1,
+        "reading_accepted_component_count": 1,
+        "retained_component_count": 2,
+        "review_component_count": 2,
+        "review_candidate_shown_count": 1,
+        "major_component_count": 4,
+        "major_audio_reviewed_count": 4,
+        "nonmajor_retained_original_count": 2,
+        "changed_cue_count": 3,
+        "changed_cue_ids": [1, 3, 4],
+        "review_items": [
+            _v3_review_item(3, candidate_shown=True),
+            _v3_review_item(5, candidate_shown=False),
+        ],
+        "audio_reading": {
+            "input_packet_sha256": "a" * 64,
+            "reading_sha256": "b" * 64,
+            "reader": "reader-c",
+            "reading_count": 5,
+            "readings": [_v3_reading(cue) for cue in (2, 3, 4, 5, 6)],
+        },
+        "evidence": [
+            {
+                "component_id": f"cue-{cue}",
+                "cue_numbers": [cue],
+                "decision": decision,
+                "reason_code": _V3_REASONS[decision],
+                "clip": {"path": f"clips/cue-{cue}.wav"},
+                "faster": {"target_observation": "x"},
+                "qwen": {"target_observation": "x"},
+            }
+            for cue, decision in _V3_DECISIONS.items()
+        ],
+    }
+
+
+_V3_RELEASE_POLICY = {
+    **{key: value for key, value in _V2_RELEASE_POLICY.items() if key != "memo_unsupported"},
+    "audio_reading": (
+        "Reader C reads every component not accepted by dual-ASR; a high-confidence "
+        "single-cue reading replaces the text only when at least one engine's full clip "
+        "transcript heard it within tolerance and no farther than Memo (strictly closer, "
+        "unless that engine is outside Memo's own tolerance)"
+    ),
+    "memo_unsupported": (
+        "both audits flagged and neither engine supports Memo: show the audit candidate "
+        "closest to both engines (single cue; otherwise Memo) and flag for human review"
+    ),
+}
+
+
+def _v3_fixture(root: Path) -> tuple[Path, dict[str, object]]:
+    handoff_relative = _memo_dual_audit_release_fixture(root)
+    reading = root / "evidence" / "audio_reading.bin"
+    reading.write_bytes(b"audio_reading")
+    reading_ref = {
+        "path": "evidence/audio_reading.bin",
+        "sha256": _sha256(b"audio_reading"),
+        "size_bytes": len(b"audio_reading"),
+    }
+    return handoff_relative, reading_ref
+
+
+def _to_v3(reading_ref: dict[str, object], tamper=None):
+    def mutate(ledger: dict) -> None:
+        ledger["policy_version"] = "memo-dual-audit-release-v3"
+        ledger["release_policy"] = dict(_V3_RELEASE_POLICY)
+        ledger["audio_audit"] = _v3_audio_audit()
+        ledger["inputs"]["audio_reading"] = dict(reading_ref)
+        if tamper is not None:
+            tamper(ledger)
+
+    return mutate
+
+
+def test_official_release_accepts_v3_ledger_with_shown_text(tmp_path: Path) -> None:
+    from scripts import podcast_subtitle_release as release
+
+    assert _V3_RELEASE_POLICY == release.RELEASE_POLICY_V3
+    handoff_relative, reading_ref = _v3_fixture(tmp_path)
+    _rebind_ledger(tmp_path, handoff_relative, _to_v3(reading_ref))
+
+    selected = Stage5SubtitleRequest().open(tmp_path)
+
+    assert selected.handoff.policy_version == "memo-dual-audit-release-v3"
+    shown = [(item["component_id"], item["shown_source"]) for item in selected.handoff.review_items]
+    assert shown == [("cue-3", "audit_candidate"), ("cue-5", "memo")]
+
+
+def _set(path: tuple, value):
+    def tamper(ledger: dict) -> None:
+        target = ledger
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+
+    return tamper
+
+
+_READINGS = ("audio_audit", "audio_reading", "readings")
+
+
+@pytest.mark.parametrize(
+    ("tamper", "message"),
+    [
+        (lambda ledger: ledger["inputs"].pop("audio_reading"), "input schema drift"),
+        (_set((*_READINGS, 2, "confidence"), "medium"), "audio reading drift"),
+        (_set((*_READINGS, 2, "audio_supported"), False), "audio reading drift"),
+        (_set((*_READINGS, 0, "applied"), True), "audio reading drift"),
+        (_set((*_READINGS, 0, "component_id"), "cue-1"), "audio reading drift"),
+        (_set(("audio_audit", "audio_reading", "reading_count"), 4), "audio reading drift"),
+        (_set(("audio_audit", "audio_reading", "reader"), ""), "audio reading drift"),
+        (_set(("audio_audit", "changed_cue_ids"), [1, 4]), "audio audit gate"),
+        (_set(("audio_audit", "review_candidate_shown_count"), 0), "audio audit gate"),
+        (_set(("audio_audit", "evidence", 3, "reason_code"), "dual_asr_conflict"), "evidence"),
+        (_set(("audio_audit", "review_items", 0, "shown_text"), "沒人提過"), "review item"),
+        (_set(("audio_audit", "review_items", 1, "shown_text"), "改過"), "review item"),
+        (_set(("audio_audit", "review_items", 0, "reading_proposed"), "別的"), "review item"),
+        (_set(("audio_audit", "review_items", 1, "shown_source"), "reader"), "review item"),
+        (_set(("audio_audit",), _v2_audio_audit()), "audio audit schema"),
+    ],
+)
+def test_official_release_rejects_tampered_v3_ledger(tmp_path: Path, tamper, message: str) -> None:
+    handoff_relative, reading_ref = _v3_fixture(tmp_path)
+    _rebind_ledger(tmp_path, handoff_relative, _to_v3(reading_ref, tamper))
+
+    with pytest.raises(Stage5SubtitleContractError, match=message):
+        Stage5SubtitleRequest().open(tmp_path)
+
+
+_MAOJIN_V2_HANDOFF = Path(r"G:\Footages\20261128 毛巾")
+
+
+@pytest.mark.skipif(
+    not (_MAOJIN_V2_HANDOFF / "subtitle-release/memo-dual-audit-v1/STAGE5-HANDOFF.json").is_file(),
+    reason="read-only 毛巾 v2 release only exists on the local production host",
+)
+def test_finished_maojin_v2_release_still_validates_read_only() -> None:
+    selected = Stage5SubtitleRequest().open(_MAOJIN_V2_HANDOFF)
+    assert selected.handoff.policy_version == "memo-dual-audit-release-v2"
+    assert len(selected.handoff.review_items) == 10

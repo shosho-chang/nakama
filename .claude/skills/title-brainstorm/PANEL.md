@@ -1,6 +1,10 @@
 # 貨架測試 panel ＋ 迭代
 
-`title-brainstorm` Step 6 的 disclosed reference。目的：把候選標題放回它真正要打的仗——**YouTube 首頁上
+> **2026-12-04 起標題流程不再跑這份 panel**（修修裁決，20261128 毛巾）：四集對帳，panel 的排名沒有
+> 幫他挑到標題（毛巾 Top 5 全否決、楊智鈞整條重寫、李惠貞的凱道主軸被淘汰），卻是 packaging 最慢的一段。
+> 理由與新流程見 `SKILL.md`〈為什麼長片不再跑 persona panel〉。本文件留作封面大字測試與舊報告的參考。
+
+舊版 `title-brainstorm` Step 6 的 disclosed reference。目的：把候選標題放回它真正要打的仗——**YouTube 首頁上
 跟別的影片並排**——看冷讀者會不會點它。
 
 ## 為什麼不再用「逐條打分」（2026-11-13 改版，20261111 李惠貞）

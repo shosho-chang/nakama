@@ -1,0 +1,212 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   /bridge/podcast-pipeline — 開發進度清單＋UML 活動圖。
+   頁首、section-head、marker、頁尾沿用 progress/progress.css；這裡只放本頁
+   自己的東西。顏色全部走 --sho-* token，深色模式由 tokens.css 帶。
+   ───────────────────────────────────────────────────────────────────────── */
+
+/* 流程圖原生寬 1280px——容器放寬到剛好裝得下，桌機上 1:1 不縮字 */
+.page.pp-page { max-width: calc(1280px + 2 * var(--sho-s-7)); }
+
+.pp-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--sho-s-2) var(--sho-s-6);
+  margin-top: var(--sho-s-6);
+  padding-block: var(--sho-s-3);
+  border-block: 1px solid var(--sho-line);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--sho-text-2);
+}
+.pp-meta dt {
+  font-family: var(--sho-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sho-muted);
+}
+.pp-meta dd { margin: 2px 0 0; }
+.pp-meta div { min-width: 0; }
+
+/* ── 開發進度 ───────────────────────────────────────────────────────── */
+
+/* tokens.css 的 `.sho ul`／`.sho figure` 會把 margin 歸零，要靠 .sho 前綴蓋過 */
+.sho .pp-tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sho-s-2) var(--sho-s-6);
+  margin: 0 0 var(--sho-s-6);
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--sho-text-2);
+}
+.pp-tally a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px solid var(--sho-line-2);
+  padding-bottom: 1px;
+  transition: color var(--sho-t-fast) var(--sho-ease),
+              border-color var(--sho-t-fast) var(--sho-ease);
+}
+.pp-tally a:hover { color: var(--sho-text); border-bottom-color: var(--sho-accent); }
+.pp-tally a:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+.pp-tally b {
+  font-family: var(--sho-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--sho-text);
+}
+
+.pp-groups { display: grid; gap: var(--sho-s-8); }
+
+.pp-grp-h {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sho-s-2);
+  margin: 0;
+  padding-bottom: var(--sho-s-3);
+  border-bottom: 1px solid var(--sho-line-2);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--sho-ink);
+  scroll-margin-top: var(--sho-s-8);
+}
+.pp-grp-h .pp-n {
+  margin-left: auto;
+  font-family: var(--sho-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sho-muted);
+}
+.pp-grp-note {
+  margin: var(--sho-s-2) 0 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--sho-muted);
+  max-width: 72ch;
+}
+
+.pp-rows { list-style: none; margin: 0; padding: 0; }
+
+.pp-row {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: var(--sho-s-4);
+  padding-block: var(--sho-s-3);
+  border-bottom: 1px solid var(--sho-line);
+}
+.pp-stage {
+  font-family: var(--sho-font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--sho-muted);
+  padding-top: 2px;
+}
+.pp-row > div { max-width: 52rem; }
+.pp-row h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--sho-text);
+  text-wrap: balance;
+}
+.pp-row p {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--sho-text-2);
+  text-wrap: pretty;
+}
+.pp-row code {
+  font-family: var(--sho-font-mono);
+  font-size: 12.5px;
+  color: var(--sho-text-2);
+}
+
+/* ── 流程圖 ─────────────────────────────────────────────────────────── */
+
+.pp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sho-s-2) var(--sho-s-5);
+  padding-block: var(--sho-s-3);
+  border-block: 1px solid var(--sho-line);
+  font-size: 13px;
+  color: var(--sho-text-2);
+}
+.pp-legend span { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.pp-legend svg { width: 30px; height: 18px; flex: none; overflow: visible; }
+.pp-legend b { font-size: 12px; font-weight: 700; }
+.pp-legend b.pp-w { color: color-mix(in oklch, var(--sho-warning) 70%, var(--sho-ink)); }
+.pp-legend b.pp-x { color: var(--sho-error); }
+
+.sho .pp-fig { margin: var(--sho-s-5) 0 0; overflow-x: auto; }
+.pp-fig > svg { display: block; width: 100%; min-width: 980px; height: auto; }
+.pp-cap { margin-top: var(--sho-s-3); font-size: 13px; line-height: 1.65; color: var(--sho-muted); }
+
+.pp-svg text, .pp-legend svg text { font-family: var(--sho-font-sans); }
+.pp-bx { fill: var(--sho-bg); stroke: var(--sho-text-2); stroke-width: 1.2; }
+.pp-bx.pp-r { stroke: var(--sho-info); stroke-width: 2; }
+.pp-bx.pp-h { fill: var(--sho-bg-3); stroke: var(--sho-bg-3); }
+.pp-bx.pp-g { fill: var(--sho-accent-soft); stroke: var(--sho-accent); stroke-width: 2; }
+.pp-bx.pp-d { stroke-dasharray: 5 4; }
+.pp-dia { fill: var(--sho-accent); }
+.pp-t { font-size: 13px; font-weight: 700; fill: var(--sho-ink); }
+.pp-s { font-family: var(--sho-font-mono) !important; font-size: 11px; fill: var(--sho-muted); }
+.pp-ey { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; fill: var(--sho-muted); }
+.pp-ey.pp-r { fill: color-mix(in oklch, var(--sho-info) 80%, var(--sho-ink)); }
+.pp-st { font-size: 11px; font-weight: 700; }
+.pp-st.pp-w { fill: color-mix(in oklch, var(--sho-warning) 70%, var(--sho-ink)); }
+.pp-st.pp-x { fill: var(--sho-error); }
+.pp-st.pp-m { fill: var(--sho-muted); }
+.pp-pl { font-size: 12px; font-weight: 700; fill: var(--sho-text-2); }
+.pp-pl.pp-s2 { font-size: 11px; }
+.pp-ln { stroke: var(--sho-text-2); stroke-width: 1.2; fill: none; }
+.pp-ln.pp-d { stroke-dasharray: 4 3; }
+.pp-ahp { fill: var(--sho-text-2); }
+.pp-bar { fill: var(--sho-ink); }
+.pp-start { fill: var(--sho-ink); }
+.pp-end { fill: none; stroke: var(--sho-ink); stroke-width: 1.6; }
+.pp-sep { stroke: var(--sho-line); stroke-width: 1; }
+.pp-bc { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; fill: var(--sho-accent); }
+.pp-bn { font-size: 17px; font-weight: 800; fill: var(--sho-ink); }
+.pp-bs { font-size: 12px; fill: var(--sho-muted); }
+
+/* ── 併發紅線 ───────────────────────────────────────────────────────── */
+
+.pp-rules { margin: 0; padding: 0; list-style: none; max-width: 52rem; }
+.pp-rules li { padding-block: var(--sho-s-3); border-top: 1px solid var(--sho-line); }
+.pp-rules li:last-child { border-bottom: 1px solid var(--sho-line); }
+.pp-rules .pp-lb {
+  display: inline-block;
+  margin-right: var(--sho-s-2);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--sho-error);
+}
+.pp-rules h4 { display: inline; margin: 0; font-size: 14.5px; font-weight: 700; color: var(--sho-text); }
+.pp-rules p { margin: 2px 0 0; font-size: 14px; line-height: 1.65; color: var(--sho-text-2); }
+
+.pp-src {
+  margin-top: var(--sho-s-5);
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--sho-muted);
+  overflow-wrap: anywhere;
+}
+.pp-src code { font-family: var(--sho-font-mono); font-size: 12px; }
+
+@media (max-width: 760px) {
+  .pp-row { grid-template-columns: 1fr; gap: 2px; }
+  .pp-stage { padding-top: 0; }
+}

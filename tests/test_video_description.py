@@ -497,3 +497,22 @@ class TestFindPackagingDir:
 
         with pytest.raises(ValueError, match="找不到"):
             vd.find_packaging_dir(tmp_path, "20260901 蘇予昕")
+
+
+def test_footer_subscribe_link_points_to_the_podcast_channel():
+    """修修 2026-11-27：訂閱連結指向主頻道 @shoshotw 是錯的——這份頁尾只用在 Podcast 描述。"""
+    from agents.usopp.video_description import load_footer
+    from shared.publish_calendar import PODCAST_YOUTUBE_CHANNEL_ID
+
+    footer = load_footer()
+    assert f"/channel/{PODCAST_YOUTUBE_CHANNEL_ID}?sub_confirmation=1" in footer
+    assert "UC7_BNdimJrNLPDeectTg6Ig" not in footer  # 主頻道
+
+
+def test_footer_puts_each_social_link_on_its_own_line():
+    from agents.usopp.video_description import load_footer
+
+    lines = load_footer().splitlines()
+    for name in ("電子報", "Instagram", "Facebook"):
+        assert sum(name in line for line in lines) == 1
+        assert next(line for line in lines if name in line).count("http") == 1

@@ -705,6 +705,16 @@ def cmd_map_cues(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def import_srt(media_pool: Any, srt_path: Path) -> list[Any] | None:
+    """用**絕對路徑**把 SRT 匯入 media pool。
+
+    Resolve 不是在這支腳本的工作目錄下執行的，相對路徑它找不到，`ImportMedia` 只回空 list、
+    不報錯。2026-11-27 20261118 楊智鈞：`--out-dir .` 讓 scratch 演練連兩次在 ST1 清空後
+    匯入失敗；同一份檔案用絕對路徑匯入立刻成功。
+    """
+    return media_pool.ImportMedia([str(Path(srt_path).resolve())]) or None
+
+
 def _restore_hint(backup_name: str | None, work_name: str) -> str:
     if backup_name:
         return f"restore from backup timeline {backup_name!r}"
@@ -832,9 +842,12 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
     #    ST1 最後一句之後。成敗一律交給下一步的逐句驗證判定。
     media_pool = project.GetMediaPool()
     media_pool.SetCurrentFolder(media_pool.GetRootFolder())
-    imported = media_pool.ImportMedia([str(srt_path)])
-    if not imported or not media_pool.AppendToTimeline(imported):
-        print(f"FAILED: SRT import/append failed after ST1 was cleared; {restore}", file=sys.stderr)
+    imported = import_srt(media_pool, srt_path)
+    if not imported:
+        print(f"FAILED: SRT import failed after ST1 was cleared; {restore}", file=sys.stderr)
+        return EXIT_MISMATCH
+    if not media_pool.AppendToTimeline(imported):
+        print(f"FAILED: SRT append failed after ST1 was cleared; {restore}", file=sys.stderr)
         return EXIT_MISMATCH
 
     # 7. 逐句驗證（append 回 True 不代表有放上去：ST1 鎖住時就是回 True 卻什麼都沒放）

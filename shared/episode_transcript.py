@@ -54,9 +54,11 @@ def resolve_transcript_srt(episode_dir: Path) -> TranscriptSource:
         )
 
         try:
-            master = EditorialMasterRequest(
-                episode_dir, expected_episode_id=episode_dir.name
-            ).open()
+            # 這裡只要字幕檔在哪、是哪一份 Master；不把 8 GB 的 master.mp4 整支重讀
+            # 一遍算雜湊（字幕檔自己的雜湊照驗）。
+            master = EditorialMasterRequest(episode_dir, expected_episode_id=episode_dir.name).open(
+                rehash_media=False
+            )
         except EditorialMasterContractError as exc:
             # 有收據卻驗不過**不可以**退回 legacy——那等於在契約壞掉的時候
             # 偷偷改用含已剪內容的稿子，剛好是最危險的那個方向。

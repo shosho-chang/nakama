@@ -1205,6 +1205,33 @@ def test_render_request_rerenders_textonly_after_highlight_padding_converges(mon
     assert font_weight == {"bold"}  # 配方沒寫字重＝預設粗體
 
 
+def test_render_request_default_eye_line_keeps_heads_near_the_top():
+    """沒拖過人物時，頭頂要貼近上緣——修修 2026-12-11：「你的 headspace 都留太多了」。
+
+    地標取自 20261208 張旭嵐的兩顆 serious 基準 cutout。舊預設（眼線 307）把這兩顆頭的
+    頭頂放在 70／60px；他手調過的 14 張封面，頭頂中位數是 14／19px。
+    """
+    host = {"head_top": 113, "eye": 313.9, "chin": 509.4, "cutout_h": 841, "cutout_w": 922}
+    guest = {"head_top": 148, "eye": 339.1, "chin": 509.5, "cutout_h": 842, "cutout_w": 960}
+    host["head_cols"], guest["head_cols"] = [303, 673], [182, 621]
+
+    def height_pct(lm):
+        head = lm["chin"] - lm["head_top"]
+        return render_request.TARGET_HEAD_PX / head * lm["cutout_h"] / render_request.CANVAS_H * 100
+
+    eye = render_request.EYE_TARGET_PX
+    g = render_request._solve(guest, height_pct(guest), eye, render_request.GUEST_HEAD_X, "guest")
+    h = render_request._solve(host, height_pct(host), g["eye"], render_request.HOST_HEAD_X, "host")
+
+    assert g["eye"] == pytest.approx(eye, abs=0.1) and h["eye"] == pytest.approx(eye, abs=0.1)
+    for placed in (h, g):
+        assert 0 <= placed["crown"] <= 40, placed  # 頭頂留白不超過畫布高的 6%
+        assert placed["y_pct"] < 0, placed  # 人仍然蓋到畫布底，不露背景
+
+    # CLI 的 --eye-target 預設必須接在這個常數上，不能另外寫一個數字
+    assert "default=EYE_TARGET_PX" in Path(render_request.__file__).read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("failure", ["missing-sidecar", "png-tamper", "asset-path-drift"])
 def test_attach_composition_evidence_failures_land_nothing(monkeypatch, tmp_path, failure):
     vault = tmp_path / "vault"

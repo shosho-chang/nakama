@@ -563,6 +563,9 @@ body.sho .sho-btn--ghost {
     color var(--sho-t-fast) var(--sho-ease);
 }
 body.sho .sho-btn--ghost:hover {
+  /* 外框按鈕都寫成 class="sho-btn sho-btn--ghost"：不把底色蓋回透明的話，會吃到上面
+     .sho-btn:hover 的橘底，橘字疊橘底就看不見了（2026-12-06 實測 Project 頁「封存專案」）。 */
+  background: transparent;
   border-color: var(--sho-accent);
   color: var(--sho-accent);
 }

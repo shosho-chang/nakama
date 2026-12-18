@@ -238,7 +238,9 @@ python -m shared.memory_maintenance archive   # 歸檔舊低信心記憶
 
 ### Branch 紀律
 
-- Memory commit 走 `paths-ignore`（不跑 CI），可直 push main
+- Memory 走**專屬 PR**，不能直 push main（main 有分支保護，直推會被擋：「2 of 2 required status checks are expected」）。
+  開 PR 後用 `gh pr merge <N> --squash --delete-branch --auto`。只動 `memory/**` 的 PR 會被 `ci.yml` 的 `paths-ignore`
+  略過，改由 `ci-skip.yml` 直接補上 `lint-and-test` 綠燈，不跑完整 CI。PR 標題用 `memory: ...`
 - **絕不** 在 feature branch commit memory（會污染 PR scope）
 - 寫入 worktree 永遠不是 `E:\nakama`，是 sibling worktree
 

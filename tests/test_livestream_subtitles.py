@@ -158,3 +158,110 @@ def test_burn_command_with_cut_removes_segment_after_subtitles(tmp_path: Path) -
     assert "atrim=start=4939.500," in graph
     assert "concat=n=2:v=0:a=1[a]" in graph
     assert cmd[cmd.index("-c:a") + 1] == "aac"
+
+
+# ── 成片時間軸字幕（final-vN.srt）──────────────────────────────────────────
+
+
+def test_retime_for_cuts_maps_display_time_to_final_video_time() -> None:
+    from shared.livestream_subtitles import retime_for_cuts
+
+    # 剪接起點 100；影片中間剪掉原始錄影 150–180（display 時間軸的 50–80）
+    cues = [
+        (10.0, 12.0, "休息前"),
+        (48.0, 52.0, "跨進休息"),
+        (60.0, 70.0, "整條在休息裡"),
+        (78.0, 83.0, "跨出休息"),
+        (90.0, 95.0, "休息後"),
+    ]
+    out = retime_for_cuts(cues, start=100.0, end=None, cuts=[(150.0, 180.0)])
+    assert out == [
+        (10.0, 12.0, "休息前"),
+        (48.0, 50.0, "跨進休息"),
+        (50.0, 53.0, "跨出休息"),
+        (60.0, 65.0, "休息後"),
+    ]
+
+
+def test_retime_for_cuts_accumulates_multiple_cuts_in_any_order() -> None:
+    from shared.livestream_subtitles import retime_for_cuts
+
+    cues = [(5.0, 6.0, "a"), (25.0, 26.0, "b"), (45.0, 46.0, "c")]
+    out = retime_for_cuts(cues, start=0.0, end=None, cuts=[(30.0, 40.0), (10.0, 20.0)])
+    assert out == [(5.0, 6.0, "a"), (15.0, 16.0, "b"), (25.0, 26.0, "c")]
+
+
+def test_retime_for_cuts_ignores_cuts_the_burn_would_skip() -> None:
+    from shared.livestream_subtitles import retime_for_cuts
+
+    # burn 只剪完整落在 [start, end] 內的段落（90 秒試片時範圍外的 --cut 自動略過）
+    cues = [(10.0, 12.0, "a"), (80.0, 85.0, "b")]
+    assert retime_for_cuts(cues, start=100.0, end=190.0, cuts=[(150.0, 200.0)]) == cues
+    assert retime_for_cuts(cues, start=100.0, end=None, cuts=[(50.0, 120.0)]) == cues
+
+
+def test_build_final_srt_renumbers_and_reports() -> None:
+    from shared.livestream_subtitles import build_final_srt
+
+    # 2026-11-19 那場的實際剪接參數：display 時間軸上的中場休息是 4643.1–4939.5
+    display = (
+        "1\n01:17:20,000 --> 01:17:23,000\n好 我就停止\n\n"
+        "2\n01:20:00,000 --> 01:20:03,000\n休息中的幻覺\n\n"
+        "3\n01:22:20,500 --> 01:22:24,500\n大家陸陸續續\n都回來了\n"
+    )
+    text, stats = build_final_srt(display, start=597.3, end=7647.3, cuts=[(5240.4, 5536.8)])
+    assert text == (
+        "1\n01:17:20,000 --> 01:17:23,000\n好 我就停止\n\n"
+        "2\n01:17:24,100 --> 01:17:28,100\n大家陸陸續續\n都回來了\n"
+    )
+    assert stats.source_cues == 3
+    assert stats.dropped_in_cuts == 1
+    assert stats.output_cues == 2
+    assert round(stats.removed_seconds, 3) == 296.4
+
+
+def test_default_final_srt_name() -> None:
+    assert burn.default_final_srt(Path("b/display-v3.srt")) == Path("b/final-v3.srt")
+    assert burn.default_final_srt(Path("b/字幕.srt")) == Path("b/final-字幕.srt")
+
+
+_DISPLAY_TWO_CUES = "1\n00:00:10,000 --> 00:00:12,000\na\n\n2\n00:01:30,000 --> 00:01:35,000\nb\n"
+_FINAL_TWO_CUES = "1\n00:00:10,000 --> 00:00:12,000\na\n\n2\n00:01:00,000 --> 00:01:05,000\nb\n"
+
+
+def test_final_srt_subcommand_writes_next_to_display_by_default(tmp_path: Path) -> None:
+    display = tmp_path / "display-v1.srt"
+    display.write_text(_DISPLAY_TWO_CUES, encoding="utf-8")
+    args = ["final-srt", "--srt", str(display), "--start", "100", "--cut", "150-180"]
+    assert burn.main(args) == 0
+    assert (tmp_path / "final-v1.srt").read_text(encoding="utf-8") == _FINAL_TWO_CUES
+
+
+def _fake_ffmpeg(monkeypatch) -> list[list[str]]:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(burn.shutil, "which", lambda _name: "ffmpeg")
+    monkeypatch.setattr(burn.subprocess, "run", lambda cmd, **_kw: calls.append(cmd))
+    return calls
+
+
+def test_burn_full_run_also_writes_final_srt(tmp_path: Path, monkeypatch) -> None:
+    calls = _fake_ffmpeg(monkeypatch)
+    display = tmp_path / "display-v2.srt"
+    display.write_text(_DISPLAY_TWO_CUES, encoding="utf-8")
+    args = ["burn", "--video", str(tmp_path / "v.mp4"), "--srt", str(display)]
+    args += ["--start", "100", "--cut", "150-180", "--out", str(tmp_path / "o.mp4")]
+    assert burn.main(args) == 0
+    assert len(calls) == 1
+    assert (tmp_path / "final-v2.srt").read_text(encoding="utf-8") == _FINAL_TWO_CUES
+
+
+def test_burn_preview_does_not_write_final_srt(tmp_path: Path, monkeypatch) -> None:
+    calls = _fake_ffmpeg(monkeypatch)
+    display = tmp_path / "display-v2.srt"
+    display.write_text(_DISPLAY_TWO_CUES, encoding="utf-8")
+    args = ["burn", "--video", str(tmp_path / "v.mp4"), "--srt", str(display)]
+    args += ["--start", "100", "--cut", "150-180", "--preview-seconds", "90"]
+    args += ["--out", str(tmp_path / "preview.mp4")]
+    assert burn.main(args) == 0
+    assert len(calls) == 1
+    assert not (tmp_path / "final-v2.srt").exists()
