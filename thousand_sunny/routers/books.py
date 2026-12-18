@@ -213,26 +213,44 @@ templates = Jinja2Templates(
 )
 
 
-def _shosho_asset_version() -> str:
-    """Return an 8-char hash of the Shosho design-system CSS files this
-    surface links.
+# Every static asset the three templates this router renders link with
+# ``?v={{ asset_version }}`` (book_reader.html / books_library.html /
+# book_upload.html), relative to ``thousand_sunny/static``.
+# tests/test_reader_typography.py derives the expected set from the templates
+# themselves, so a newly linked asset that is missing here fails CI.
+_VERSIONED_ASSETS = (
+    "shosho/tokens.css",
+    "shosho/bridge.css",
+    "shosho/bridge-pages.css",
+    "shosho/books.css",
+    "shosho/book_reader.css",
+    "shosho/theme.js",
+    "shosho/ingest-confirm.css",
+    "shosho/ingest-confirm.js",
+    "book_reader.js",
+    "books_library.js",
+    "book_upload.js",
+)
 
-    Used to bust Cloudflare's /static/* edge cache when tokens.css,
-    bridge.css, bridge-pages.css, books.css or book_reader.css change.
-    Bridge CSS is included because ``books_library.html`` /
-    ``book_upload.html`` now carry chassis-nav (ADR-029 / #665).
+
+def _shosho_asset_version() -> str:
+    """Return an 8-char hash of every static asset this surface links.
+
+    Cloudflare caches ``/static/*`` at the edge for 4h keyed by the full URL, so
+    the ``?v=`` stamp is the only thing that makes a deploy visible. It must
+    cover **every** file the templates link, not only the CSS:
+
+    2026-12-19 — #1517 changed only ``static/book_reader.js``. The reader page is
+    rendered here, but this hash covered CSS only, so the stamp did not move and
+    the reader kept loading the previous script after the deploy (修修's e-reader
+    still showed the old column width). The 2026-08-29 fix for the same class of
+    bug had added ``book_reader.js`` to ``routers/robin.py``'s hash — which does
+    not stamp this page — and the test guarded that function too.
     """
-    static_dir = Path(__file__).resolve().parent.parent / "static" / "shosho"
+    static_root = Path(__file__).resolve().parent.parent / "static"
     h = hashlib.sha1()
-    for css in (
-        "tokens.css",
-        "bridge.css",
-        "bridge-pages.css",
-        "books.css",
-        "book_reader.css",
-        "theme.js",
-    ):
-        path = static_dir / css
+    for rel in _VERSIONED_ASSETS:
+        path = static_root / rel
         if path.exists():
             h.update(path.read_bytes())
     return h.hexdigest()[:8]

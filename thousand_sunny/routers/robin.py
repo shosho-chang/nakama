@@ -117,6 +117,8 @@ def _shosho_asset_version() -> str:
             h.update(path.read_bytes())
     # The reader module lives outside shosho/ but is linked with the same ?v=
     # (template patched alongside) — hash it too or the JS goes stale as well.
+    # ⚠ The book reader page itself is NOT stamped by this function: it is rendered
+    # by routers/books.py, which has its own _shosho_asset_version (2026-12-19).
     reader_js = static_root / "book_reader.js"
     if reader_js.exists():
         h.update(reader_js.read_bytes())

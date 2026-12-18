@@ -45,17 +45,47 @@ class TestToolbarControls:
 
 
 class TestAssetVersionCoversReaderFiles:
-    def test_hash_inputs_include_reader_css_and_js(self):
-        from thousand_sunny.routers.robin import _shosho_asset_version
+    """Cloudflare 在邊緣把 /static/* 快取 4 小時（以完整網址為鍵），所以 `?v=` 戳記
+    必須涵蓋模板連結的**每一個**檔案，部署才看得到。
+
+    2026-12-19：#1517 只改了 book_reader.js。閱讀頁由 routers/books.py 渲染，它的
+    戳記只算 CSS，於是戳記沒變、部署後閱讀器還在載舊的 script。原本這個測試守的是
+    routers/robin.py 的同名函式 —— 那個函式並不替閱讀頁蓋戳記，所以一直是綠的。"""
+
+    _TEMPLATES_RENDERED_BY_BOOKS = ("book_reader.html", "books_library.html", "book_upload.html")
+
+    def _linked_assets(self) -> dict[str, list[str]]:
+        """{模板: [它連結的 /static/ 路徑（相對 static/，不含 query）]}"""
+        import re
+
+        out = {}
+        for name in self._TEMPLATES_RENDERED_BY_BOOKS:
+            text = (_ROOT / "thousand_sunny" / "templates" / "robin" / name).read_text(
+                encoding="utf-8"
+            )
+            out[name] = re.findall(r'(?:href|src)="/static/([^"]+)"', text)
+        return out
+
+    def test_every_static_link_carries_the_version_stamp(self):
+        for name, links in self._linked_assets().items():
+            assert links, f"{name} 沒有任何 /static/ 連結？"
+            for link in links:
+                assert link.endswith("?v={{ asset_version }}"), f"{name}: {link} 沒有版本戳記"
+
+    def test_every_linked_asset_moves_the_stamp_of_the_page_that_links_it(self):
+        from thousand_sunny.routers.books import _shosho_asset_version
 
         static = _ROOT / "thousand_sunny" / "static"
+        linked = {link.split("?")[0] for links in self._linked_assets().values() for link in links}
+        assert "book_reader.js" in linked  # 這次出事的那個檔案
         before = _shosho_asset_version()
-        # touching either reader asset must move the hash, else edge caches go stale
-        for target in (static / "shosho" / "book_reader.css", static / "book_reader.js"):
+        for rel in sorted(linked):
+            target = static / rel
+            assert target.exists(), rel
             original = target.read_bytes()
             try:
                 target.write_bytes(original + b"\n/* cache-bust probe */\n")
-                assert _shosho_asset_version() != before, f"{target.name} not in the hash"
+                assert _shosho_asset_version() != before, f"{rel} 不在 books.py 的戳記裡"
             finally:
                 target.write_bytes(original)
         assert _shosho_asset_version() == before  # restored
