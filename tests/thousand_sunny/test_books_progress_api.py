@@ -20,6 +20,7 @@ shape — TestClient + isolated_db + NAKAMA_BOOKS_DIR.
 from __future__ import annotations
 
 import importlib
+import json
 import threading
 from pathlib import Path
 
@@ -132,6 +133,35 @@ def test_put_progress_overwrites_existing(app_client):
     app_client.put("/robin/api/books/alpha/progress", json=_payload("alpha", last_spread_idx=42))
     got = app_client.get("/robin/api/books/alpha/progress").json()
     assert got["last_spread_idx"] == 42
+
+
+def test_post_progress_persists_like_put(app_client):
+    """關分頁時閱讀器用 sendBeacon（只能 POST）送進度——POST 必須跟 PUT 一樣寫進去，
+    不能回 405（否則關分頁當下那一筆進度會悄悄掉）。"""
+    _upload(app_client, "alpha")
+    r = app_client.post(
+        "/robin/api/books/alpha/progress",
+        content=json.dumps(_payload("alpha", last_spread_idx=7)),
+        # sendBeacon 送 Blob(type="application/json") 時帶的就是這個 Content-Type。
+        headers={"Content-Type": "application/json"},
+    )
+    assert r.status_code == 200
+    got = app_client.get("/robin/api/books/alpha/progress").json()
+    assert got["last_spread_idx"] == 7
+
+
+def test_post_progress_validates_like_put(app_client):
+    """POST 走同一個 handler：book_id 不一致 422、書不存在 404。"""
+    _upload(app_client, "alpha")
+    assert (
+        app_client.post("/robin/api/books/alpha/progress", json=_payload("beta")).status_code == 422
+    )
+    assert (
+        app_client.post(
+            "/robin/api/books/nonexistent/progress", json=_payload("nonexistent")
+        ).status_code
+        == 404
+    )
 
 
 def test_put_progress_404_when_book_missing(app_client):
