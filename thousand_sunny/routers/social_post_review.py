@@ -29,7 +29,7 @@ from shared.config import get_vault_path
 from shared.log import get_logger
 from shared.markdown import render_markdown
 from shared.project_index import list_projects
-from thousand_sunny import episode_deliverables
+from thousand_sunny import episode_deliverables, social_cover
 from thousand_sunny import social_post_review as spr
 from thousand_sunny.auth import check_auth
 
@@ -123,6 +123,7 @@ def _render(
         "brief": None,
         "published": None,
         "unsaved": unsaved,
+        "cover_version": None,
     }
     if episode_dir is None:
         ctx["error_msg"] = error_msg or (
@@ -141,6 +142,10 @@ def _render(
     if draft is not None:
         ctx["diff"] = spr.diff(spr.read_baseline(episode_dir), draft.text)
     ctx["brief"] = spr.read_brief(episode_dir, render_markdown)
+    try:
+        ctx["cover_version"] = social_cover.status(episode_dir).get("png_version")
+    except Exception:  # noqa: BLE001 — 封面配方讀不懂不該讓審核頁掛掉
+        logger.exception("social cover status failed: %s", episode_dir)
     if row.marked:
         ctx["published"] = {
             "text": row.targets[0].text,
