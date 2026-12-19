@@ -3,6 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+{# 可安裝成獨立應用（修修 2026-12-19）。crossorigin="use-credentials" 不能省：本站在
+   Cloudflare Access 後面，瀏覽器抓描述檔預設不帶 cookie，會被導去登入頁而安裝失敗。
+   theme-color 是 tokens.css 的 --sho-bg（淺／深）換算成 sRGB。 #}
+<link rel="manifest" href="/robin/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#fcfbf9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0a08" media="(prefers-color-scheme: dark)">
 <title>Robin · 書架</title>
 <script src="/static/shosho/theme.js?v={{ asset_version }}"></script>
 <link rel="stylesheet" href="/static/shosho/tokens.css?v={{ asset_version }}">
