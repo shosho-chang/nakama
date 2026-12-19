@@ -99,6 +99,20 @@ def _full_export_hint(episode_dir: Path) -> str:
     )
 
 
+FB_POST_DISPATCH = (
+    "【平行】FB 宣傳貼文（social-brief → social-post；主軸從片頭講稿取，不問他，做到審核頁）"
+)
+
+
+def _fb_post(episode_dir: Path) -> str | None:
+    """FB 宣傳貼文還沒寫出來就回要派的那一行；草稿已經在審核頁上就回 None。
+
+    這條線封存後就能跑，跟 miners、packaging 都沒有先後關係，而且全程不需要他
+    （修修 2026-12-19）。所以只看草稿在不在，不看他發布了沒有——那是他在審核頁上的事。
+    """
+    return None if (episode_dir / "repurpose" / "fb.md").is_file() else FB_POST_DISPATCH
+
+
 def report(episode_dir: Path) -> int:
     hl = episode_dir / "highlights"
     episode_id = episode_dir.name
@@ -121,6 +135,8 @@ def report(episode_dir: Path) -> int:
         if not is_exported(episode_dir, FULL_CUT_ID):
             print(_full_export_hint(episode_dir))
         print("【平行】完整版 packaging：title-brainstorm → thumbnail-brainstorm")
+        if fb_post := _fb_post(episode_dir):
+            print(fb_post)
         return 0
     print(f"{OK} 候選開採　" + "、".join(f"{k} {v} 支" for k, v in sorted(counts.items())))
 
@@ -207,6 +223,12 @@ def report(episode_dir: Path) -> int:
     else:
         print(f"\n{PENDING} carousel　還沒做")
         dispatch.append("【平行】carousel 文案（skills/ig-cards，三個盲審 lens 到收斂）")
+
+    if fb_post := _fb_post(episode_dir):
+        print(f"{PENDING} FB 貼文　還沒寫")
+        dispatch.append(fb_post)
+    else:
+        print(f"{OK} FB 貼文　草稿在審核頁")
 
     print("\n## 下一步")
     if dispatch:

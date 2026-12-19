@@ -526,6 +526,9 @@ Actual build exit 0 只代表 base timeline 建立成功；agent 必須把 base 
 
 他看過沒問題，才是 Editorial Master approval（「定稿了」）→ seal → verify --live。
 
+講稿錄完之後，FB 宣傳貼文那條線就不再需要他：主軸從他的片頭講稿取，封存後自動派、一路做到
+審核頁（見〈封存後的先後順序〉）。不要在這裡或之後的任何一步問他貼文要講什麼。
+
 ### S7I 訪談簡介（寫 Intro 的參考，修修 2026-11-20）
 
 > 「在我做 intro 跟 outro 的字幕之前，你要先針對這個逐字稿出一個訪談的簡介，裡面講了些什麼事情，
@@ -916,6 +919,18 @@ for b in text.strip().split('\n\n'):
 第二批：上傳版 mp4（`publish_prep --cut full`，碰 Resolve）與封面（`thumbnail-brainstorm`）。
 精華開採不依賴以上任何一件，封存後就可以同時開跑。
 
+**FB 宣傳貼文**（修修 2026-12-19：「我希望我介入的次數是 0」）——節目敘述一落檔就派一個背景
+subagent，不碰 Resolve、不碰 GPU，跟第二批與精華開採平行：
+
+1. `scripts/run_transcript_prose.py "<episode>" --guest <來賓>` 產 `transcript_prose.md`（已經有就跳過）。
+2. `/social-brief`：讀片頭講稿定主軸、整理他在節目裡講的話，寫 `social_brief.md`。
+3. `/social-post`：寫稿、四道檢查、寫進 `repurpose/fb.md`。
+
+**全程不問他**：不問主軸、不問要不要看草稿。做到貼文出現在 `/bridge/social-post/<集數資料夾名>`
+為止，集數頁「FB 宣傳貼文」那一列會變成輪到他。要發的圖也在那一頁選：定稿封面、他與來賓各三張
+原始機位的全圖（S0.1 挑好的表情格）會自己出現，不用另外準備。排在封存之後而不是「剪好了」
+那一刻，是因為逐字稿與出處檢查都要對封存後的 `master.srt`——他剪掉的話不能被引用。
+
 ### 定稿後立刻出完整版上傳檔＋上傳字幕（修修 2026-10-26 裁決）
 
 > 「我希望上傳檔以及上傳的字幕，都是在定稿之後就會直接做出來。」
@@ -1131,6 +1146,10 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  │     mp3（從 master.mp4 直接抽）＋ description（Intro 講稿＋章節＋固定段）＋ 標題（seal 前還沒出就現在出）
  │     description 寫進 release target，修修在 packaging 頁直接改（見〈完整節目描述不等 packaging〉）
  │
+ ├─【description 落檔就派·平行】FB 宣傳貼文 —— 一路跑到審核頁，中間不要停下來問
+ │     run_transcript_prose → social-brief（主軸從片頭講稿取）→ social-post（四道檢查）
+ │     ⇒ 到 `/bridge/social-post/<集數資料夾名>` **為止**；主軸、要發哪幾張圖，他在那一頁看和選
+ │
  ├─ [第二批·序列·Resolve] publish_prep.py --cut full
  │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）
  │
@@ -1202,6 +1221,9 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
 packaging 的 review 介面**就是 gate**（ADR-054 D11：gate 端零 render、零 LLM，桌機先把 PNG 做完，
 Bridge 只勾）。標題挑哪一條、用哪兩張臉、大字打什麼，全部是 gate 上〈組封面〉區的欄位，
 不是對話題目。在對話裡問＝把他從那個介面拉出來，還要他自己記得回去。
+
+FB 宣傳貼文同理：它沒有停點。企劃、草稿、候選圖做完就在審核頁上，他在那裡讀、改、選圖；
+方向不對他會回來講，那時才重做。
 
 2026-09-11 血淚：20260721 呂冠緯，我叫 title-brainstorm subagent「不要 emit，修修要先看過」——
 那句是我編的，流程裡沒有。結果 packaging 全部做完卻沒進 gate，他問「我不是這時候應該進

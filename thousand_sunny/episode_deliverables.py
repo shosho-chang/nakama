@@ -844,7 +844,7 @@ def fb_post(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> Delive
     brief = (episode_dir / "social_brief.md").is_file()
     draft = (episode_dir / "repurpose" / "fb.md").is_file()
     marked = "fb_post" in marks
-    stages = ("逐字稿", "對方向", "草稿", "發布")
+    stages = ("逐字稿", "企劃", "草稿", "發布")
     at = _at([prose, brief, draft, marked])
     note = ""
     if at == 0:
