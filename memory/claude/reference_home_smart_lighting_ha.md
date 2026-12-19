@@ -44,6 +44,13 @@ metadata:
 - **宸宸房間的新開關規則放在 HA，不在米家**（2026-12-19 換新開關時建的）：自動化 id `chenchen_room_wireless_switch`
   （NAS `config/automations.yaml`），單擊 effect Eye／雙擊 effect Night／長按 effect None 後 `brightness_step_pct: 10`。
   NAS 或 HA 停了它就不動；若修修之後在米家也建同樣規則，要把這條關掉，免得同一個按鍵觸發兩次。其他房間的規則仍在米家。
+- **客廳旋鈕（情景旋鈕遙控器 Alpha，lemesh.remote.ts10）規則也在 HA**：自動化 id `living_room_knob`。
+  按鍵號碼（Click 事件的 `Button Type`）：電源 1＝開關、星星 2＝Eye、回轉 3＝Cinema（實測 1%／4600K）、愛心 4＝Night。
+  旋轉：一開始轉就送 Click 5（右）／6（左），停下來才送 Rotate（累計幅度，最晚 14 秒、常漏）→ 以 Click 5／6 為主
+  每次固定 ±10%（修修選的），Rotate 只在 20 秒內沒有同方向 Click 時補算。它在「快速單擊模式」，沒有雙擊／長按事件。
+  **距離**：從客廳原本的位置網關收不到，靠近網關才收得到；修修選擇把旋鈕放近一點（不搬網關、不加網關）。
+- **HA 自動化觸發事件實體的寫法**：state trigger 要加條件 from ≠ unavailable、to 不是 unavailable/unknown、from ≠ to；
+  否則整合重新載入時「時間戳 → unavailable → 同一個時間戳」會誤觸發。
 - **HA 不會自動加入米家新加的裝置**：要走整合的「設定」→ 勾「更新設備列表」→ 選家庭 → 確認
   （REST：`config/config_entries/options/flow`）。換掉的舊裝置會在同一步移除。重新加入但 did 沒變的燈不需要這步。
 - **授權**：`ha_xiaomi_home` 只授權搭配 Home Assistant 使用，不可拆出來做自己的 App／Web 服務。
