@@ -3,6 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+{# 可安裝成獨立應用（修修 2026-12-19）。crossorigin="use-credentials" 不能省：本站在
+   Cloudflare Access 後面，瀏覽器抓描述檔預設不帶 cookie，會被導去登入頁而安裝失敗。
+   theme-color 是 tokens.css 的 --sho-bg（淺／深）換算成 sRGB。 #}
+<link rel="manifest" href="/robin/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#fcfbf9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0a08" media="(prefers-color-scheme: dark)">
 <title>{{ book.title }} · Robin Reader</title>
 <script src="/static/shosho/theme.js?v={{ asset_version }}"></script>
 <link rel="stylesheet" href="/static/shosho/tokens.css?v={{ asset_version }}">
@@ -23,18 +29,23 @@
     {% endif %}
   </div>
   <nav class="right">
-    <a href="/robin/home" class="icon-btn back-inbox desktop-only">🏠 <span class="btn-label">首頁</span></a>
+    {# 工具列分兩層（修修 2026-12-17）：字級／目錄／明暗 是常用的，永遠留在列上；
+       其餘帶 data-overflow 的控制項，在工具列排不下的寬度（769–1279px：平板、
+       電子閱讀器、小筆電）由 book_reader.js 搬進「更多」選單，數字是選單裡的順序
+       （首頁排第一 —— 修修指定）。
+       寬螢幕它們留在原位，畫面與原本相同；手機（≤768px）沿用 .desktop-only 隱藏。 #}
+    <a href="/robin/home" class="icon-btn back-inbox desktop-only" data-overflow="1">🏠 <span class="btn-label">首頁</span></a>
     {# Ingest 整本書 → 同步 POST /start-book → /processing（與文章/影片同一條 SSE 自動
        流程，3–5 分鐘 + 進度條，取代舊的 ingest 佇列）。中譯-only 書讀中文 blob 跑同一條，
        不限英文原檔（修修 回饋 item 5）。標籤由 book_reader.js 依 ingest_status 設定
        （ingested → 重新 ingest）。 #}
     <form method="post" action="/start-book" class="ingest-wrap desktop-only" id="ingestForm"
-          data-ingest-confirm data-est-type="book" data-est-id-field="book_id"
+          data-overflow="5" data-ingest-confirm data-est-type="book" data-est-id-field="book_id"
           data-est-name="{{ book.title }}">
       <input type="hidden" name="book_id" value="{{ book.book_id }}">
       <button type="submit" class="icon-btn" id="ingestBtn" aria-label="Ingest 整本書（約 3–5 分鐘）">📥 <span class="btn-label">Ingest 整本書</span></button>
     </form>
-    <a href="/robin/literature/{{ book.book_id }}" target="_blank" rel="noopener" class="icon-btn desktop-only" title="觀看這本書的文獻筆記（由你的劃線整理）">📖 <span class="btn-label">觀看筆記</span></a>
+    <a href="/robin/literature/{{ book.book_id }}" target="_blank" rel="noopener" class="icon-btn desktop-only" data-overflow="3" title="觀看這本書的文獻筆記（由你的劃線整理）">📖 <span class="btn-label">觀看筆記</span></a>
     {# 修修 2026-08-29: 排版控制 — 字級 ±（套進 foliate iframe 的 setStyles）與字體切換。
        字體清單見 book_reader.js FONTS；Taipei Sans TC 走本機系統字型解析（CSP
        default-src 'self' 不允許遠端字型 CDN），沒安裝時 JS 會把選項標為不可用。 #}
@@ -42,15 +53,23 @@
       <button type="button" class="icon-btn type-btn" id="fontSmaller" aria-label="縮小字級" title="縮小字級（−）">A−</button>
       <span class="type-size" id="fontSizeLabel" aria-live="polite">100%</span>
       <button type="button" class="icon-btn type-btn" id="fontLarger" aria-label="放大字級" title="放大字級（＋）">A＋</button>
-      <select class="type-font desktop-only" id="fontFamily" aria-label="選擇字體" title="選擇字體"></select>
+      <label class="type-font-row desktop-only" data-overflow="4">
+        <span class="more-glyph more-only" aria-hidden="true">Aa</span>
+        <span class="btn-label more-only">字體</span>
+        <select class="type-font" id="fontFamily" aria-label="選擇字體" title="選擇字體"></select>
+      </label>
     </div>
     <button type="button" class="icon-btn" id="tocToggle" aria-label="切換目錄" aria-pressed="false">📑 <span class="btn-label">目錄</span></button>
-    <button type="button" class="icon-btn desktop-only" id="commentsToggle" aria-label="切換反思側欄" aria-pressed="false">💬 <span class="btn-label">反思</span></button>
-    <button type="button" class="icon-btn desktop-only" id="kbdHelpBtn" aria-label="鍵盤快捷鍵" title="鍵盤快捷鍵（按 ?）">⌨️</button>
+    <button type="button" class="icon-btn desktop-only" id="commentsToggle" data-overflow="2" aria-label="切換反思側欄" aria-pressed="false">💬 <span class="btn-label">反思</span></button>
+    <button type="button" class="icon-btn desktop-only" id="kbdHelpBtn" data-overflow="6" aria-label="鍵盤快捷鍵" title="鍵盤快捷鍵（按 ?）">⌨️ <span class="btn-label more-only">快捷鍵</span></button>
     {# theme.js 的官方掛載點：有這個屬性就把切換鈕注入這裡，不再用 body 右下角的
        fixed pill（手機上它會落在畫面外，實測 y=894 於 812 高的視窗）。 #}
     <span class="reader-theme-slot" data-theme-toggle-slot></span>
-    <button type="button" class="icon-btn desktop-only" id="deleteBookBtn" aria-label="刪除整本書" title="刪除整本書">🗑️</button>
+    <button type="button" class="icon-btn desktop-only" id="deleteBookBtn" data-overflow="7" aria-label="刪除整本書" title="刪除整本書">🗑️ <span class="btn-label more-only">刪除整本書</span></button>
+    {# 「更多」選單：只在 769–1279px 顯示。面板一開始是空的，項目由 JS 搬進來
+       （搬的是同一個節點，事件處理與 id 都不變）。 #}
+    <button type="button" class="icon-btn more-toggle" id="moreToggle" aria-label="更多功能" aria-haspopup="true" aria-expanded="false" aria-controls="readerMore"><span class="more-icon" aria-hidden="true"></span> <span class="btn-label">更多</span></button>
+    <div class="reader-more" id="readerMore" hidden></div>
   </nav>
 </div>
 <div id="conflictBanner" class="reader-conflict-banner" role="alert" hidden>

@@ -124,6 +124,13 @@ python -c "from shared.thumbnail_playbook import format_playbook_index_for_promp
 
 ## Step 3 — cutout 抽格（兩個角色，僅 podcast）
 
+**完整節目的 cutout 在開工時就做**（修修 2026-12-18；排程見 `podcast-pipeline`〈S0.1〉）。封存後跑本
+skill 時，`<episode>\packaging\cutouts\cutouts_manifest.json` 通常已經在了：讀它、照 Step 1 的表情需求
+挑，直接從 Step 4 開始，不要重抽。manifest 不在或缺表情才回來做本節。開工時跑本節要分兩段——
+抽格、量表情、挑格是 CPU 工作，一開始就做；`sample` 的來賓機位驗證要讀 release ledger（S6 才有，
+之前會 SystemExit），BiRefNet `finalize` 要 GPU（S3–S5 辨識也在用），這兩步等 S6 release 定稿後才跑。
+開工時還不知道修修會剪掉哪裡，表情格落在後來被剪掉的段落沒關係；大字仍只能引用定稿保留的話。
+
 1. 窗口 = `winners.json` 該 cut 的 start/end；機位檔 + `expected_speaker`
    = `director.json` 的 `cams` 對應。host 反應臉常在來賓說話窗 → `--role host`
    會跳過 speaker-dominance 檢查（機位正確性由 cams 設定把關）。

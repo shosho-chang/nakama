@@ -479,10 +479,16 @@ def _load_finished_manifest(episode_slug: str) -> dict[str, Any]:
     }
 
 
-def _load_review_manifest(episode_slug: str, review_format: str) -> dict[str, Any]:
-    """Short 走 run_short_review 的 packet；長片走 v3 current Release。"""
+def _load_review_manifest(
+    episode_slug: str, review_format: str, *, fingerprint_files: bool = True
+) -> dict[str, Any]:
+    """Short 走 run_short_review 的 packet；長片走 v3 current Release。
+
+    `fingerprint_files=False` 給播影片與字幕用：它們只要知道檔案在哪，不需要清單的身分。
+    只有 short 用得到——長片的清單讀的是 Plan Record 裡記好的雜湊，本來就不讀成品檔。
+    """
     if review_format == "short":
-        return _load_short_finished_manifest(episode_slug)
+        return _load_short_finished_manifest(episode_slug, fingerprint_files=fingerprint_files)
     manifest = _load_finished_manifest(episode_slug)
     cuts = [cut for cut in manifest["cuts"] if cut["format"] == review_format]
     if not cuts:
@@ -522,21 +528,28 @@ def _short_event_display(event: dict[str, Any], lane: str) -> str:
     return note or slug or str(event.get("type") or "未命名元件")
 
 
-def _artifact_receipt(path: Path, *, duration_seconds: float | None = None) -> dict[str, Any]:
+def _artifact_receipt(
+    path: Path, *, duration_seconds: float | None = None, fingerprint: bool = True
+) -> dict[str, Any]:
     if not path.is_file():
         raise _manifest_error(f"artifact is missing: {path}")
-    receipt: dict[str, Any] = {
-        "path": str(path),
-        "bytes": path.stat().st_size,
-        "sha256": _file_sha256(path),
-    }
+    receipt: dict[str, Any] = {"path": str(path), "bytes": path.stat().st_size}
+    if fingerprint:
+        receipt["sha256"] = _file_sha256(path)
     if duration_seconds is not None:
         receipt["duration_seconds"] = duration_seconds
     return receipt
 
 
-def _load_short_finished_manifest(episode_slug: str) -> dict[str, Any]:
-    """Build a content-addressed short review inventory from run_short_review receipts."""
+def _load_short_finished_manifest(
+    episode_slug: str, *, fingerprint_files: bool = True
+) -> dict[str, Any]:
+    """Build a content-addressed short review inventory from run_short_review receipts.
+
+    短片審核包沒有上游記好的雜湊，清單的身分（`_sha256`）是現場把每個檔案讀一遍算出來的。
+    審核頁與存檔需要這個身分（回饋是針對哪一版 render）；播影片與字幕不需要，傳
+    `fingerprint_files=False` 就不讀檔，`_sha256` 也不給。
+    """
     episode_dir = _episode_dir(episode_slug)
     review_dir = episode_dir / "highlights" / "review"
     cut_dirs = sorted(
@@ -620,9 +633,11 @@ def _load_short_finished_manifest(episode_slug: str) -> dict[str, Any]:
                 "title": title,
                 "format": "short",
                 "artifacts": {
-                    "preview": _artifact_receipt(preview_path, duration_seconds=duration),
-                    "subtitles": _artifact_receipt(subtitles_path),
-                    "review_events": _artifact_receipt(events_path),
+                    "preview": _artifact_receipt(
+                        preview_path, duration_seconds=duration, fingerprint=fingerprint_files
+                    ),
+                    "subtitles": _artifact_receipt(subtitles_path, fingerprint=fingerprint_files),
+                    "review_events": _artifact_receipt(events_path, fingerprint=fingerprint_files),
                 },
                 "components": components,
                 "review_components": review_components,
@@ -652,7 +667,9 @@ def _load_short_finished_manifest(episode_slug: str) -> dict[str, Any]:
     canonical = json.dumps(public_manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
     public_manifest["_path"] = review_dir / "virtual_short_finished_review_manifest.json"
     public_manifest["_review_dir"] = review_dir
-    public_manifest["_sha256"] = hashlib.sha256(canonical).hexdigest()
+    public_manifest["_sha256"] = (
+        hashlib.sha256(canonical).hexdigest() if fingerprint_files else None
+    )
     return public_manifest
 
 
@@ -683,13 +700,11 @@ def _safe_artifact_path(
         ) from exc
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"{artifact_name} artifact is missing")
+    # 這裡只確認檔案在審核範圍內、存在、大小對得上——不把整支檔案重讀一遍算雜湊。
+    # 成品是 render 那一步寫的，寫的時候就記了雜湊；審核頁只是讓人看。
     if path.stat().st_size != artifact["bytes"]:
         raise HTTPException(
             status_code=409, detail=f"{artifact_name} file size does not match manifest"
-        )
-    if _file_sha256(path) != artifact["sha256"]:
-        raise HTTPException(
-            status_code=409, detail=f"{artifact_name} sha256 does not match manifest"
         )
     return path, artifact
 
@@ -921,11 +936,17 @@ def _finished_revision_jobs(
 
 
 def _verified_editorial_master(episode_dir: Path):
+    """這一頁要確認的是：候選是不是從現在這份 Editorial Master 產生的。
+
+    那只要比對收據與 candidates.json 記的身分，不必把 master.mp4 整支重讀一遍算雜湊
+    （8 GB 要 6 秒，而頁面、播影片的每個 Range 請求、送出決定都會走到這裡）。位元組有沒有
+    被換掉，產生候選的那一步驗過，拿 Master 去製作的每一步也都會再驗。
+    """
     try:
         master = EditorialMasterRequest(
             episode_dir,
             expected_episode_id=episode_dir.name,
-        ).open()
+        ).open(rehash_media=False)
     except EditorialMasterContractError as exc:
         raise HTTPException(
             status_code=422,
@@ -1192,7 +1213,7 @@ async def finished_review_media(
 ) -> FileResponse:
     _require_auth(nakama_auth)
     review_format = _review_format(review_format)
-    manifest = _load_review_manifest(episode_slug, review_format)
+    manifest = _load_review_manifest(episode_slug, review_format, fingerprint_files=False)
     path, _ = _safe_artifact_path(manifest, cut_id, "preview")
     if path.suffix.lower() != ".mp4":
         raise HTTPException(status_code=422, detail="preview artifact must be an mp4")
@@ -1208,13 +1229,11 @@ async def finished_review_subtitles(
 ) -> Response:
     _require_auth(nakama_auth)
     review_format = _review_format(review_format)
-    manifest = _load_review_manifest(episode_slug, review_format)
-    path, artifact = _safe_artifact_path(manifest, cut_id, "subtitles")
+    manifest = _load_review_manifest(episode_slug, review_format, fingerprint_files=False)
+    path, _ = _safe_artifact_path(manifest, cut_id, "subtitles")
     if path.suffix.lower() != ".srt":
         raise HTTPException(status_code=422, detail="subtitle artifact must be an srt")
     raw = path.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != artifact["sha256"]:
-        raise HTTPException(status_code=409, detail="subtitle sha256 does not match manifest")
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -1513,14 +1532,8 @@ async def finished_review_save(
     audit = _read_finished_feedback(manifest)
     preview_sha256: dict[str, str] = {}
     for cut in manifest["cuts"]:
-        preview_path, preview_artifact = _safe_artifact_path(manifest, cut["cut_id"], "preview")
-        actual_sha256 = _file_sha256(preview_path)
-        if actual_sha256 != preview_artifact["sha256"]:
-            raise HTTPException(
-                status_code=409,
-                detail=f"preview sha256 does not match manifest for {cut['cut_id']}",
-            )
-        preview_sha256[cut["cut_id"]] = actual_sha256
+        _, preview_artifact = _safe_artifact_path(manifest, cut["cut_id"], "preview")
+        preview_sha256[cut["cut_id"]] = preview_artifact["sha256"]
     revision = {
         "revision": len(audit["revisions"]) + 1,
         "created_at": datetime.now(timezone.utc).isoformat(),

@@ -40,7 +40,8 @@ def _master(episode_dir: Path) -> tuple[bool, str]:
 
         identity = (
             EditorialMasterRequest(episode_dir, expected_episode_id=episode_dir.name)
-            .open()
+            # 看進度只要 Master 的身分，不把 8–10 GB 的 master.mp4 整支重讀一遍
+            .open(rehash_media=False)
             .identity()
         )
         return True, identity["content_hash"][:12]

@@ -32,7 +32,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from shared.annotation_store import (
@@ -213,32 +213,116 @@ templates = Jinja2Templates(
 )
 
 
-def _shosho_asset_version() -> str:
-    """Return an 8-char hash of the Shosho design-system CSS files this
-    surface links.
+# Every static asset the three templates this router renders link with
+# ``?v={{ asset_version }}`` (book_reader.html / books_library.html /
+# book_upload.html), relative to ``thousand_sunny/static``.
+# tests/test_reader_typography.py derives the expected set from the templates
+# themselves, so a newly linked asset that is missing here fails CI.
+_VERSIONED_ASSETS = (
+    "shosho/tokens.css",
+    "shosho/bridge.css",
+    "shosho/bridge-pages.css",
+    "shosho/books.css",
+    "shosho/book_reader.css",
+    "shosho/theme.js",
+    "shosho/ingest-confirm.css",
+    "shosho/ingest-confirm.js",
+    "book_reader.js",
+    "books_library.js",
+    "book_upload.js",
+    # Linked from the web app manifest below, not from a template.
+    "shosho/brand/robin-app-192.png",
+    "shosho/brand/robin-app-512.png",
+    "shosho/brand/robin-app-maskable-512.png",
+)
 
-    Used to bust Cloudflare's /static/* edge cache when tokens.css,
-    bridge.css, bridge-pages.css, books.css or book_reader.css change.
-    Bridge CSS is included because ``books_library.html`` /
-    ``book_upload.html`` now carry chassis-nav (ADR-029 / #665).
+
+def _shosho_asset_version() -> str:
+    """Return an 8-char hash of every static asset this surface links.
+
+    Cloudflare caches ``/static/*`` at the edge for 4h keyed by the full URL, so
+    the ``?v=`` stamp is the only thing that makes a deploy visible. It must
+    cover **every** file the templates link, not only the CSS:
+
+    2026-12-19 — #1517 changed only ``static/book_reader.js``. The reader page is
+    rendered here, but this hash covered CSS only, so the stamp did not move and
+    the reader kept loading the previous script after the deploy (修修's e-reader
+    still showed the old column width). The 2026-08-29 fix for the same class of
+    bug had added ``book_reader.js`` to ``routers/robin.py``'s hash — which does
+    not stamp this page — and the test guarded that function too.
     """
-    static_dir = Path(__file__).resolve().parent.parent / "static" / "shosho"
+    static_root = Path(__file__).resolve().parent.parent / "static"
     h = hashlib.sha1()
-    for css in (
-        "tokens.css",
-        "bridge.css",
-        "bridge-pages.css",
-        "books.css",
-        "book_reader.css",
-        "theme.js",
-    ):
-        path = static_dir / css
+    for rel in _VERSIONED_ASSETS:
+        path = static_root / rel
         if path.exists():
             h.update(path.read_bytes())
     return h.hexdigest()[:8]
 
 
 _SHOSHO_ASSET_VERSION = _shosho_asset_version()
+
+
+# ---------------------------------------------------------------------------
+# Web app manifest — 把 Robin 裝成閱讀器桌面上的獨立應用（修修 2026-12-19，階段零）
+# ---------------------------------------------------------------------------
+#
+# 目標：在電子閱讀器（文石 Air 6C、Chrome）桌面點一下圖示就進書架，畫面上沒有瀏覽器
+# 的分頁列與網址列。這一階段只加描述檔與圖示 —— 沒有 service worker、沒有離線。
+#
+# - display 選 standalone 而不是 fullscreen：standalone 拿掉網址列但保留系統狀態列
+#   （時間、電量），閱讀器上看得到電量比多幾十像素重要。
+# - scope 限在 /robin/：書架、閱讀頁、文獻筆記都在裡面；/login 與 Bridge 在外面，
+#   進到那些頁面時瀏覽器會暫時顯示自己的網址列。
+# - 顏色是 tokens.css 的 --sho-bg（淺色）換算成 sRGB —— 描述檔吃不到 CSS 變數。
+# - 圖示是 static/favicon.svg 那條閃電放在 --sho-bg（深色）底上；maskable 版把閃電
+#   縮進中央 80% 的安全區，給 Android 的圓形／圓角方形遮罩裁。
+#
+# 這條路由刻意不檢查登入：內容只有名稱與圖示路徑，而且瀏覽器抓描述檔時預設不帶
+# cookie（模板上的 <link> 已加 crossorigin="use-credentials" 讓它帶著過 Cloudflare
+# Access）。app 這一層再擋一次只會多一個安裝失敗的原因。
+_WEB_MANIFEST_BG = "#fcfbf9"  # --sho-bg light: oklch(0.988 0.003 80)
+
+
+def _web_manifest() -> dict:
+    icon_base = "/static/shosho/brand"
+    v = _SHOSHO_ASSET_VERSION
+    return {
+        "id": "/robin/",
+        "name": "Robin Reader",
+        "short_name": "Robin",
+        "lang": "zh-Hant-TW",
+        "start_url": "/robin/books",
+        "scope": "/robin/",
+        "display": "standalone",
+        "background_color": _WEB_MANIFEST_BG,
+        "theme_color": _WEB_MANIFEST_BG,
+        "icons": [
+            {
+                "src": f"{icon_base}/robin-app-192.png?v={v}",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": f"{icon_base}/robin-app-512.png?v={v}",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": f"{icon_base}/robin-app-maskable-512.png?v={v}",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "maskable",
+            },
+        ],
+    }
+
+
+@router.get("/manifest.webmanifest", include_in_schema=False)
+async def web_manifest():
+    return JSONResponse(_web_manifest(), media_type="application/manifest+json")
 
 
 @router.get("/books", response_class=HTMLResponse)

@@ -173,3 +173,28 @@ def test_panel_dispatch_has_no_brand_lens(episode, capsys, monkeypatch):
     assert "【平行 ×3】short 盲審：阿哲／凱文／淑芬（Renee 不需要）" in out
     assert "brand" not in out
     assert "品牌" not in out
+
+
+def test_reading_the_master_identity_does_not_reread_the_whole_video(tmp_path, monkeypatch):
+    # 看進度只要 Master 的身分；把 8–10 GB 的 master.mp4 整支 sha256 一遍要好幾秒
+    import agents.brook.script_video.editorial_master as editorial_master
+
+    module = _load()
+    asked: list[dict] = []
+
+    class _Selection:
+        def identity(self):
+            return {"content_hash": "0123456789abcdef"}
+
+    def _open(_self, **kwargs):
+        asked.append(kwargs)
+        return _Selection()
+
+    monkeypatch.setattr(
+        editorial_master,
+        "EditorialMasterRequest",
+        lambda *a, **k: type("R", (), {"open": _open})(),
+    )
+
+    assert module._master(tmp_path) == (True, "0123456789ab")
+    assert asked == [{"rehash_media": False}]
