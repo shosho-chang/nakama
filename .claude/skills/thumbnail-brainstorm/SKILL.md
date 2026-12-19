@@ -13,7 +13,8 @@ description: >
 
 # thumbnail-brainstorm — 封面 brainstorm 手冊（v3.2）
 
-**版本：v3.4（2026-09-15，Packaging gate 的 Reject 退場，Step 4.9 整節移除；
+**版本：v3.5（2026-12-18，表情逐種判準＋agent 自己挑定每種兩張，`expression_candidates.py`；
+v3.4 = 2026-09-15，Packaging gate 的 Reject 退場，Step 4.9 整節移除；
 v3.3 = 2026-09-04，cutout 裁切框必須裁 y、且交付前強制並排對照樣板；
 v3.2 = 2026-08-27，封面 cutout 排除 boom arm；
 v3.1 = N2 橫框可延伸到人物後方，人物重疊不是失敗；
@@ -143,15 +144,20 @@ python .claude/skills/thumbnail-brainstorm/scripts/guest_cutout.py sample \
   --out-dir "<packaging_dir>/<role>_frames/<cut_id>"
 ```
 
-3. **vision 挑格（subagent，一次批量，兩個角色各一次）**：候選已按清晰度排序
-   （= motion blur 淘汰）。任務 =「依 emotions.yml 為 Step 1 定案的表情各挑
-   最佳一格；臉被手/麥擋、閉眼、動態模糊、側轉 >45° 淘汰；**回報視線方向**
-   （放左緣的人要看畫面右，反之亦然）」。一個 subagent 看完全部候選。
+3. **挑格（agent 自己挑定，不出候選板給修修）**：候選來自 `expression_candidates.py`
+   的 `sheet_<emotion>.jpg`（見下方〈強表情素材怎麼找〉）。**每種表情挑兩張、兩張要是
+   不同時刻**（修修 2026-12-18：「我不想再自己挑了，你可以自己判斷幾個比較接近這些情緒的，
+   每一種都挑個兩張出來吧」）。看的是**表情對不對**，不是分數高低：分數只負責把候選排出來，
+   最後一眼要看「嚴肅」和「思考」放在一起分不分得出來、「驚訝」是不是其實在講話。
+   臉被手/杯子/麥擋、閉眼、動態模糊、側轉 >45° 淘汰；**回報視線方向**
+   （放左緣的人要看畫面右，反之亦然）。
    vision 回報還要明列：兩側肩線與可見上臂是否完整、boom arm 是否侵入人物
    silhouette、麥克風／線材若保留是否完整。先淘汰有 boom arm 的 frame；只有該格
    符合表情時，才可走紅線 7 的局部 deterministic retouch。不把「表情好」當成
    接受 boom arm 或破損輪廓的理由。
-4. 去背落檔（BiRefNet + 統一調色內建）：
+4. 去背落檔（BiRefNet + 統一調色內建）。**同一個檔名重做之前，先把
+   `_iterations/<name>.pre-*.png` 移開**：遮懸臂／修補肩膀的步驟以那份備份為輸入，留著舊備份，
+   重做出來的還是舊那一格（2026-12-18 host_v12 就這樣，量測值完全沒變才發現）。
 
 ```bash
 python .claude/skills/thumbnail-brainstorm/scripts/guest_cutout.py finalize \
@@ -190,7 +196,8 @@ python .claude/skills/thumbnail-brainstorm/scripts/guest_cutout.py finalize \
 - render 後**必看成品**：cutout 裁切/位置不對就調 crop 重出 — 一次迭代是常態。
 - **表情庫一次抽齊（v2.4，修修 2026-08-04）**：vision 挑格與 finalize 不要只
   做本輪三個包用到的表情——host 與 guest 各自把 emotions.yml 常用值
-  （至少 serious／surprised／excited／laughing 四值）**同一輪、同一個裁切框**
+  （v3.5 起六種：serious／surprised／thoughtful／laughing／excited／explaining，**每種兩張**）
+  **同一輪、同一個裁切框**
   全部 finalize 出來。理由：(1) 謝伯讓集 host 只落了兩種表情，pkg3 被迫與
   pkg1 同臉；(2) 表情版 scale 繼承（layout_solve 規則 7）要求同尺寸裁切框——
   事後補抽若裁切框不同，scale 就不可繼承，等於重做。
@@ -452,19 +459,56 @@ Packaging gate 的 Reject 按鈕與 `revision_job` 整條於 2026-09-15 退場�
 
 要重做整包封面就直接重跑本 skill。
 
-### 強表情素材怎麼找（不要只抽你想得到的那幾段）
+### 強表情素材怎麼找（每種表情各自的判準）
 
-鄭國威集教訓：只抽 9 個窗（106 分鐘裡的 9 分鐘）→ vision agent 回報「全部候選
-沒有一格眼睛睜大」，修修回「表情都差強人意」。正確做法是**用資料找段落**：
+鄭國威集教訓：只抽 9 個窗（106 分鐘裡的 9 分鐘）→ 表情都差強人意，所以改成**用資料找段落**。
+2026-12-18（傑克飛集）修修又指出：「serious 跟 thoughtful 看起來很像，surprised 也一點都不像
+surprise，反而比較像 explaining。」原因有三個，都已經改進腳本：
 
-1. 兩人各自的 mic 軌能量 → 逐 20 秒窗取 95th percentile → 每人 top 12 高能量窗
-   （笑聲與激動段自然落在這裡；guest 另外要求該窗自己詞占比 ≥0.6 才過機位驗證）
-2. 這些窗抽格（每窗 ~10 格）
-3. **mediapipe blendshapes 量表情強度**（`mouthSmile` / `jawOpen` / `eyeWide` /
-   `browInnerUp`，`eyeBlink>0.5` 淘汰）→ 每個類別取 top N 給人眼複驗
-4. 定稿進 `cutouts_manifest.json` — gate 的臉挑選器只列 validated 清單
+1. **驚訝挑到講話中的臉**：段落是用該角色自己的麥克風音量找的，挑到的多半在講話；強調語氣時
+   眉毛也會揚，分數分不出來。真正的驚訝在**聽對方講**的時候。
+2. **嚴肅與思考沒有判準**：兩張定稿的表情分數都接近零，是兩張平常臉貼了兩個標籤。
+3. **每秒 1 格**會漏掉不到半秒的表情峰值。
 
-實測差異：舊法 host 最強 smile 0.37；新法 smile 0.88–0.93 + jawOpen 0.5+（真的大笑）。
+現在一律跑：
+
+```bash
+python .claude/skills/thumbnail-brainstorm/scripts/expression_candidates.py \
+  --episode-dir "<episode>" --role <host|guest> --cam-video "<機位.mp4>" \
+  --out-dir "<episode>/packaging/_work/expr_<role>" \
+  [--kept-ranges <保留段.json>] [--measure-only]
+```
+
+它做的事：整集每秒 1 格量完整 blendshape → 用 Memo 詞時間＋分軌麥克風判斷每一秒誰在講話 →
+每種表情各自的條件排出前 10 個時段 → 每個時段前後 1.2 秒改用每秒 5 格、原解析度重抽 →
+`candidates.json`＋`sheet_<emotion>.jpg`。
+
+| 表情 | 條件（`score()`，測試在 `tests/skills/thumbnail_brainstorm/test_expression_candidates.py`） |
+|---|---|
+| 驚訝 | **自己沒在講、對方在講**；揚眉＋嘴張開（0.04–0.55）；不是在笑 |
+| 嚴肅 | 自己沒在講；眉頭下壓、嘴閉；**看著對方**（視線接近聽對方講話時的平常值） |
+| 思考 | 自己沒在講；**視線離開對方**（往旁邊或往上）；嘴閉或抿；往下看多半是眨眼，排除 |
+| 大笑 | 笑＋嘴大開 |
+| 興奮 | 笑＋嘴微開＋揚眉 |
+| 講解 | **自己在講**；嘴開、揚眉，看著對方 |
+
+- 側拍機位（約 30°）下 `eyeWide` 幾乎量不到（傑克飛集主持人整集最高 0.05），所以驚訝看揚眉＋張嘴。
+- 嘴張多大因人而異：傑克飛集來賓整集 `jawOpen` 第 97 百分位只有 0.023（主持人 0.25），照主持人調的門檻
+  一張大笑都挑不到、還把講話臉當驚訝。腳本會先把每個人自己的 p97 縮放到 0.25 再判斷（`jaw_scale`，
+  印在 log 與 `candidates.json`），不用手調。
+- `--kept-ranges` 給 Editorial Master 保留段（原始錄音秒數），只在保留段內找、離剪點留 2 秒。
+- 說話者時間要等 S6 release ledger。podcast-pipeline S0.1 開工時先 `--measure-only`（只抽格＋
+  量表情，快取到 `measured.json`），S6 之後同一個 `--out-dir` 再跑一次就直接讀快取。
+- 某種表情真的找不到（例如整集沒有明顯驚訝），就照實說，不拿講話的臉頂替那個標籤。
+
+實測差異（傑克飛集主持人）：舊做法的「驚訝」揚眉分數 0.13，新做法 0.6；嚴肅與思考改用視線分開後，
+放在一起看得出差別。定稿進 `cutouts_manifest.json` — gate 的臉挑選器列 manifest 的 records。
+
+### 教訓 35（v3.5，2026-12-18）
+
+**表情的標籤要有可量的定義，不能只靠一個共用分數排序**：同一個「表情強度」分數排出來的前幾名，
+在主持人身上全是講話中的臉，貼上驚訝、嚴肅、思考三個標籤也分不出來。每種表情先寫下「這個表情
+當下他在做什麼」（在聽還是在講、看著誰），再寫成條件；分數只在同一種表情內比大小。
 
 ## Step 5 — 回填 + 驗證 + 雙落點
 
