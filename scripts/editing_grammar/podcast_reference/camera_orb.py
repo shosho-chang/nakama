@@ -21,6 +21,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+# WIDTH = long side the frame is scaled to before ORB (the width for a landscape video)
 MIN_INL, RATIO, WIDTH = 20, 1.8, 960
 _REFS = None
 
@@ -29,7 +30,11 @@ def feat(path):
     im = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
     if im is None:
         return None, None
-    im = cv2.resize(im, (WIDTH, int(WIDTH * im.shape[0] / im.shape[1])))
+    h, w = im.shape[:2]
+    if w >= h:
+        im = cv2.resize(im, (WIDTH, int(WIDTH * h / w)))
+    else:  # portrait: keep the same pixel scale, long side = WIDTH
+        im = cv2.resize(im, (int(WIDTH * w / h), WIDTH))
     return cv2.ORB_create(3000).detectAndCompute(im, None)
 
 
