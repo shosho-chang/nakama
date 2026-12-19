@@ -7,10 +7,16 @@
 
 - podcast 封面    ``final/cover-full.png``          定稿的封面，自動帶入
 - 方形封面        ``social-cover/cover.png``        封面調整頁出過圖才有
+- 修修與來賓的全圖 ``packaging/cutouts/cutouts_manifest.json`` 指到的原始機位畫面，自動帶入
 - 合照、訪談截圖  ``repurpose/images/*``            頁面上傳，或直接把檔案放進這個資料夾
 
 要發哪幾張、順序  ``repurpose/images.json``         ``{"selected": [id, …]}``
                                                   （清單的順序就是發文順序）
+
+修修 2026-12-19：「去原始影片中截幾張我跟來賓的全圖（各 3 張好了），讓我挑選放進貼文
+裡面。」封面那條線開工時就從原始機位挑過表情格（podcast-pipeline S0.1：麥克風能量找表情
+窗 → 量表情 → 看圖挑格），去背前的整張畫面還留著。這裡直接拿那幾格當候選，不另外再挑
+一次，也不複製檔案。
 
 訪談截圖是瀏覽器把播放中的那一格存成 JPG 傳回來的，所以跟合照走同一條上傳路；差別只在
 檔名（``shot-<秒>s.jpg``），頁面靠檔名認出它是哪個時間點截的。
@@ -46,9 +52,17 @@ CHAPTER_PATHS = (
     Path("publish") / "chapters-draft.full.json",
 )
 
+CUTOUTS_MANIFEST = Path("packaging") / "cutouts" / "cutouts_manifest.json"
+
 PODCAST_ID = "podcast-cover"
 SQUARE_ID = "square-cover"
 FILE_PREFIX = "file:"
+FRAME_PREFIX = "frame:"
+
+FRAMES_PER_PERSON = 3
+# 封面要的是誇張的臉，貼文配圖要的是自然的，所以從笑、講話的那幾格先拿
+FRAME_ORDER = ("laughing", "explaining", "excited", "thoughtful", "surprised", "serious")
+FRAME_ROLES = (("host", "修修"), ("guest", "來賓"))
 
 MAX_BYTES = 40 * 1024 * 1024  # 手機原檔約 3–12 MB；再大多半是放錯檔
 FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
@@ -67,7 +81,7 @@ class ImageError(Exception):
 @dataclass(frozen=True)
 class Image:
     id: str
-    kind: str  # podcast / square / photo / shot
+    kind: str  # podcast / square / frame / photo / shot
     label: str
     meta: str
     path: Path
@@ -154,6 +168,36 @@ def _image(image_id: str, kind: str, label: str, meta: str, path: Path) -> Optio
     )
 
 
+def _frames(episode_dir: Path) -> list[Image]:
+    """修修與來賓各幾張原始機位的整張畫面。還沒做封面素材的集數就沒有。"""
+    try:
+        data = json.loads((episode_dir / CUTOUTS_MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    records = data.get("records") if isinstance(data, dict) else None
+    if not isinstance(records, list):
+        return []
+    root = episode_dir.resolve()
+    found: list[Image] = []
+    for role, label in FRAME_ROLES:
+        picks: dict[str, Path] = {}
+        for record in records:
+            if not isinstance(record, dict) or record.get("role") != role:
+                continue
+            emotion, rel = record.get("emotion"), record.get("source_frame")
+            if emotion not in FRAME_ORDER or not isinstance(rel, str) or emotion in picks:
+                continue
+            path = (episode_dir / rel).resolve()
+            # manifest 是資料夾裡的一個檔，它指到哪裡不能照單全收：只認集數資料夾裡的圖檔
+            if path.is_relative_to(root) and path.suffix.lower() in EXTENSIONS and path.is_file():
+                picks[emotion] = path
+        for emotion in sorted(picks, key=FRAME_ORDER.index)[:FRAMES_PER_PERSON]:
+            image = _image(f"{FRAME_PREFIX}{role}:{emotion}", "frame", label, "", picks[emotion])
+            if image is not None:
+                found.append(_with_size_meta(image))
+    return found
+
+
 def _available(episode_dir: Path) -> tuple[list[Image], list[str]]:
     found: list[Image] = []
     unsupported: list[str] = []
@@ -166,6 +210,7 @@ def _available(episode_dir: Path) -> tuple[list[Image], list[str]]:
             image = _image(image_id, image_id.split("-")[0], label, "", path)
             if image is not None:
                 found.append(_with_size_meta(image))
+    found.extend(_frames(episode_dir))
 
     folder = episode_dir / IMAGES_DIR
     files = [p for p in folder.iterdir() if p.is_file()] if folder.is_dir() else []
@@ -338,6 +383,9 @@ def download_name(image: Image, position: Optional[int] = None) -> str:
         PODCAST_ID: f"podcast-cover{image.path.suffix}",
         SQUARE_ID: f"square-cover{image.path.suffix}",
     }.get(image.id, image.filename)
+    if image.id.startswith(FRAME_PREFIX):
+        # 原檔名是 frame_010.png 這種，修修與來賓會撞名，下載時換成看得懂的
+        name = image.id.removeprefix(FRAME_PREFIX).replace(":", "-") + image.path.suffix
     return f"{position:02d}-{name}" if position else name
 
 

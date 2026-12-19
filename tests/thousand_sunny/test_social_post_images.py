@@ -104,6 +104,105 @@ class TestGallery:
         assert (photo.width, photo.height) == (60, 80)
 
 
+def _frame(episode: Path, role: str, emotion: str) -> dict:
+    """封面那條線留下的一筆表情格：去背前的整張畫面在 packaging/_work/frames/ 底下。"""
+    rel = f"packaging/_work/frames/{role}_w01/{emotion}.png"
+    _put(episode / rel, _image_bytes("PNG", (1920, 1080)))
+    return {"role": role, "emotion": emotion, "source_frame": rel}
+
+
+def _manifest(episode: Path, payload) -> None:
+    _put(episode / spi.CUTOUTS_MANIFEST, json.dumps(payload).encode())
+
+
+class TestFrames:
+    """修修與來賓的全圖：照 2026-12-04 毛巾那集的 cutouts_manifest.json，每人六種表情各一格。"""
+
+    EMOTIONS = ("serious", "surprised", "excited", "laughing", "thoughtful", "explaining")
+
+    def test_three_each_natural_ones_first_and_none_picked(self, episode):
+        records = [_frame(episode, role, e) for role in ("guest", "host") for e in self.EMOTIONS]
+        _manifest(episode, {"records": records})
+        g = spi.gallery(episode)
+        frames = [i for i in g.images if i.kind == "frame"]
+        assert [(i.id, i.label, i.meta) for i in frames] == [
+            ("frame:host:laughing", "修修", "1920×1080"),
+            ("frame:host:explaining", "修修", "1920×1080"),
+            ("frame:host:excited", "修修", "1920×1080"),
+            ("frame:guest:laughing", "來賓", "1920×1080"),
+            ("frame:guest:explaining", "來賓", "1920×1080"),
+            ("frame:guest:excited", "來賓", "1920×1080"),
+        ]
+        assert not any(i.selected or i.removable for i in frames)
+        assert _ids(g, True) == [spi.PODCAST_ID]
+        # 指過去而已，不複製、不往集數資料夾寫東西
+        assert not (episode / spi.IMAGES_DIR).exists() and not (episode / spi.STATE_PATH).exists()
+
+    def test_fewer_picks_means_fewer_candidates(self, episode):
+        _manifest(
+            episode,
+            {
+                "records": [
+                    _frame(episode, "guest", "serious"),
+                    _frame(episode, "guest", "surprised"),
+                ]
+            },
+        )
+        assert _ids(spi.gallery(episode)) == [
+            spi.PODCAST_ID,
+            "frame:guest:surprised",
+            "frame:guest:serious",
+        ]
+
+    @pytest.mark.parametrize("payload", [None, "not json", [], {"records": "x"}, {"records": []}])
+    def test_no_usable_manifest_means_none(self, episode, payload):
+        if payload == "not json":
+            _put(episode / spi.CUTOUTS_MANIFEST, b"{ not json")
+        elif payload is not None:
+            _manifest(episode, payload)
+        assert _ids(spi.gallery(episode)) == [spi.PODCAST_ID]
+
+    def test_manifest_cannot_point_outside_the_episode_or_at_non_images(self, episode, tmp_path):
+        outside = _put(tmp_path / "secret.png", _image_bytes("PNG"))
+        _put(episode / "notes.txt", b"x")
+        good = _frame(episode, "host", "serious")
+        _manifest(
+            episode,
+            {
+                "records": [
+                    {"role": "host", "emotion": "laughing", "source_frame": "../../secret.png"},
+                    {"role": "host", "emotion": "explaining", "source_frame": str(outside)},
+                    {"role": "host", "emotion": "excited", "source_frame": "notes.txt"},
+                    {"role": "host", "emotion": "thoughtful", "source_frame": "packaging/gone.png"},
+                    {"role": "host", "emotion": "grinning", "source_frame": good["source_frame"]},
+                    {"role": "crew", "emotion": "laughing", "source_frame": good["source_frame"]},
+                    {"role": "host", "emotion": "surprised"},
+                    "junk",
+                    good,
+                ]
+            },
+        )
+        assert _ids(spi.gallery(episode)) == [spi.PODCAST_ID, "frame:host:serious"]
+
+    def test_frames_can_be_picked_and_download_under_readable_names(self, episode):
+        _manifest(
+            episode,
+            {
+                "records": [
+                    _frame(episode, "host", "laughing"),
+                    _frame(episode, "guest", "laughing"),
+                ]
+            },
+        )
+        g = spi.save_selection(episode, ["frame:guest:laughing", "frame:host:laughing"])
+        assert _ids(g, True) == ["frame:guest:laughing", "frame:host:laughing"]
+        with zipfile.ZipFile(io.BytesIO(spi.zip_selected(episode))) as archive:
+            assert archive.namelist() == ["01-guest-laughing.png", "02-host-laughing.png"]
+        with pytest.raises(spi.ImageError):
+            spi.remove_image(episode, "frame:host:laughing")
+        assert (episode / "packaging/_work/frames/host_w01/laughing.png").is_file()
+
+
 class TestSelection:
     @pytest.fixture
     def stocked(self, episode) -> Path:
@@ -474,6 +573,20 @@ class TestImageRoutes:
         assert "podcast-cover.png" in r.headers["content-disposition"]
         for bad in ("file:沒有.jpg", "file:../../final/cover-full.png", "nope"):
             assert client.get(_url("/images/file"), params={"id": bad}).status_code == 404
+
+    def test_frames_reach_the_page_and_are_served(self, client, episode):
+        _manifest(episode, {"records": [_frame(episode, "guest", "laughing")]})
+        boot = _boot(client.get(_url()).text)
+        assert [(i["id"], i["label"]) for i in boot["gallery"]["images"]] == [
+            (spi.PODCAST_ID, "podcast 封面"),
+            ("frame:guest:laughing", "來賓"),
+        ]
+        r = client.get(_url("/images/file"), params={"id": "frame:guest:laughing", "download": 1})
+        assert r.headers["content-type"] == "image/png"
+        assert "guest-laughing.png" in r.headers["content-disposition"]
+        r = client.get(_url("/images/file"), params={"id": "frame:guest:laughing", "thumb": 1})
+        assert r.headers["content-type"] == "image/jpeg"
+        assert client.get(_url("/images/file"), params={"id": "frame:host:x"}).status_code == 404
 
     def test_zip_download(self, client, episode):
         _upload(client, [("合照.jpg", _image_bytes())])
