@@ -8,7 +8,8 @@
 - podcast 封面    ``final/cover-full.png``          定稿的封面，自動帶入
 - 方形封面        ``social-cover/cover.png``        封面調整頁出過圖才有
 - 修修與來賓的全圖 ``packaging/cutouts/cutouts_manifest.json`` 指到的原始機位畫面，自動帶入
-- 合照、訪談截圖  ``repurpose/images/*``            頁面上傳，或直接把檔案放進這個資料夾
+- 合照            集數資料夾最上層的照片檔          他自己放進去的，自動帶入
+- 上傳的照片、訪談截圖 ``repurpose/images/*``        頁面上傳，或直接把檔案放進這個資料夾
 
 要發哪幾張、順序  ``repurpose/images.json``         ``{"selected": [id, …]}``
                                                   （清單的順序就是發文順序）
@@ -17,6 +18,10 @@
 裡面。」封面那條線開工時就從原始機位挑過表情格（podcast-pipeline S0.1：麥克風能量找表情
 窗 → 量表情 → 看圖挑格），去背前的整張畫面還留著。這裡直接拿那幾格當候選，不另外再挑
 一次，也不複製檔案。
+
+合照只認集數資料夾的**最上層**（修修 2026-12-20：合照是他另外拍的，他會放進資料夾）。
+不往子資料夾找：流程自己產的子資料夾有二十幾種（packaging、refs、assets、visuals…），
+裡面也都有圖，分不出哪些是他放的。檔名以 ``.`` 或 ``_`` 開頭的是機器留下的，跳過。
 
 訪談截圖是瀏覽器把播放中的那一格存成 JPG 傳回來的，所以跟合照走同一條上傳路；差別只在
 檔名（``shot-<秒>s.jpg``），頁面靠檔名認出它是哪個時間點截的。
@@ -58,6 +63,7 @@ PODCAST_ID = "podcast-cover"
 SQUARE_ID = "square-cover"
 FILE_PREFIX = "file:"
 FRAME_PREFIX = "frame:"
+PHOTO_PREFIX = "photo:"
 
 FRAMES_PER_PERSON = 3
 # 封面要的是誇張的臉，貼文配圖要的是自然的，所以從笑、講話的那幾格先拿
@@ -67,6 +73,7 @@ FRAME_ROLES = (("host", "修修"), ("guest", "來賓"))
 MAX_BYTES = 40 * 1024 * 1024  # 手機原檔約 3–12 MB；再大多半是放錯檔
 FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+HEIC = {".heic", ".heif"}  # 手機原檔常是這個；這裡看不了，要講出來而不是當作沒看到
 THUMB_BOX = (720, 360)
 
 _SHOT_NAME = re.compile(r"^shot-(\d+)s(?:-\d+)?\.jpe?g$", re.I)
@@ -198,9 +205,27 @@ def _frames(episode_dir: Path) -> list[Image]:
     return found
 
 
-def _available(episode_dir: Path) -> tuple[list[Image], list[str]]:
+def _own_photos(episode_dir: Path) -> tuple[list[Image], list[str]]:
+    """他自己放進集數資料夾最上層的照片。只是指過去，不搬、不改名，也不能從頁面移除。"""
     found: list[Image] = []
     unsupported: list[str] = []
+    files = [p for p in episode_dir.iterdir() if p.is_file()] if episode_dir.is_dir() else []
+    for path in sorted(files, key=lambda p: (p.stat().st_mtime, p.name)):
+        suffix = path.suffix.lower()
+        if path.name.startswith((".", "_")) or suffix not in EXTENSIONS | HEIC:
+            continue
+        image = None
+        if suffix in EXTENSIONS:
+            image = _image(PHOTO_PREFIX + path.name, "photo", "合照", path.name, path)
+        if image is None:
+            unsupported.append(path.name)
+        else:
+            found.append(image)
+    return found, unsupported
+
+
+def _available(episode_dir: Path) -> tuple[list[Image], list[str]]:
+    found: list[Image] = []
     for image_id, label, rel in (
         (PODCAST_ID, "podcast 封面", PODCAST_COVER),
         (SQUARE_ID, "方形封面", SQUARE_COVER),
@@ -211,6 +236,8 @@ def _available(episode_dir: Path) -> tuple[list[Image], list[str]]:
             if image is not None:
                 found.append(_with_size_meta(image))
     found.extend(_frames(episode_dir))
+    photos, unsupported = _own_photos(episode_dir)
+    found.extend(photos)
 
     folder = episode_dir / IMAGES_DIR
     files = [p for p in folder.iterdir() if p.is_file()] if folder.is_dir() else []

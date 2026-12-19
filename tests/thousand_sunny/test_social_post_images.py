@@ -104,6 +104,52 @@ class TestGallery:
         assert (photo.width, photo.height) == (60, 80)
 
 
+class TestOwnPhotos:
+    """合照：他另外拍、自己放進集數資料夾的照片（修修 2026-12-20）。只認最上層。"""
+
+    def test_photos_at_the_top_of_the_episode_folder_show_up_unpicked(self, episode):
+        _put(episode / "合照2.JPG", _image_bytes(size=(4032, 3024)), mtime=2000)
+        _put(episode / "合照.jpg", _image_bytes(), mtime=1000)
+        g = spi.gallery(episode)
+        photos = [i for i in g.images if i.id.startswith(spi.PHOTO_PREFIX)]
+        assert [(i.id, i.kind, i.label, i.meta) for i in photos] == [
+            ("photo:合照.jpg", "photo", "合照", "合照.jpg"),
+            ("photo:合照2.JPG", "photo", "合照", "合照2.JPG"),
+        ]
+        assert not any(i.selected or i.removable for i in photos)
+        assert not (episode / spi.IMAGES_DIR).exists()
+
+    def test_only_the_top_level_and_only_what_he_put_there(self, episode):
+        """毛巾那集的樣子：最上層是影片、聲音、json；圖都在流程自己產的子資料夾裡。"""
+        _put(episode / "C5512.MP4", b"video")
+        _put(episode / "normalized.wav", b"audio")
+        _put(episode / "prep_manifest.json", b"{}")
+        _put(episode / "_wide-zoom-compare.jpg", _image_bytes())
+        _put(episode / ".thumb.jpg", _image_bytes())
+        for rel in ("packaging/pkg-full-1.png", "refs/來賓官網.jpg", "intro-outro/sheet.jpg"):
+            _put(episode / rel, _image_bytes("PNG"))
+        g = spi.gallery(episode)
+        assert _ids(g) == [spi.PODCAST_ID] and g.unsupported == ()
+
+    def test_phone_original_it_cannot_show_is_named(self, episode):
+        _put(episode / "IMG_4821.HEIC", b"not really heic")
+        _put(episode / "壞掉.jpg", b"\xff\xd8 broken")
+        g = spi.gallery(episode)
+        assert _ids(g) == [spi.PODCAST_ID]
+        assert sorted(g.unsupported) == ["IMG_4821.HEIC", "壞掉.jpg"]
+
+    def test_it_can_be_picked_and_downloaded_but_not_removed(self, episode):
+        data = _image_bytes()
+        _put(episode / "合照.jpg", data)
+        g = spi.save_selection(episode, ["photo:合照.jpg", spi.PODCAST_ID])
+        assert _ids(g, True) == ["photo:合照.jpg", spi.PODCAST_ID]
+        with zipfile.ZipFile(io.BytesIO(spi.zip_selected(episode))) as archive:
+            assert archive.namelist() == ["01-合照.jpg", "02-podcast-cover.png"]
+        with pytest.raises(spi.ImageError):
+            spi.remove_image(episode, "photo:合照.jpg")
+        assert (episode / "合照.jpg").read_bytes() == data
+
+
 def _frame(episode: Path, role: str, emotion: str) -> dict:
     """封面那條線留下的一筆表情格：去背前的整張畫面在 packaging/_work/frames/ 底下。"""
     rel = f"packaging/_work/frames/{role}_w01/{emotion}.png"
