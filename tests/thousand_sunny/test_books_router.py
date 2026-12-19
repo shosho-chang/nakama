@@ -608,3 +608,161 @@ def test_legacy_post_replays_at_new_url_preserves_body(app_client):
     # follows 308 → 303 → 200, so we end up on the reader page.
     assert r.status_code == 200
     assert "replay-id" in r.url.path or "Replay" in r.text
+
+
+# ---------------------------------------------------------------------------
+# POST /robin/api/books/{id}/original — 替已上傳的書補英文原檔
+# ---------------------------------------------------------------------------
+
+
+def _upload_bilingual_only(tc, book_id: str) -> None:
+    files = {"bilingual": ("c.epub", epub_clean(), "application/epub+zip")}
+    data = {"book_id": book_id, "title": "No Original Yet", "lang_pair": "en-zh"}
+    r = tc.post("/robin/books/upload", data=data, files=files)
+    assert r.status_code == 303
+
+
+def _original_upload(blob: bytes, name: str = "orig.epub"):
+    return {"original": (name, blob, "application/epub+zip")}
+
+
+def test_add_original_happy_path_keeps_hash_progress_and_bilingual(app_client, books_dir):
+    from shared.book_storage import get_book
+
+    tc, _ = app_client
+    _upload_bilingual_only(tc, "late-orig")
+    before = get_book("late-orig")
+    assert before is not None and before.has_original is False
+    bilingual_before = (books_dir / "late-orig" / "bilingual.epub").read_bytes()
+
+    progress = {
+        "book_id": "late-orig",
+        "last_cfi": "epubcfi(/6/4!/4/2/1:0)",
+        "last_chapter_ref": "ch2.xhtml",
+        "last_spread_idx": 3,
+        "percent": 42.5,
+        "total_reading_seconds": 1234,
+        "updated_at": "2026-12-01T00:00:00+00:00",
+    }
+    assert tc.put("/robin/api/books/late-orig/progress", json=progress).status_code == 200
+
+    en = epub_clean()
+    r = tc.post("/robin/api/books/late-orig/original", files=_original_upload(en))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"ok": True, "has_original": True}
+
+    # 檔案落地，且是原封不動的上傳位元組
+    assert (books_dir / "late-orig" / "original.epub").read_bytes() == en
+    assert not (books_dir / "late-orig" / "original.epub.tmp").exists()
+    # 對照本沒被碰
+    assert (books_dir / "late-orig" / "bilingual.epub").read_bytes() == bilingual_before
+
+    after = get_book("late-orig")
+    assert after is not None
+    assert after.has_original is True
+    assert after.book_version_hash == before.book_version_hash
+    assert after.mode == before.mode
+    assert after.created_at == before.created_at
+
+    # 閱讀進度不能被 INSERT OR REPLACE 的 cascade 清掉
+    got = tc.get("/robin/api/books/late-orig/progress").json()
+    for key, value in progress.items():
+        assert got[key] == value
+
+    # GET metadata 反映 has_original；en blob 可讀
+    assert tc.get("/robin/api/books/late-orig").json()["has_original"] is True
+    r_en = tc.get("/robin/api/books/late-orig/file?lang=en")
+    assert r_en.status_code == 200
+    assert r_en.content == en
+
+
+def test_add_original_hides_button_on_reader_page(app_client):
+    tc, _ = app_client
+    _upload_bilingual_only(tc, "btn-book")
+    page = tc.get("/robin/books/btn-book").text
+    assert 'id="addOriginalBtn"' in page
+    assert 'id="originalFileInput"' in page
+
+    r = tc.post("/robin/api/books/btn-book/original", files=_original_upload(epub_clean()))
+    assert r.status_code == 200
+    assert 'id="addOriginalBtn"' not in tc.get("/robin/books/btn-book").text
+
+
+def test_add_original_can_replace_existing_original(app_client, books_dir):
+    from tests.shared._epub_fixtures import epub_multi_chapter_ordered
+
+    tc, _ = app_client
+    files = {
+        "bilingual": ("c.epub", epub_clean(), "application/epub+zip"),
+        "original": ("o.epub", epub_clean(), "application/epub+zip"),
+    }
+    data = {"book_id": "swap-orig", "title": "Swap", "lang_pair": "en-zh"}
+    assert tc.post("/robin/books/upload", data=data, files=files).status_code == 303
+
+    replacement = epub_multi_chapter_ordered()
+    r = tc.post("/robin/api/books/swap-orig/original", files=_original_upload(replacement))
+    assert r.status_code == 200
+    assert (books_dir / "swap-orig" / "original.epub").read_bytes() == replacement
+
+
+def test_add_original_404_when_book_missing(app_client, books_dir):
+    tc, _ = app_client
+    r = tc.post("/robin/api/books/no-such-book/original", files=_original_upload(epub_clean()))
+    assert r.status_code == 404
+    assert not (books_dir / "no-such-book").exists()
+
+
+@pytest.mark.parametrize(
+    "blob",
+    [
+        pytest.param(b"this is not a zip", id="not-zip"),
+        pytest.param(b"", id="empty"),
+    ],
+)
+def test_add_original_rejects_non_epub(app_client, books_dir, blob):
+    from shared.book_storage import get_book
+
+    tc, _ = app_client
+    _upload_bilingual_only(tc, "bad-orig")
+    r = tc.post("/robin/api/books/bad-orig/original", files=_original_upload(blob))
+    assert r.status_code == 400
+    assert r.json()["detail"]
+    assert not (books_dir / "bad-orig" / "original.epub").exists()
+    assert get_book("bad-orig").has_original is False
+
+
+def test_add_original_rejects_zip_without_container(app_client, books_dir):
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("hello.txt", "not an epub")
+    tc, _ = app_client
+    _upload_bilingual_only(tc, "zip-orig")
+    r = tc.post("/robin/api/books/zip-orig/original", files=_original_upload(buf.getvalue()))
+    assert r.status_code == 400
+    assert "EPUB" in r.json()["detail"]
+    assert not (books_dir / "zip-orig" / "original.epub").exists()
+
+
+def test_add_original_rejects_epub_without_text(app_client, books_dir):
+    from tests.shared._epub_fixtures import EPUBSpec, make_epub_blob
+
+    blank = make_epub_blob(
+        EPUBSpec(
+            chapters={
+                "ch1.xhtml": (
+                    '<?xml version="1.0" encoding="utf-8"?>'
+                    '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head>'
+                    "<body></body></html>"
+                )
+            }
+        )
+    )
+    tc, _ = app_client
+    _upload_bilingual_only(tc, "blank-orig")
+    r = tc.post("/robin/api/books/blank-orig/original", files=_original_upload(blank))
+    assert r.status_code == 400
+    assert "抽不出" in r.json()["detail"]
+    assert not (books_dir / "blank-orig" / "original.epub").exists()

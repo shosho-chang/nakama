@@ -123,6 +123,23 @@ def store_book_files(
         (book_dir / f"cover{ext}").write_bytes(cover_bytes)
 
 
+def store_original_file(book_id: str, original: bytes) -> None:
+    """只寫（或覆蓋）``data/books/{book_id}/original.epub``——給「已上傳、當初忘了附英文
+    原檔」的書事後補檔用。
+
+    刻意不碰 bilingual.epub / cover：對照本與它算出的 ``book_version_hash`` 是劃線錨點，
+    補原檔不可以動到。先寫暫存檔再 ``os.replace``，覆蓋既有原檔時中途失敗也不會留下
+    半截檔案。DB 的 ``has_original`` 旗標由呼叫端另外用 :func:`set_has_original` 更新。
+    """
+    _check_book_id(book_id)
+    book_dir = _books_root() / book_id
+    book_dir.mkdir(parents=True, exist_ok=True)
+    target = book_dir / "original.epub"
+    tmp = book_dir / "original.epub.tmp"
+    tmp.write_bytes(original)
+    os.replace(tmp, target)
+
+
 def read_book_blob(book_id: str, *, lang: Literal["bilingual", "en"]) -> bytes:
     """Read and return bilingual.epub or original.epub bytes.
 
@@ -196,6 +213,23 @@ def insert_book(book: Book) -> None:
         ),
     )
     conn.commit()
+
+
+def set_has_original(book_id: str, value: bool) -> bool:
+    """只改 ``books.has_original`` 一欄。回傳是否有更新到列（書不存在 → False）。
+
+    不可改用 :func:`insert_book`：那是 ``INSERT OR REPLACE``，REPLACE 會先刪舊列再插新列，
+    而 ``shared.state`` 開了 ``PRAGMA foreign_keys=ON``、``book_progress`` 對 ``books`` 有
+    ``ON DELETE CASCADE``——等於補個原檔就把閱讀進度一起清掉。這裡用原地 UPDATE。
+    """
+    _check_book_id(book_id)
+    conn = _get_conn()
+    cur = conn.execute(
+        "UPDATE books SET has_original = ? WHERE book_id = ?",
+        (1 if value else 0, book_id),
+    )
+    conn.commit()
+    return cur.rowcount > 0
 
 
 def get_book(book_id: str) -> Book | None:

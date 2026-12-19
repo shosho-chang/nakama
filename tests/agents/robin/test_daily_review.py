@@ -1411,3 +1411,167 @@ def test_run_daily_review_proposed_event_not_duplicated_across_runs(vault: Path,
     dr.run_daily_review(now=_NOW, weekly=False, vault_path=vault, notify=False)
     events = candidate_inbox.list_events(candidate_id=cid, event_type="proposed")
     assert len(events) == 1
+
+
+# ---------------------------------------------------------------------------
+# 整本提案（ingest 完成「當下」）：build_source_candidates 分批 P-1，不套 7 張上限
+# ---------------------------------------------------------------------------
+
+
+def _book_items(n: int, slug: str = "art-of-spending") -> list[dict]:
+    return [
+        {
+            "slug": slug,
+            "anchor": f"^cfi-{i}",
+            "quote": f"引文{i}",
+            "note": f"我的延伸思考{i}",
+            "type": "annotation",
+            "literature_path": f"KB/Literature/{slug}",
+        }
+        for i in range(n)
+    ]
+
+
+def _anchors_in_prompt(prompt: str) -> list[str]:
+    import re
+
+    return re.findall(r"\[錨點=([^\]]+)\]", prompt)
+
+
+def _one_card_per_anchor(prompt: str) -> list[dict]:
+    return [
+        {
+            "suggested_title": f"主張 {a}",
+            "why": "延伸思考",
+            "anchors": [a],
+            "source_quote": "",
+            "user_note": "",
+            "strong_signal": False,
+        }
+        for a in _anchors_in_prompt(prompt)
+    ]
+
+
+def test_split_batches_even_sizes_preserve_order():
+    items = _book_items(71)
+    batches = dr._split_batches(items, 20)
+    assert [len(b) for b in batches] == [18, 18, 18, 17]
+    assert [it for b in batches for it in b] == items  # 順序保留、不漏不重
+    assert dr._split_batches([], 20) == []
+    assert [len(b) for b in dr._split_batches(_book_items(5), 20)] == [5]
+    assert [len(b) for b in dr._split_batches(_book_items(40), 20)] == [20, 20]
+
+
+def test_build_source_candidates_71_items_batches_and_exceeds_daily_cap(monkeypatch):
+    """71 條劃線（每條都有 note）→ 分 4 批 P-1、每批上限 = 該批條數，總數 > 7。"""
+    prompts: list[str] = []
+
+    def _fake_p1(prompt):
+        prompts.append(prompt)
+        return _one_card_per_anchor(prompt)
+
+    monkeypatch.setattr(dr, "_ask_p1_llm", _fake_p1)
+    cards, warnings = dr.build_source_candidates(_book_items(71), "idx", scope_label="整本書")
+
+    assert dr.SOURCE_BATCH_SIZE == 20
+    assert len(prompts) == 4
+    assert len(cards) == 71 > dr.MAX_CANDIDATES
+    assert warnings == []
+    assert [c.priority for c in cards] == list(range(71))
+    # 每批 prompt：整本範圍文字、批次標記、上限 = 該批條數；不再提「昨天 / 明天」
+    for i, p in enumerate(prompts, start=1):
+        assert "從這個來源（整本書）的全部閱讀痕跡" in p
+        assert f"第 {i}/4 批" in p
+        assert "昨天" not in p and "明天" not in p
+    assert "上限 18 條" in prompts[0]
+    assert "上限 17 條" in prompts[3]
+
+
+def test_build_source_candidates_dedups_across_batches_and_pins_strong(monkeypatch):
+    """跨批同一條劃線（primary anchor）只留第一張；強訊號跨批置頂。"""
+    items = _book_items(40)  # 2 批 × 20
+
+    def _card(anchor: str, title: str, *, strong: bool = False) -> dict:
+        return {
+            "suggested_title": title,
+            "why": "x",
+            "anchors": [anchor],
+            "source_quote": "",
+            "user_note": "",
+            "strong_signal": strong,
+        }
+
+    def _fake_p1(prompt):
+        anchors = _anchors_in_prompt(prompt)
+        out = [_card(anchors[0], f"主張 {anchors[0]}")]
+        if "^cfi-20" in anchors:
+            # 第 2 批：LLM 又以第 1 批的 ^cfi-0 當 primary（跨批重複）+ 一張強訊號
+            out.append(_card("^cfi-0", "重複的 ^cfi-0 變體"))
+            out.append(_card("^cfi-25", "要記起來的那條", strong=True))
+        return out
+
+    monkeypatch.setattr(dr, "_ask_p1_llm", _fake_p1)
+    cards, _ = dr.build_source_candidates(items, "idx", scope_label="整本書")
+    primaries = [c.source_refs[0].anchor for c in cards]
+    assert primaries == ["^cfi-25", "^cfi-0", "^cfi-20"]
+    assert cards[1].suggested_title == "主張 ^cfi-0"  # 留第一張（第 1 批的），丟重複變體
+    assert cards[0].strong_signal is True
+    assert [c.priority for c in cards] == [0, 1, 2]
+
+
+def test_build_source_candidates_single_batch_no_batch_marker(monkeypatch):
+    prompts: list[str] = []
+
+    def _fake_p1(prompt):
+        prompts.append(prompt)
+        return _one_card_per_anchor(prompt)
+
+    monkeypatch.setattr(dr, "_ask_p1_llm", _fake_p1)
+    cards, _ = dr.build_source_candidates(_book_items(12), "idx", scope_label="整支影片")
+    assert len(prompts) == 1
+    assert len(cards) == 12  # 每批上限 = 該批條數，不是 7
+    assert "從這個來源（整支影片）的全部閱讀痕跡中" in prompts[0]
+    assert "批" not in prompts[0].split("\n")[0]
+
+
+def test_build_source_candidates_empty_batch_warns_and_continues(monkeypatch):
+    calls = {"n": 0}
+
+    def _fake_p1(prompt):
+        calls["n"] += 1
+        return [] if calls["n"] == 1 else _one_card_per_anchor(prompt)
+
+    monkeypatch.setattr(dr, "_ask_p1_llm", _fake_p1)
+    cards, warnings = dr.build_source_candidates(_book_items(40), "idx", scope_label="整本書")
+    assert len(cards) == 20  # 第 1 批 parse 失敗，第 2 批照出
+    assert warnings == ["P-1 回傳空候選（第 1/2 批：LLM parse 失敗或無可選 annotation）"]
+
+
+def test_build_source_candidates_empty_items(monkeypatch):
+    monkeypatch.setattr(dr, "_ask_p1_llm", lambda prompt: pytest.fail("不應呼叫 P-1"))
+    assert dr.build_source_candidates([], "idx", scope_label="整本書") == ([], [])
+
+
+def test_build_candidates_source_scope_without_batch_warning(monkeypatch):
+    monkeypatch.setattr(dr, "_ask_p1_llm", lambda prompt: [])
+    _, warnings = dr.build_candidates(_book_items(1), "idx", scope_label="整本書")
+    assert warnings == ["P-1 回傳空候選（整本書：LLM parse 失敗或無可選 annotation）"]
+
+
+def test_daily_p1_prompt_and_cap_unchanged(monkeypatch):
+    """每日流：prompt 仍是「從昨天的閱讀痕跡中」+「留給明天」，預設上限仍 7 張。"""
+    prompts: list[str] = []
+
+    def _fake_p1(prompt):
+        prompts.append(prompt)
+        return _one_card_per_anchor(prompt)
+
+    monkeypatch.setattr(dr, "_ask_p1_llm", _fake_p1)
+    cards, _ = dr.build_candidates(_book_items(20), "idx")
+    assert len(cards) == dr.MAX_CANDIDATES == 7
+    p = prompts[0]
+    assert p.startswith("任務：從昨天的閱讀痕跡中，挑出「值得 Shosho 寫成永久卡」的候選。")
+    assert "上限 7 條（超過的\n留給明天，不要淹沒人）" in p
+    assert "這個來源" not in p
+    assert "（昨日無新增 annotation）" in dr._build_p1_prompt([], "idx", 7)
+    assert "（這個來源沒有 annotation）" in dr._build_p1_prompt([], "idx", 7, scope_label="整本書")

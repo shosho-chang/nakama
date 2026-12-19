@@ -354,3 +354,62 @@ def test_delete_book_removes_db_row(books_dir):
     assert delete_book("alpha") is True
     assert get_book("alpha") is None
     assert delete_book("alpha") is False  # second call no-op
+
+
+# ---------------------------------------------------------------------------
+# 事後補英文原檔：store_original_file + set_has_original
+# ---------------------------------------------------------------------------
+
+
+def test_store_original_file_only_writes_original(books_dir):
+    bi = epub_clean()
+    store_book_files("late", bilingual=bi, cover=(b"img", ".png"))
+    en = b"english original bytes"
+    storage.store_original_file("late", en)
+    assert read_book_blob("late", lang="en") == en
+    assert read_book_blob("late", lang="bilingual") == bi
+    assert read_cover_blob("late") == (b"img", "png")
+    assert not (books_dir / "late" / "original.epub.tmp").exists()
+
+
+def test_store_original_file_overwrites_existing(books_dir):
+    store_book_files("late", bilingual=epub_clean(), original=b"old")
+    storage.store_original_file("late", b"new")
+    assert read_book_blob("late", lang="en") == b"new"
+
+
+@pytest.mark.parametrize("evil_id", ["", "../etc", "a/b", ".hidden"])
+def test_store_original_file_rejects_evil_book_id(books_dir, evil_id):
+    with pytest.raises(BookStorageError):
+        storage.store_original_file(evil_id, b"x")
+
+
+def test_set_has_original_updates_in_place_without_cascading_progress(books_dir):
+    """必須原地 UPDATE：INSERT OR REPLACE 會觸發 book_progress 的 ON DELETE CASCADE。"""
+    from shared.state import _get_conn
+
+    insert_book(_make_book("late", has_original=False))
+    conn = _get_conn()
+    conn.execute(
+        """INSERT INTO book_progress
+           (book_id, last_cfi, last_chapter_ref, last_spread_idx,
+            percent, total_reading_seconds, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        ("late", "epubcfi(/6/2)", "ch1.xhtml", 2, 33.0, 99, "2026-12-01T00:00:00+00:00"),
+    )
+    conn.commit()
+
+    assert storage.set_has_original("late", True) is True
+
+    book = get_book("late")
+    assert book is not None
+    assert book.has_original is True
+    assert book.book_version_hash == "a" * 64
+    row = conn.execute("SELECT * FROM book_progress WHERE book_id = ?", ("late",)).fetchone()
+    assert row is not None
+    assert row["percent"] == 33.0
+    assert row["total_reading_seconds"] == 99
+
+
+def test_set_has_original_returns_false_when_book_missing():
+    assert storage.set_has_original("never-existed", True) is False

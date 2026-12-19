@@ -13,6 +13,7 @@ mode IS the Chinese text (修修 回饋 item 5).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from shared.book_storage import get_book, read_book_blob
@@ -23,9 +24,12 @@ from shared.utils import slugify
 
 logger = get_logger("nakama.book_raw")
 
-# Token-cost guard on extracted book text. The pipeline map-reduces large inputs,
-# but an unbounded 500-page book is wasteful. ~240k chars ≈ a long non-fiction book.
-_MAX_BOOK_CHARS = 240_000
+# 書本文字的防呆上限。摘要本來就走 map-reduce 分段（agents/robin/ingest.py
+# LARGE_DOC_THRESHOLD + chunker），長度本身不是問題；品質 > 速度 > 省錢，所以正常
+# 書（英文原檔 30 萬字元級、中英對照本 40 多萬級）一律整本讀完。舊值 24 萬會把
+# 《花錢的藝術》英文原檔截在 77%、對照本截在 56%，而且是靜默截斷。100 萬只擋
+# 異常巨檔；真的碰到時 warning log + estimate 回 truncated 讓使用者看得到。
+_MAX_BOOK_CHARS = 1_000_000
 
 # Where the flattened book text lands (KB/Raw is source material; mirrors
 # Articles/ Papers/ Videos/). The ingest summarizer reads this file's frontmatter
@@ -46,6 +50,58 @@ def _write_raw(vault: Path, slug: str, title: str, author: str, text: str) -> Pa
     return path
 
 
+@dataclass(frozen=True)
+class BookTextInfo:
+    """整本書抽字結果 + 截斷資訊（給 ``/robin/estimate`` 顯示「只讀前 N%」）。
+
+    ``text`` 是摘要實際會吃到的文字（已套上限）；``full_char_count`` 是截斷前的
+    原長度；``truncated`` = 原長度超過 :data:`_MAX_BOOK_CHARS`。
+    """
+
+    title: str
+    author: str
+    text: str
+    full_char_count: int
+    truncated: bool
+
+
+def extract_book_text_info(book_id: str) -> BookTextInfo:
+    """抽整本書文字（不寫 ``KB/Raw``）並回報是否被上限截斷。
+
+    先不設上限抽完整本取得原長度，再自行截到 :data:`_MAX_BOOK_CHARS`——截斷時記
+    warning（book_id、原長度、截斷後長度），不再靜默。Raises ``LookupError``（書不
+    存在）/ ``EPUBTextError``（抽不出字），與 :func:`extract_book_text` 同契約。
+    """
+    book = get_book(book_id)
+    if book is None:
+        raise LookupError(f"book {book_id!r} not in books table")
+
+    lang = "en" if book.has_original else "bilingual"
+    blob = read_book_blob(book_id, lang=lang)
+    full = extract_text(blob)
+    if not full.strip():
+        raise EPUBTextError(f"book {book_id!r} produced no extractable text")
+
+    text = full
+    truncated = len(full) > _MAX_BOOK_CHARS
+    if truncated:
+        text = full[:_MAX_BOOK_CHARS].rstrip()
+        logger.warning(
+            "book text truncated: %s 原長度 %d 字元 → 截斷後 %d 字元（上限 %d）",
+            book_id,
+            len(full),
+            len(text),
+            _MAX_BOOK_CHARS,
+        )
+    return BookTextInfo(
+        title=book.title,
+        author=book.author or "",
+        text=text,
+        full_char_count=len(full),
+        truncated=truncated,
+    )
+
+
 def extract_book_text(book_id: str) -> tuple[str, str, str]:
     """Extract a book's flattened text **without** writing ``KB/Raw`` — for the
     pre-ingest time estimate, which needs the char count (and chunk count) the
@@ -55,17 +111,12 @@ def extract_book_text(book_id: str) -> tuple[str, str, str]:
     Returns ``(title, author, text)``. Raises ``LookupError`` if the book is
     unknown, ``EPUBTextError`` if it yields no text — same contract as
     :func:`prepare_book_raw`, which is implemented on top of this.
-    """
-    book = get_book(book_id)
-    if book is None:
-        raise LookupError(f"book {book_id!r} not in books table")
 
-    lang = "en" if book.has_original else "bilingual"
-    blob = read_book_blob(book_id, lang=lang)
-    text = extract_text(blob, max_chars=_MAX_BOOK_CHARS)
-    if not text.strip():
-        raise EPUBTextError(f"book {book_id!r} produced no extractable text")
-    return book.title, book.author or "", text
+    超過 :data:`_MAX_BOOK_CHARS` 時截斷並記 warning；需要截斷資訊用
+    :func:`extract_book_text_info`。
+    """
+    info = extract_book_text_info(book_id)
+    return info.title, info.author, info.text
 
 
 def prepare_book_raw(book_id: str, *, vault: Path | None = None) -> Path:

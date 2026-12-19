@@ -80,6 +80,7 @@ def _upload_authed(tc: TestClient, cookie: str, book_id: str = "alpha") -> None:
         ("POST", "/robin/api/books/alpha/annotations"),
         ("GET", "/robin/api/books/alpha/progress"),
         ("PUT", "/robin/api/books/alpha/progress"),
+        ("POST", "/robin/api/books/alpha/original"),
     ],
 )
 def test_unauthenticated_returns_403(prod_client, method, path):
@@ -101,6 +102,23 @@ def test_delete_book_still_requires_auth(prod_client):
 def test_file_endpoint_still_requires_auth(prod_client):
     tc, _ = prod_client
     assert tc.get("/robin/api/books/alpha/file").status_code == 403
+
+
+def test_add_original_unauthenticated_does_not_write(prod_client, books_dir):
+    """未登入補原檔：書存在也要 403，且不能落地任何檔案或改 has_original。"""
+    from shared.book_storage import get_book
+
+    tc, cookie = prod_client
+    _upload_authed(tc, cookie)
+    files = {"original": ("o.epub", epub_clean(), "application/epub+zip")}
+    r = tc.post("/robin/api/books/alpha/original", files=files)
+    assert r.status_code == 403
+    assert not (books_dir / "alpha" / "original.epub").exists()
+    assert get_book("alpha").has_original is False
+
+    r2 = tc.post("/robin/api/books/alpha/original", files=files, cookies={"nakama_auth": cookie})
+    assert r2.status_code == 200
+    assert get_book("alpha").has_original is True
 
 
 # ---------------------------------------------------------------------------
