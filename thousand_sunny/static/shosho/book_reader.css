@@ -117,6 +117,30 @@ body.sho .reader-conflict-banner {
 body.sho .reader-conflict-banner[hidden] { display: none; }
 body.sho .reader-conflict-banner .rcb-icon { color: var(--sho-accent); }
 
+/* 登入過期橫幅（修修 2026-12-19）— 沿用上面衝突橫幅的樣子，多一顆重新登入按鈕。
+   浮在閱讀區上緣（.reader-shell 是定位基準），蓋在書頁自己的 48px 上留白上：
+   高度壓在 45px 以內，不會遮到內文，也不會改變閱讀區高度而讓整章重新分頁。 */
+body.sho .reader-auth-banner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  align-items: center;
+  /* 浮在書頁上面，底色要不透明：同一層淡橘色疊在頁面底色上 */
+  background: linear-gradient(var(--sho-accent-soft), var(--sho-accent-soft)), var(--sho-bg);
+  padding-top: var(--sho-s-1);
+  padding-bottom: var(--sho-s-1);
+}
+body.sho .reader-auth-banner .rcb-text { flex: 1 1 auto; }
+body.sho .reader-auth-banner .icon-btn {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: var(--sho-s-1) var(--sho-s-4);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 /* ── Progress rail (top hairline bar) ───────────────────────────────── */
 body.sho .reader-progress {
   position: sticky;
@@ -207,6 +231,7 @@ body.sho .ingest-wrap[data-disabled-reason]:focus-within::after {
 
 /* ── Reader shell + foliate view ────────────────────────────────────── */
 body.sho .reader-shell {
+  position: relative;  /* 登入過期橫幅的定位基準 */
   flex: 1 1 auto;      /* 視窗高度扣掉上方各列後剩下的空間（見 body.sho 的 flex） */
   min-height: 0;
   width: 100%;

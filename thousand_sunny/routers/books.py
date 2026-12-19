@@ -20,6 +20,7 @@ import zipfile
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -282,6 +283,8 @@ _SHOSHO_ASSET_VERSION = _shosho_asset_version()
 # cookie（模板上的 <link> 已加 crossorigin="use-credentials" 讓它帶著過 Cloudflare
 # Access）。app 這一層再擋一次只會多一個安裝失敗的原因。
 _WEB_MANIFEST_BG = "#fcfbf9"  # --sho-bg light: oklch(0.988 0.003 80)
+# 階段一（2026-12-19）：圖示點開先到這裡，由伺服器轉去上次讀的那本書。
+_CONTINUE_URL = "/robin/continue"
 
 
 def _web_manifest() -> dict:
@@ -292,7 +295,7 @@ def _web_manifest() -> dict:
         "name": "Robin Reader",
         "short_name": "Robin",
         "lang": "zh-Hant-TW",
-        "start_url": "/robin/books",
+        "start_url": _CONTINUE_URL,
         "scope": "/robin/",
         "display": "standalone",
         "background_color": _WEB_MANIFEST_BG,
@@ -323,6 +326,30 @@ def _web_manifest() -> dict:
 @router.get("/manifest.webmanifest", include_in_schema=False)
 async def web_manifest():
     return JSONResponse(_web_manifest(), media_type="application/manifest+json")
+
+
+@router.get("/continue", include_in_schema=False)
+async def continue_reading(nakama_auth: str | None = Cookie(None)):
+    """從桌面圖示打開時的入口：轉到最近讀過的那本書，沒有任何閱讀進度就去書架。
+
+    「最近」看 book_progress.updated_at —— 那是閱讀器每次存進度時由前端寫入的 UTC
+    ISO 時間（``…Z``），字串排序即時間排序。JOIN books 是為了略過書已刪除卻還留著
+    的進度列（刪書時 FK CASCADE 會清，這裡只是不依賴它）。
+    """
+    if not check_auth(nakama_auth):
+        return RedirectResponse(f"/login?next={_CONTINUE_URL}", status_code=302)
+    row = (
+        _get_conn()
+        .execute(
+            """SELECT p.book_id FROM book_progress AS p
+               JOIN books AS b ON b.book_id = p.book_id
+               ORDER BY p.updated_at DESC LIMIT 1"""
+        )
+        .fetchone()
+    )
+    if row is None:
+        return RedirectResponse("/robin/books", status_code=302)
+    return RedirectResponse(f"/robin/books/{quote(row[0], safe='')}", status_code=302)
 
 
 @router.get("/books", response_class=HTMLResponse)
