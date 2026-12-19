@@ -1,5 +1,6 @@
 # Memory Index
 
+- [reference_home_smart_lighting_ha.md](reference_home_smart_lighting_ha.md) — **修修家的智慧燈走「小米中樞網關 → NAS 上的 Home Assistant」，本機通道已驗證**（2026-12-19）：HA 在 `192.168.0.123:8123`、官方整合 ha_xiaomi_home v0.5.0、26 台裝置；重新登入小米要把 `homeassistant.local` 換成 NAS IP；牆上開關斷電＝燈離線；自製介面要接 HA 的 WebSocket API，不放 nakama repo
 - [feedback_write_for_zero_context_audience.md](feedback_write_for_zero_context_audience.md) — **寫給外人看的文字先站在零背景讀者角度**：公司先說做什麼、行話補白話、成就點名具體例子（2026-12-18 傑克飛 intro）
 - [../shared/user/shosho_wife_name.md](../shared/user/shosho_wife_name.md) — **修修的太太叫「雨捷」**：ASR 會聽成宇婕／宇傑／語婕，來賓研究報告不會有她；派字幕審核員時 brief 的「固定人名」必列（2026-12-18 傑克飛集錯字上 timeline）
 - [feedback_remove_unnecessary_verification.md](feedback_remove_unnecessary_verification.md) — **沒有必要的驗證就拿掉，不要在它上面加快取**（修修 2026-12-12：「之前已經講過很多次了」）。慢或卡的驗證先問「必要嗎」：上下游都驗過、中間只是人在看 → 拿掉貴的那部分，留便宜的身分比對；不要先做快取／移到背景／給他挑沿用方案
