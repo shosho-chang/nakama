@@ -329,7 +329,7 @@ def _record_openrouter_usage(
             except Exception:
                 logger.warning("on_cost callback failed", exc_info=True)
     except Exception as e:
-        logger.debug("cost tracking 失敗（忽略）：%s", e)
+        logger.warning("cost tracking 失敗（忽略）：%s", e)
 
 
 __all__ = ["ask_openrouter", "ask_openrouter_multi", "get_client"]
