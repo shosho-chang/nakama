@@ -32,6 +32,10 @@ created: 2026-07-29
 **判準**：問自己「這個決定需要的資訊，素材裡有嗎？」有 → 自己決定；
 **沒有、只有修修知道 → 那就是要攤開讓他選的東西**。
 
+**先查他是不是已經回答過了**（2026-12-19）：podcast 的 FB 宣傳貼文，他的片頭講稿就是他對
+「這集主打哪條線」的答案，那裡不再出菜單，主軸直接從講稿取——見
+[feedback_social_post_zero_intervention](feedback_social_post_zero_intervention.md)。這條規則
+仍然適用在他沒有留下答案的產出上（例如一篇文章從哪個問題切入）。
+
 這條與 [feedback_dont_ask_permission_at_every_step](feedback_dont_ask_permission_at_every_step.md)
 不衝突：那條講的是**執行步驟**不用一步一問；這條講的是**框架選擇**不可以代決。
-落地在 `.claude/skills/social-brief/SKILL.md` 第 3 輪（角度菜單）。
