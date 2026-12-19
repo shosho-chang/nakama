@@ -179,6 +179,25 @@ def test_sanji_preempt_none_when_not_minutes_related():
         assert SanjiHandler().preempt_dm("今天天氣好", MANAGER, in_flow=False) is None
 
 
+def test_sanji_preempt_skips_freedom_fleet_for_explicit_meeting_keyword():
+    from gateway.handlers.sanji import SanjiHandler
+
+    with patch.object(fleet_events, "minutes_dm") as m:
+        assert SanjiHandler().preempt_dm("開個會：週會，週一 14:00", MANAGER, in_flow=False) is None
+    m.assert_not_called()
+
+
+def test_sanji_preempt_still_asks_freedom_fleet_for_everyday_meeting_phrasing():
+    """一般說法（「安排…會議」）可能是會議紀錄的修改指示：先讓 freedom-fleet 判斷，不能被搶走。"""
+    from gateway.handlers.sanji import SanjiHandler
+
+    text = "第 3 點改成：下週再安排會議討論"
+    with patch.object(fleet_events, "minutes_dm", return_value="改好了，第 2 版") as m:
+        resp = SanjiHandler().preempt_dm(text, MANAGER, in_flow=True)
+    m.assert_called_once_with(MANAGER, text, in_flow=True)
+    assert resp.text == "改好了，第 2 版"
+
+
 # ── fleet_events.minutes_dm ──────────────────────────────────────────────
 
 
