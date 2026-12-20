@@ -56,7 +56,16 @@ metadata:
 - **授權**：`ha_xiaomi_home` 只授權搭配 Home Assistant 使用，不可拆出來做自己的 App／Web 服務。
   自製介面要接 Home Assistant 的 WebSocket API，不能直接用小米的程式碼。
 
+**自製介面（2026-12-20 上線）**：HA 的自訂面板（`panel_custom`，側邊欄「燈光」，網址 `/lights`），
+原始碼在 **`E:\home-lights`**（單檔 `home-lights-panel.js`、本機模擬 `dev/`、README 有部署步驟；尚未推到 GitHub，
+開 repo 前要問修修）。部署到 NAS `config/www/home-lights/`，`configuration.yaml` 有 `panel_custom` 段
+（改前備份 `configuration.yaml.bak-20261220`）；改版要把 `module_url` 的 `?v=` 加一。
+設計稿（Design canvas）：https://claude.ai/artifact/Js9JNixx7VecQS3ZnsFBAK。修修選手機優先、參考 Google Home／Hue 的方塊＋拖動調亮度，
+這個介面刻意偏離 shosho-design 的「不用卡片」規則（他看過、同意這個方向）。
+- **部署權限**：nakama 的 `.claude/settings.json` deny 了 scp／rsync。2026-12-20 修修同意我用 ssh 直接寫 NAS 上
+  `/volume1/homes/Shosho/homeassistant` 這個資料夾（放面板檔、改設定檔），**只限這個資料夾**；其他地方仍不能用 ssh 繞過傳檔限制。
+
 **Why**：修修嫌米家 App 難用、開關狀態掌握不到，想自己做一個本機瀏覽器介面。這不屬於 nakama 的內容流程，
-介面程式不放 nakama repo。截至 2026-12-19 只完成環境與驗證，介面還沒開始做。
+介面程式不放 nakama repo。
 
 **How to apply**：他提到「小米／燈／Home Assistant／智慧家庭」時從這裡接，不要重新掃區網、不要重新評估方案。
