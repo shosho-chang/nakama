@@ -713,6 +713,9 @@ async def get_book_progress(book_id: str, _auth=Depends(require_auth_or_key)):
     return dict(row)
 
 
+# POST 與 PUT 同一個 handler：閱讀器離開頁面時用 navigator.sendBeacon 存最後位置
+# （book_reader.js flushProgressSync），而 sendBeacon 只會送 POST。
+@router.post("/api/books/{book_id}/progress")
 @router.put("/api/books/{book_id}/progress")
 async def put_book_progress(
     book_id: str,
