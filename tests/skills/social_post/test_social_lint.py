@@ -146,8 +146,10 @@ def test_clean_headings_pass():
     assert not any("小標" in m or "▍" in m for m in _messages(text, "FAIL"))
 
 
-def test_heading_longer_than_a_label_fails():
-    text = _with_headings(_filler(24, FIRST_PERSON), {4: "▍他是怎麼從一個上班族走到現在這一步的呢"})
+def test_heading_longer_than_one_claim_fails():
+    text = _with_headings(
+        _filler(24, FIRST_PERSON), {4: "▍他是怎麼從一個上班族一步一步走到現在這個樣子的整個過程"}
+    )
     assert any("小標超過" in m for m in _messages(text, "FAIL"))
 
 
