@@ -74,6 +74,11 @@ HA 內建「總覽 › 區域」是一盞一盞的格子：只調 4 盞中的 1 
   這款燈在 HA 不支援 transition，所以每分鐘一步 1%→100%、2700K→5000K；沒通電或房間已經 >30% 就不跑，中途關燈或手動調就停。
   「試看看」＝execute_script 跑 2 分鐘版。我建過一組測試再刪掉，**目前沒有任何房間設定日出**（12/20 下午）。
   修修 12/20 在創作室按試看看（每 10 秒一步、每步約 8%）說「很順」——每分鐘一步的做法可行，不用改成更密。
+- **手機小工具（12/21）**：Claude 的手機小工具不能用（只能連 https、不能帶登入權杖；HA 是 http 區網要登入），
+  走 HA Companion App 官方的小工具／快速設定方塊／Android 裝置控制。為此建了四個房間各自的燈光群組（HA 內建群組小幫手）：
+  `light.ke_ting_deng`、`light.chuang_zuo_shi_deng`、`light.zhu_wo_shi_deng`、`light.chen_chen_fang_jian_deng`，
+  **沒設區域**（設了燈光面板會多算一盞）、成員沒隱藏。修修太太的手機只放客廳、宸宸房間、主臥三個；
+  HA 官方文件沒寫「限制使用者只能控制某些房間」的權限，只分管理員／一般使用者。
 - **部署權限**：nakama 的 `.claude/settings.json` deny 了 scp／rsync。2026-12-20 修修同意我用 ssh 直接寫 NAS 上
   `/volume1/homes/Shosho/homeassistant` 這個資料夾（放面板檔、改設定檔），**只限這個資料夾**；其他地方仍不能用 ssh 繞過傳檔限制。
 
