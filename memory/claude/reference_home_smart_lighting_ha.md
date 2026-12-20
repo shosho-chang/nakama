@@ -57,8 +57,8 @@ metadata:
   自製介面要接 Home Assistant 的 WebSocket API，不能直接用小米的程式碼。
 
 **自製介面（2026-12-20 上線）**：HA 的自訂面板（`panel_custom`，側邊欄「燈光」，網址 `/lights`），
-原始碼在 **`E:\home-lights`**（單檔 `home-lights-panel.js`、本機模擬 `dev/`、README 有部署步驟；尚未推到 GitHub，
-開 repo 前要問修修）。部署到 NAS `config/www/home-lights/`，`configuration.yaml` 有 `panel_custom` 段
+原始碼在 **`E:\home-lights`**＝私人 repo **`shosho-chang/home-lights`**（main；單檔 `home-lights-panel.js`、
+本機模擬 `dev/`、README 有部署步驟）。改面板走這個 repo，不放 nakama。部署到 NAS `config/www/home-lights/`，`configuration.yaml` 有 `panel_custom` 段
 （改前備份 `configuration.yaml.bak-20261220`）；改版要把 `module_url` 的 `?v=` 加一。
 設計稿（Design canvas）：https://claude.ai/artifact/Js9JNixx7VecQS3ZnsFBAK。修修選手機優先、參考 Google Home／Hue 的方塊＋拖動調亮度，
 這個介面刻意偏離 shosho-design 的「不用卡片」規則（他看過、同意這個方向）。
