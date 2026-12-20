@@ -1,6 +1,6 @@
 # Memory Index
 
-- [reference_home_smart_lighting_ha.md](reference_home_smart_lighting_ha.md) — **修修家的智慧燈走「小米中樞網關 → NAS 上的 Home Assistant」，本機通道已驗證**（2026-12-19）：HA 在 `192.168.0.123:8123`、官方整合 ha_xiaomi_home v0.5.0、26 台裝置；重新登入小米要把 `homeassistant.local` 換成 NAS IP；牆上開關斷電＝燈離線；燈通電卻長期離線＝牆上開關重置（開 2 秒關 5 秒 ×8）後重新加入；客廳、宸宸房間的無線開關已壞要換新；自製介面要接 HA 的 WebSocket API，不放 nakama repo
+- [reference_home_smart_lighting_ha.md](reference_home_smart_lighting_ha.md) — **修修家的智慧燈走「小米中樞網關 → NAS 上的 Home Assistant」，本機通道已驗證**（2026-12-19）：HA 在 `192.168.0.123:8123`、官方整合 ha_xiaomi_home v0.5.0、26 台裝置；重新登入小米要把 `homeassistant.local` 換成 NAS IP；牆上開關斷電＝燈離線；燈通電卻長期離線＝牆上開關重置（開 2 秒關 5 秒 ×8）後重新加入；客廳、宸宸房間的無線開關已壞要換新；自製介面＝HA「燈光」儀表板（預設首頁，原始碼私人 repo shosho-chang/home-lights），不放 nakama repo
 - [feedback_write_for_zero_context_audience.md](feedback_write_for_zero_context_audience.md) — **寫給外人看的文字先站在零背景讀者角度**：公司先說做什麼、行話補白話、成就點名具體例子（2026-12-18 傑克飛 intro）
 - [../shared/user/shosho_wife_name.md](../shared/user/shosho_wife_name.md) — **修修的太太叫「雨捷」**：ASR 會聽成宇婕／宇傑／語婕，來賓研究報告不會有她；派字幕審核員時 brief 的「固定人名」必列（2026-12-18 傑克飛集錯字上 timeline）
 - [feedback_social_post_zero_intervention.md](feedback_social_post_zero_intervention.md) — **FB 訪談貼文零介入**（修修 2026-12-19：「我希望我介入的次數是 0」）。主軸讀他的片頭講稿就知道，不出菜單、不問；封存後自動派，他第一次看到是在 Bridge 審核頁。圖片區自動帶出他與來賓各三張全圖
