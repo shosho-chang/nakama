@@ -919,8 +919,16 @@ for b in text.strip().split('\n\n'):
 第二批：上傳版 mp4（`publish_prep --cut full`，碰 Resolve）與封面（`thumbnail-brainstorm`）。
 精華開採不依賴以上任何一件，封存後就可以同時開跑。
 
-**FB 宣傳貼文**（修修 2026-12-19：「我希望我介入的次數是 0」）——節目敘述一落檔就派一個背景
-subagent，不碰 Resolve、不碰 GPU，跟第二批與精華開採平行：
+**FB 宣傳貼文**（修修 2026-12-19：「我希望我介入的次數是 0」）——分兩段：
+
+**先建剪輯對應表（序列·Resolve·唯讀）**：`scripts/build_conform_map.py "<episode>"`，產
+`editorial-master/v1/conform-map.v1.json`。逐字稿要靠它把字幕對回麥克風軌判講者，沒有它
+`run_transcript_prose.py` 直接報錯（20261218 傑克飛實況：封存兩天後才發現沒有這份檔）。它從開著的
+Resolve 讀 Master timeline，不改任何東西，但 Resolve 一次只能做一件事，所以排進 Resolve 的序列
+（封存後、`publish_prep --cut full` 的前或後），不要丟給背景 subagent。短片線也要這份檔，建一次
+兩邊都用；已經有就跳過。
+
+**節目敘述一落檔就派一個背景 subagent**，不碰 Resolve、不碰 GPU，跟第二批與精華開採平行：
 
 1. `scripts/run_transcript_prose.py "<episode>" --guest <來賓>` 產 `transcript_prose.md`（已經有就跳過）。
 2. `/social-brief`：讀片頭講稿定主軸、整理他在節目裡講的話，寫 `social_brief.md`。
@@ -1146,6 +1154,9 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  ├─【第一批·平行】podcast 平台要的三樣（見〈封存後的先後順序〉）
  │     mp3（從 master.mp4 直接抽）＋ description（Intro 講稿＋章節＋固定段）＋ 標題（seal 前還沒出就現在出）
  │     description 寫進 release target，修修在 packaging 頁直接改（見〈完整節目描述不等 packaging〉）
+ │
+ ├─ [序列·Resolve·唯讀] build_conform_map.py ⇒ editorial-master\v1\conform-map.v1.json
+ │     逐字稿與短片線都要它；封存後就建，已經有就跳過
  │
  ├─【description 落檔就派·平行】FB 宣傳貼文 —— 一路跑到審核頁，中間不要停下來問
  │     run_transcript_prose → social-brief（主軸從片頭講稿取）→ social-post（四道檢查）
