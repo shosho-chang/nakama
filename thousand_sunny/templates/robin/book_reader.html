@@ -80,6 +80,15 @@
   <span class="bar"></span>
 </div>
 <div class="reader-shell">
+  {# 登入過期（修修 2026-12-19）：Cloudflare Access 或 app 的登入 cookie 過期後，頁面還在
+     但 API 存不進去。book_reader.js 的 apiFetch 偵測到就把這條橫幅亮出來。
+     放在 shell 裡、浮在書頁上緣的留白上（不佔版面）：橫幅一出現若把閱讀區壓矮，
+     整章會重新分頁，讀到一半的字會從眼前跳走。 #}
+  <div id="authBanner" class="reader-conflict-banner reader-auth-banner" role="alert" hidden>
+    <span class="rcb-icon" aria-hidden="true">⚠</span>
+    <span class="rcb-text">登入已過期，目前存不進去。</span>
+    <button type="button" class="icon-btn" id="authReloginBtn">重新登入</button>
+  </div>
   <foliate-view id="view"></foliate-view>
 </div>
 
