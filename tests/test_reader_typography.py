@@ -371,3 +371,85 @@ class TestColumnWidthFollowsFontSize:
         )
         step = js[js.index("function stepFontSize(delta)") : js.index("function buildFontPicker()")]
         assert "applyColumns()" in step  # 按 A＋／A− 要即時跟著變，不必重新整理
+
+
+class TestLoginExpiryAndUnsavedWork:
+    """修修 2026-12-19，階段一：閱讀頁會開很久（裝成獨立應用後更是），登入過期時要看得
+    出來、回得來，而且不能丟資料。"""
+
+    def _js(self) -> str:
+        return (_ROOT / "thousand_sunny" / "static" / "book_reader.js").read_text(encoding="utf-8")
+
+    def test_every_api_call_goes_through_the_auth_aware_fetch(self):
+        """Cloudflare Access 過期時把 API 請求 302 到登入頁。只有 redirect: 'manual'
+        才看得出那是轉址；漏掉一個呼叫，那條路就只會得到看不出原因的失敗。"""
+        import re
+
+        js = self._js()
+        helper = js[js.index("async function apiFetch(") : js.index("// ── Typography prefs")]
+        assert "redirect: 'manual'" in helper
+        assert "opaqueredirect" in helper and "403" in helper
+        bare = [m.start() for m in re.finditer(r"(?<![A-Za-z])fetch\(", js)]
+        # 允許兩個：apiFetch 自己，以及離開頁面時的 keepalive PUT（那時已來不及處理結果）
+        assert len(bare) == 2, f"有 {len(bare)} 個沒走 apiFetch 的 fetch()"
+        assert "keepalive: true" in js[bare[1] : bare[1] + 200]
+
+    def test_banner_and_relogin_button_render(self):
+        body = _render()
+        idx = body.index('id="authBanner"')
+        opening_tag = body[body.rfind("<", 0, idx) : body.index(">", idx)]
+        assert "hidden" in opening_tag
+        banner = body[idx : body.index("</div>", idx)]
+        assert 'id="authReloginBtn"' in banner
+        assert "登入已過期" in banner
+
+    def test_banner_does_not_resize_the_reading_area(self):
+        """橫幅若佔版面，一出現閱讀區就變矮、整章重新分頁，讀到一半的字會跳走（實測
+        同一個位置從第 3 頁變成第 2 頁）。它必須浮在 .reader-shell 裡。"""
+        body = _render()
+        shell = body[body.index('<div class="reader-shell">') : body.index("</foliate-view>")]
+        assert 'id="authBanner"' in shell
+        css = (_ROOT / "thousand_sunny" / "static" / "shosho" / "book_reader.css").read_text(
+            encoding="utf-8"
+        )
+        start = css.index("body.sho .reader-auth-banner {")
+        rule = css[start : css.index("}", start)]
+        assert "position: absolute" in rule
+
+    def test_failed_annotation_load_is_never_saved_over(self):
+        """儲存是整份覆寫。載入失敗的空殼若照樣 POST，伺服器上這本書原有的標註會被洗掉。"""
+        js = self._js()
+        fetch_fn = js[
+            js.index("async function fetchAnnotations()") : js.index(
+                "function renderConflictBanner"
+            )
+        ]
+        assert "currentSet = emptyAnnotationSet();\n      return;" not in fetch_fn
+        assert "annotationsLoaded = true" in fetch_fn
+        persist = js[js.index("async function persistSet(") : js.index("function isReflection(")]
+        guard = persist[: persist.index("const prior = currentSet;")]
+        assert "if (!annotationsLoaded)" in guard
+        assert "await fetchAnnotations()" in guard and "return false" in guard
+
+    def test_restore_prefers_the_newer_local_progress(self):
+        """離開前最後幾次進度可能沒送達；伺服器有回應不代表它的位置比較新。"""
+        js = self._js()
+        fn = js[
+            js.index("async function fetchProgress()") : js.index("async function restoreProgress(")
+        ]
+        assert "_localProgressIsNewer(cached, server) ? cached : server" in fn
+        flush = js[
+            js.index("async function flushProgress()") : js.index("function flushProgressSync()")
+        ]
+        failed = flush[flush.index("} else {") :]
+        assert "writeProgressCache(payload)" in failed  # 存不進伺服器時，本機快照照寫
+
+    def test_unsaved_dialog_text_is_stashed_and_restored(self):
+        js = self._js()
+        assert "function stashOpenDraft()" in js and "function restoreDraft()" in js
+        relogin = js[js.index("authReloginBtn.addEventListener('click'") :]
+        relogin = relogin[: relogin.index("});")]
+        assert relogin.index("stashOpenDraft()") < relogin.index("location.reload()")
+        assert "else stashOpenDraft();" in js  # 儲存失敗時也存一份
+        boot = js[js.index("await fetchAnnotations();\n    renderConflictBanner();") :]
+        assert "restoreDraft();" in boot

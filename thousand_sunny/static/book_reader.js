@@ -9,6 +9,30 @@ const pathParts = location.pathname.split('/').filter(Boolean);
 const BOOK_ID = decodeURIComponent(pathParts[pathParts.length - 1]);
 const view = document.getElementById('view');
 
+// ── 登入過期偵測（修修 2026-12-19，階段一）──────────────────────────────────
+// 閱讀頁常常一開就是好幾天（裝成獨立應用之後更是）。Cloudflare Access 的工作階段
+// 或 app 自己的登入 cookie 過期時，頁面還在、API 卻開始失敗：Access 把請求 302 到
+// 登入頁（跨網域，fetch 跟過去只會得到一個看不出原因的錯誤），app 則回 403。
+// 原本的表現是一句「儲存失敗」，加上閱讀進度悄悄存不進去。
+//
+// 所有 /robin/api 呼叫都走 apiFetch：redirect 設成 manual，拿到 opaqueredirect 或
+// 401／403 就判定登入過期，亮出橫幅請使用者重新登入。重新登入＝重新載入這一頁：
+// 瀏覽器會被帶去登入（Email 驗證碼或密碼），完成後回到同一本書。
+let authExpired = false;
+const authBanner = document.getElementById('authBanner');
+const authReloginBtn = document.getElementById('authReloginBtn');
+
+function markAuthExpired() {
+  authExpired = true;
+  if (authBanner) authBanner.hidden = false;
+}
+
+async function apiFetch(url, opts) {
+  const r = await fetch(url, { ...(opts || {}), redirect: 'manual' });
+  if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 403) markAuthExpired();
+  return r;
+}
+
 // Dark mode is owned by the shared theme toggle (static/shosho/theme.js),
 // which sets data-theme on <html>. The foliate iframe has its own document
 // and cannot inherit page CSS, so mirror the resolved light/dark into it.
@@ -417,7 +441,7 @@ function emptyAnnotationSet() {
 
 async function fetchBookMetadata() {
   try {
-    const r = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`);
+    const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`);
     if (!r.ok) return;
     const meta = await r.json();
     if (meta.book_version_hash) bookVersionHash = meta.book_version_hash;
@@ -429,18 +453,29 @@ async function fetchBookMetadata() {
   }
 }
 
+// `annotationsLoaded` — currentSet 是否真的來自伺服器。儲存是「整份覆寫」
+// （persistSet），所以載入失敗時的空殼絕不能拿去存：原本載入失敗就把 currentSet
+// 設成空的，接著劃一條線 → POST 一份只有一筆的集合 → 伺服器上這本書原有的標註
+// 全部被洗掉。登入過期時 GET 與 POST 會一起失敗，還不至於出事；危險的是網路瞬斷
+// （閱讀器剛從休眠醒來）—— GET 失敗、幾秒後 POST 卻成功。
+let annotationsLoaded = false;
+
 async function fetchAnnotations() {
+  // Returns true when currentSet now mirrors the server.
   try {
-    const r = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/annotations`);
+    const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/annotations`);
     if (!r.ok) {
-      currentSet = emptyAnnotationSet();
-      return;
+      if (!currentSet) currentSet = emptyAnnotationSet();
+      return false;
     }
     currentSet = await r.json();
     if (!currentSet.items) currentSet.items = [];
+    annotationsLoaded = true;
+    return true;
   } catch (err) {
     console.warn('annotations fetch failed', err);
-    currentSet = emptyAnnotationSet();
+    if (!currentSet) currentSet = emptyAnnotationSet();
+    return false;
   }
 }
 
@@ -471,10 +506,24 @@ async function persistSet(nextSet) {
   // Full-replace POST. Caller passes the new set; on success it becomes the
   // canonical mirror. On failure, the prior snapshot is restored and the
   // caller's UI side-effect is best-effort rolled back via the return value.
+  if (!annotationsLoaded) {
+    // 還沒拿到伺服器上的既有標註（見 annotationsLoaded）。先補載一次，把這次新增的
+    // 項目接在真正的集合後面；補載不到就不存，絕不拿空殼去覆寫。
+    const shell = currentSet;
+    const added = nextSet.items.filter(it => !shell || !shell.items.includes(it));
+    if (!(await fetchAnnotations())) {
+      showToast(authExpired
+        ? '登入已過期，這一筆還沒有存進去'
+        : '還沒載到這本書既有的標註，暫時不能儲存，請重新整理後再試');
+      return false;
+    }
+    nextSet = { ...currentSet, items: [...currentSet.items, ...added], updated_at: nowIso() };
+    renderAllExisting();
+  }
   const prior = currentSet;
   currentSet = nextSet;
   try {
-    const r = await fetch(
+    const r = await apiFetch(
       `/robin/api/books/${encodeURIComponent(BOOK_ID)}/annotations`,
       {
         method: 'POST',
@@ -486,7 +535,7 @@ async function persistSet(nextSet) {
       const detail = await r.text().catch(() => '');
       console.error('annotation save failed', r.status, detail);
       currentSet = prior;
-      showToast(`儲存失敗 (HTTP ${r.status})`);
+      showToast(authExpired ? '登入已過期，這一筆還沒有存進去' : `儲存失敗 (HTTP ${r.status})`);
       return false;
     }
     return true;
@@ -955,12 +1004,19 @@ async function actionHighlight() {
   await appendItemAndPersist(item);
 }
 
+// 註解對話框開著的期間，它要附在哪一段文字上。開的當下就記下來，不在按「儲存」時
+// 才回頭讀 lastSelection：章節 iframe 只要送出一次「選取已收合」的 selectionchange
+// （鍵盤彈出、翻頁、草稿還原時根本沒有選取），lastSelection 就被清成 null，打好的
+// 註解會卡在「找不到選取位置」存不進去（2026-12-19 還原草稿時實測到）。
+let noteTarget = null;   // { cfi, text }
+
 function openNoteModal() {
   if (!lastSelection || !lastSelection.cfi) {
     showToast('找不到選取位置');
     return;
   }
-  noteExcerpt.textContent = lastSelection.text;
+  noteTarget = { cfi: lastSelection.cfi, text: lastSelection.text };
+  noteExcerpt.textContent = noteTarget.text;
   noteText.value = '';
   hidePopup();
   noteModal.showModal();
@@ -974,15 +1030,15 @@ async function submitNote() {
     return false;
   }
   if (editingItem) return submitNoteEdit(note);
-  if (!lastSelection || !lastSelection.cfi) {
+  if (!noteTarget || !noteTarget.cfi) {
     showToast('找不到選取位置');
     return false;
   }
   const ts = nowIso();
   const item = {
     type: 'annotation',
-    cfi: lastSelection.cfi,
-    text_excerpt: lastSelection.text,
+    cfi: noteTarget.cfi,
+    text_excerpt: noteTarget.text,
     note,
     book_version_hash: bookVersionHash,
     created_at: ts,
@@ -1112,9 +1168,77 @@ if (annBubbleEdit) {
 // edit state and restore the create-mode chrome so the next H/A flow is clean.
 noteModal.addEventListener('close', () => {
   editingItem = null;
+  noteTarget = null;
   if (noteModalTitle) noteModalTitle.textContent = NOTE_MODAL_DEFAULT_TITLE;
   noteExcerpt.hidden = false;
 });
+
+// ── 沒存完的註解／反思草稿（修修 2026-12-19，階段一）──────────────────────────
+// 重新登入要重新載入頁面，開著的對話框會跟著消失；閱讀器休眠後頁面被系統回收也是
+// 同樣下場。反思動輒幾百字，在電子紙的鍵盤上重打一次很痛。所以對話框裡還有字的
+// 時候，在三個時機把它存進 localStorage：儲存失敗、按下重新登入、頁面被隱藏。
+// 下次開這本書時把對話框原樣打開。對話框一關（存成功或使用者取消）草稿就清掉。
+const DRAFT_KEY = `book-draft-${BOOK_ID}`;
+
+function stashOpenDraft() {
+  let draft = null;
+  if (noteModal.open && noteText.value.trim()) {
+    if (editingItem) {
+      draft = {
+        kind: 'edit',
+        cfi: editingItem.cfi || editingItem.cfi_anchor || null,
+        created_at: editingItem.created_at || null,
+        text: noteText.value,
+      };
+    } else if (noteTarget && noteTarget.cfi) {
+      draft = { kind: 'note', cfi: noteTarget.cfi, excerpt: noteTarget.text, text: noteText.value };
+    }
+  } else if (commentModal.open && commentBody.value.trim()) {
+    draft = { kind: 'reflection', chapter: commentChapter.value, text: commentBody.value };
+  }
+  if (!draft) return;
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch (_) { /* quota — non-fatal */ }
+}
+
+function clearDraft() {
+  try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* ignore */ }
+}
+
+function restoreDraft() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (_) { d = null; }
+  if (!d || typeof d.text !== 'string' || !d.text.trim()) return;
+  if (d.kind === 'reflection') {
+    openCommentModal();
+    if (d.chapter) commentChapter.value = d.chapter;
+    commentBody.value = d.text;
+  } else if (d.kind === 'edit') {
+    const item = currentSet && currentSet.items.find(it =>
+      (it.cfi || it.cfi_anchor || null) === d.cfi && (it.created_at || null) === d.created_at);
+    if (!item) return;                       // 那一筆已經不在了 — 草稿無處可接，留著不動
+    openEditModal(item);
+    noteText.value = d.text;
+  } else if (d.kind === 'note' && d.cfi) {
+    lastSelection = { cfi: d.cfi, text: d.excerpt || '', range: null };
+    openNoteModal();
+    noteText.value = d.text;
+  }
+}
+
+noteModal.addEventListener('close', clearDraft);
+commentModal.addEventListener('close', clearDraft);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') stashOpenDraft();
+});
+
+if (authReloginBtn) {
+  authReloginBtn.addEventListener('click', () => {
+    stashOpenDraft();
+    // 最新的閱讀位置寫進本機快照，回來時 fetchProgress 會挑比較新的那一份。
+    if (pendingProgress) writeProgressCache(pendingProgress);
+    location.reload();
+  });
+}
 
 // Modal cancel buttons
 noteModal.querySelector('[data-cancel]').addEventListener('click', () => noteModal.close('cancel'));
@@ -1130,11 +1254,13 @@ noteModal.querySelector('form').addEventListener('submit', async e => {
   e.preventDefault();
   const ok = await submitNote();
   if (ok) noteModal.close('save');
+  else stashOpenDraft();
 });
 commentModal.querySelector('form').addEventListener('submit', async e => {
   e.preventDefault();
   const ok = await submitComment();
   if (ok) commentModal.close('save');
+  else stashOpenDraft();
 });
 
 // Sidebar toggles
@@ -1253,7 +1379,7 @@ if (deleteBookBtn) {
     deleteBookBtn.disabled = true;
     deleteBookBtn.textContent = '刪除中⋯';
     try {
-      const r = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`, { method: 'DELETE' });
+      const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`, { method: 'DELETE' });
       if (!r.ok) throw new Error(await r.text());
       window.location.href = '/robin/books';
     } catch (err) {
@@ -1272,8 +1398,10 @@ if (deleteBookBtn) {
 //    bursts (the user paging through 10 spreads in 5s = 1 PUT, not 10).
 // 2. Synchronous flush on visibilitychange(hidden) and beforeunload, the
 //    latter via sendBeacon so the request survives the tab dying.
-// 3. localStorage["book-progress-{id}"] mirrors every successful PUT. If the
-//    PUT fails we keep the cached payload so the next relocate-burst retries.
+// 3. localStorage["book-progress-{id}"] mirrors every PUT, successful or not
+//    (2026-12-19). If the PUT fails the payload also stays pending so the next
+//    relocate-burst retries, and on the next load fetchProgress prefers this
+//    snapshot when it is newer than what the server has.
 //    Multi-tab discipline: on each PUT we re-read localStorage and only keep
 //    our snapshot if our updated_at is >= the cached updated_at; otherwise
 //    another tab is ahead and we skip writing this round.
@@ -1349,7 +1477,7 @@ function buildProgressFromRelocate(detail) {
 async function putProgress(payload) {
   // Returns true on 2xx, false otherwise. Caller decides retry policy.
   try {
-    const r = await fetch(
+    const r = await apiFetch(
       `/robin/api/books/${encodeURIComponent(BOOK_ID)}/progress`,
       {
         method: 'PUT',
@@ -1390,8 +1518,10 @@ async function flushProgress() {
     writeProgressCache(payload);
   } else {
     // Keep payload as pending so the next relocate-burst retries it (but with
-    // a fresher updated_at). Also leave the prior cache untouched.
+    // a fresher updated_at). 本機快照照寫：fetchProgress 會挑比較新的那一份，
+    // 這樣登入過期或離線期間翻到的位置，下次開書時還在。
     pendingProgress = payload;
+    writeProgressCache(payload);
   }
 }
 
@@ -1448,18 +1578,35 @@ function scheduleProgressWrite(payload) {
   }, PROGRESS_DEBOUNCE_MS);
 }
 
+// 本機快照是否比伺服器的進度新。伺服器沒有這本書的進度列時回的是「位置為空、
+// 時間為現在」的預設值，所以先看 last_cfi，再比時間。
+function _localProgressIsNewer(cached, server) {
+  if (!cached || !cached.last_cfi) return false;
+  if (!server || !server.last_cfi) return true;
+  const c = Date.parse(cached.updated_at), sv = Date.parse(server.updated_at);
+  return Number.isFinite(c) && Number.isFinite(sv) && c > sv;
+}
+
 async function fetchProgress() {
-  // Returns BookProgress on success, or the localStorage cache on failure, or null.
+  // Returns the newer of the server's BookProgress and the localStorage snapshot,
+  // the snapshot alone when the server can't be reached, or null.
+  //
+  // 修修 2026-12-19: 原本只要伺服器有回應就用伺服器的。但離開前最後幾次 PUT 可能
+  // 根本沒送達（登入過期、網路斷、頁面被系統回收）—— 本機快照比較新，照伺服器的
+  // 位置開書就會跳回舊的地方。用了本機快照之後不必另外補送：restoreProgress 翻到
+  // 那個位置會觸發 relocate，照常排一次 PUT。
+  const cached = readProgressCache();
   try {
-    const r = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/progress`);
+    const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/progress`);
     if (!r.ok) {
       console.warn('progress GET failed', r.status);
-      return readProgressCache();
+      return cached;
     }
-    return await r.json();
+    const server = await r.json();
+    return _localProgressIsNewer(cached, server) ? cached : server;
   } catch (err) {
     console.warn('progress GET error', err);
-    return readProgressCache();
+    return cached;
   }
 }
 
@@ -1962,7 +2109,7 @@ view.addEventListener('draw-annotation', e => {
 
 (async () => {
   try {
-    const res = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/file?lang=bilingual`);
+    const res = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/file?lang=bilingual`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
     const file = new File([blob], `${BOOK_ID}.epub`, { type: 'application/epub+zip' });
@@ -2013,6 +2160,9 @@ view.addEventListener('draw-annotation', e => {
         console.warn(`${broken} annotations failed to render (stale or invalid CFI)`);
       }
     }
+
+    // 上次沒存完的註解／反思（見 stashOpenDraft）。
+    restoreDraft();
 
     // Restore sidebar visibility from previous session.
     const sidebarOpen = localStorage.getItem(SIDEBAR_KEY) === '1';
