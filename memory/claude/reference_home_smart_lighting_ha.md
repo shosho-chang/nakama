@@ -64,8 +64,10 @@ metadata:
 同日整理：小米整合 1010 個用不到的實體設成隱藏（只留燈、遙控器事件、遙控器電量 53 個）、刪掉空的「廚房」「臥室」區域。
 HA 2026 也有內建的「燈光」頁（總覽摘要卡點進去的），跟這個同名不同物，修修搞混過。
 HA 內建「總覽 › 區域」是一盞一盞的格子：只調 4 盞中的 1 盞，修修看不出變化，以為壞了；整間一起調才看得出來。
-設計稿（Design canvas）：https://claude.ai/artifact/Js9JNixx7VecQS3ZnsFBAK。修修選手機優先、參考 Google Home／Hue 的方塊＋拖動調亮度，
+設計稿（Design canvas）：https://claude.ai/artifact/Js9JNixx7VecQS3ZnsFBAK。修修選手機優先、參考 Google Home／Hue 的房間方塊，
 這個介面刻意偏離 shosho-design 的「不用卡片」規則（他看過、同意這個方向）。
+- **修修 12/20 實際用過後的要求**：首頁房間方塊**不要能直接拖動調亮度**（很容易誤觸）——點方塊進房間頁才調；
+  方塊上只留電源鈕。首頁**不要放「開關與遙控器」清單**（他看不懂、覺得沒意義）。之後改介面別把這兩個加回來。
 - **部署權限**：nakama 的 `.claude/settings.json` deny 了 scp／rsync。2026-12-20 修修同意我用 ssh 直接寫 NAS 上
   `/volume1/homes/Shosho/homeassistant` 這個資料夾（放面板檔、改設定檔），**只限這個資料夾**；其他地方仍不能用 ssh 繞過傳檔限制。
 
