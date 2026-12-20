@@ -90,7 +90,7 @@ Nakama 目前 `_conn: Optional[sqlite3.Connection]` 是 module singleton，這�
 - 欄位讀成 `None`，Pydantic 丟 `ValidationError`（448 次）
 - `IndexError: tuple index out of range`（32 次）
 
-**修法**：`shared/state.py` 的 `_get_conn()` 建連線時加 `cached_statements=0`（PR #1527；本節寫入時該 PR 還沒合併，以 `_get_conn()` 的實際內容為準）。代價實測：單次 SELECT 2.7 → 5.1 µs，INSERT + commit 約 12 → 13.5 µs。
+**修法**：`shared/state.py` 的 `_get_conn()` 建連線時加 `cached_statements=0`（PR #1527，2026-12-20 合併）。代價實測：單次 SELECT 2.7 → 5.1 µs，INSERT + commit 約 12 → 13.5 µs。
 
 **正式環境什麼時候會撞**：
 
