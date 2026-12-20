@@ -56,10 +56,14 @@ metadata:
 - **授權**：`ha_xiaomi_home` 只授權搭配 Home Assistant 使用，不可拆出來做自己的 App／Web 服務。
   自製介面要接 Home Assistant 的 WebSocket API，不能直接用小米的程式碼。
 
-**自製介面（2026-12-20 上線）**：HA 的自訂面板（`panel_custom`，側邊欄「燈光」，網址 `/lights`），
-原始碼在 **`E:\home-lights`**＝私人 repo **`shosho-chang/home-lights`**（main；單檔 `home-lights-panel.js`、
-本機模擬 `dev/`、README 有部署步驟）。改面板走這個 repo，不放 nakama。部署到 NAS `config/www/home-lights/`，`configuration.yaml` 有 `panel_custom` 段
-（改前備份 `configuration.yaml.bak-20261220`）；改版要把 `module_url` 的 `?v=` 加一。
+**自製介面（2026-12-20 上線）**：HA 的「燈光」**儀表板**（網址 `/home-lights`，panel 檢視、卡片 `custom:home-lights-card`），
+**已設成 HA 預設首頁**（App、瀏覽器一打開就是它；總覽因此不在側邊欄）。原本的 `panel_custom`（`/lights`）已拿掉——
+自訂面板不能設成預設首頁，所以改包成卡片。原始碼在 **`E:\home-lights`**＝私人 repo **`shosho-chang/home-lights`**
+（main；單檔 `home-lights-panel.js`、本機模擬 `dev/`、README 有部署與還原步驟）。改介面走這個 repo，不放 nakama。
+部署：檔案放 NAS `config/www/home-lights/`，由 Lovelace 資源 `/local/home-lights/home-lights-panel.js?v=N` 載入；**改版要把 `?v=` 加一**，不用重啟。
+同日整理：小米整合 1010 個用不到的實體設成隱藏（只留燈、遙控器事件、遙控器電量 53 個）、刪掉空的「廚房」「臥室」區域。
+HA 2026 也有內建的「燈光」頁（總覽摘要卡點進去的），跟這個同名不同物，修修搞混過。
+HA 內建「總覽 › 區域」是一盞一盞的格子：只調 4 盞中的 1 盞，修修看不出變化，以為壞了；整間一起調才看得出來。
 設計稿（Design canvas）：https://claude.ai/artifact/Js9JNixx7VecQS3ZnsFBAK。修修選手機優先、參考 Google Home／Hue 的方塊＋拖動調亮度，
 這個介面刻意偏離 shosho-design 的「不用卡片」規則（他看過、同意這個方向）。
 - **部署權限**：nakama 的 `.claude/settings.json` deny 了 scp／rsync。2026-12-20 修修同意我用 ssh 直接寫 NAS 上
