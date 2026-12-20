@@ -81,7 +81,32 @@ def test_fb_post_is_listed_with_the_rest_once_the_miners_have_run(episode, capsy
     (root / "repurpose" / "fb.md").write_text("EP??｜來賓：標題\n", encoding="utf-8")
     module.report(root)
     out = capsys.readouterr().out
-    assert "FB 貼文　草稿在審核頁" in out and "FB 宣傳貼文" not in out
+    assert "FB 貼文　草稿在審核頁，等他定稿" in out and "FB 宣傳貼文" not in out
+
+
+def test_carousel_waits_for_the_final_post(episode, capsys, monkeypatch):
+    """修修 2026-12-20：「Carousel 就等我看過貼文再做」。貼文定稿之前不派 carousel。"""
+    from thousand_sunny import social_post_review as spr
+
+    module, root = episode
+    monkeypatch.setattr(module, "_candidates", lambda hl: {"long": 3, "short": 3})
+    (root / "repurpose").mkdir()
+    (root / "repurpose" / "fb.md").write_text("EP??｜來賓：標題\n", encoding="utf-8")
+
+    module.report(root)
+    out = capsys.readouterr().out
+    assert "carousel　等貼文定稿" in out and "carousel 文案" not in out
+
+    spr.finalize(root)
+    module.report(root)
+    out = capsys.readouterr().out
+    assert "FB 貼文　已定稿" in out
+    assert out.index("## 下一步") < out.index("carousel 文案") and ".final/fb.md" in out
+
+    (root / "repurpose" / "fb.md").write_text("EP??｜來賓：改過的標題\n", encoding="utf-8")
+    module.report(root)
+    out = capsys.readouterr().out
+    assert "定稿後改過" in out and "carousel 文案" not in out
 
 
 def test_full_upload_render_comes_before_packaging(episode, capsys):

@@ -7,7 +7,9 @@ description: >
   or diagnose the podcast pipeline.
   **也用在他說「定稿了」「完整版定稿」「這集可以了」「這集 OK 了」的時候**——
   那句話是派工令（見 S8F），不是閒聊：完整版剪定之後他不按按鈕，直接講一句，
-  就要開始平行派工（三長三短＋carousel），不要回問「要開始了嗎」。
+  就要開始平行派工（三長三短），不要回問「要開始了嗎」。
+  **也用在他說「貼文定稿了」「貼文好了」的時候**——那是 carousel 的派工令
+  （carousel 只從他定稿的 FB 貼文做，見〈carousel 這一條的入口〉）。
   也用在「幫我寫這集的 intro／outro（草稿）」——規則在 references/intro-outro-draft.md。
   也用在他說「剪好了」「正片剪好了」的時候——那是 S7 停點結束（還不是核准）：
   我接著剪片頭片尾、配音樂、上字幕，標題同時開工（見〈S7 停點〉）。
@@ -935,7 +937,8 @@ Resolve 讀 Master timeline，不改任何東西，但 Resolve 一次只能做�
 3. `/social-post`：寫稿、四道檢查、寫進 `repurpose/fb.md`。
 
 **全程不問他**：不問主軸、不問要不要看草稿。做到貼文出現在 `/bridge/social-post/<集數資料夾名>`
-為止，集數頁「FB 宣傳貼文」那一列會變成輪到他。要發的圖也在那一頁選：定稿封面、他與來賓各三張
+為止，集數頁「FB 宣傳貼文」那一列會變成輪到他。他在那一頁讀完、改完按「定稿」，carousel 才開工
+（修修 2026-12-20：「Carousel 就等我看過貼文再做」）。要發的圖也在那一頁選：定稿封面、他與來賓各三張
 原始機位的全圖（S0.1 挑好的表情格）、他放在集數資料夾最上層的合照都會自己出現，不用另外準備，
 也不要去搬他的照片。排在封存之後而不是「剪好了」那一刻，是因為逐字稿與出處檢查都要對封存後的
 `master.srt`——他剪掉的話不能被引用。
@@ -1161,6 +1164,8 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  ├─【description 落檔就派·平行】FB 宣傳貼文 —— 一路跑到審核頁，中間不要停下來問
  │     run_transcript_prose → social-brief（主軸從片頭講稿取）→ social-post（四道檢查）
  │     ⇒ 到 `/bridge/social-post/<集數資料夾名>` **為止**；主軸、要發哪幾張圖，他在那一頁看和選
+ │     ■ 他在那一頁按「定稿」→ carousel（`skills/ig-cards/SKILL.md`，從 `repurpose/.final/fb.md` 做）
+ │       定稿不是停點：他按了、說一句「貼文定稿了」，或下一次跑 episode_fanout_status 看到就派
  │
  ├─ [第二批·序列·Resolve] publish_prep.py --cut full
  │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）
@@ -1188,11 +1193,11 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  ▼
  [序列] 邊界打磨 → --materialize（Resolve，單執行緒）
  │
- ├─【平行準備】6 支 cut 的語意工作 ＋ carousel
+ ├─【平行準備】6 支 cut 的語意工作
  │     長片：**ADR-066**（`run_finished_cut_production.py --semantic-worker handoff`）
  │           手冊＝`longform-cut/SKILL.md`。⛔ 不是 `podcast_highlight_visual_orchestrator.py`
  │     短片：緊湊化複審／字卡企劃／素材選型（`shortform-director` / `shortform-dp`）
- │     carousel：見 `skills/ig-cards/SKILL.md`（不是 `.claude/skills/ig-cards/`，那只是入口）
+ │     carousel 不在這一批：它等 FB 貼文定稿（見上面貼文那一條），跟選段、精華都沒有先後關係
  │  【序列上軌】每一支輪流進 Resolve
  ▼
 ■ 停點 2：他在 Resolve timeline 上看六支，用自然語言講要改什麼
@@ -1246,8 +1251,15 @@ Packaging Gate 去 review 嗎？Packaging Gate 上沒看到啊」。他的原話
 
 canonical workflow 在 **`skills/ig-cards/SKILL.md`**（`.claude/skills/ig-cards/` 只是一頁入口）。
 
-前置只有兩樣：`transcript_prose.md`（唯一證據來源，每一筆 `evidence[]` 含 `t0`/`t1` 都以
-SHA-256 綁它）與 `packaging/cutouts/*.png`。`social_brief.md` 可有可無。
+前置三樣：`transcript_prose.md`（唯一證據來源，每一筆 `evidence[]` 含 `t0`/`t1` 都以
+SHA-256 綁它）、`packaging/cutouts/*.png`，以及他定稿的 FB 貼文 `repurpose/.final/fb.md`。
+
+**等貼文定稿才做**（修修 2026-12-20：「Carousel 製作的 base 就是我們的社群貼文，只是把它精簡
+圖像化而已」「Carousel 就等我看過貼文再做」）。定稿＝他在 `/bridge/social-post/<集數資料夾名>`
+按了「定稿」而且之後沒再改，或標記了已發布。`episode_fanout_status.py` 只在這時候才列 carousel；
+總覽的圖卡那一格在這之前顯示「等貼文定稿」。頁面顯示「定稿後改過」就再等他按一次，兩版都不要拿。
+貼文決定圖卡講什麼（封面、hook、每個重點、引句、CTA 怎麼對，見 ig-cards 第 2 步的對照表），
+逐字稿證明它。按下定稿不會自己開工：要他說一句，或下一個跑這集的 session 在派工清單上看到。
 
 ```powershell
 E:\nakama\.venv-v2\Scripts\python.exe scripts\run_podcast_carousel.py "<episode>" --copy-spec "<episode>/ig-carousel/editorial/rNNN/copy_spec.v1.json" --panel-result "<episode>/ig-carousel/editorial/rNNN/panel_result.v1.json" --template-dir <template-dir>

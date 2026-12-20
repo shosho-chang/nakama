@@ -1,12 +1,15 @@
 """Bridge — FB 宣傳貼文審核頁（修修 2026-12-06）。
 
-一集 podcast 的 FB 宣傳貼文：讀草稿、直接改、看自己改了哪裡、複製去貼、標記已發布。
+一集 podcast 的 FB 宣傳貼文：讀草稿、直接改、看自己改了哪裡、定稿、複製去貼、標記已發布。
 入口是 Project 頁「產出」的那一列與專案總覽的「社群貼文」那一格
 （``thousand_sunny.episode_deliverables.fb_post`` 的 ``href``）。
 
-- ``GET  /bridge/social-post/{episode}``        — 審核頁
-- ``POST /bridge/social-post/{episode}/save``   — 把改過的草稿寫回 ``repurpose/fb.md``
-- ``POST /bridge/social-post/{episode}/mark``   — 標記／取消標記已發布（可附貼文網址）
+- ``GET  /bridge/social-post/{episode}``           — 審核頁
+- ``POST /bridge/social-post/{episode}/save``      — 把改過的草稿寫回 ``repurpose/fb.md``
+- ``POST /bridge/social-post/{episode}/finalize``  — 定稿：現在這版存成 ``repurpose/.final/fb.md``，
+                                                     IG Carousel 從這一版做（修修 2026-12-20）
+- ``POST /bridge/social-post/{episode}/mark``      — 標記／取消標記已發布（可附貼文網址）；
+                                                     標記時也順手定稿
 
 發布本身還是手貼（FB 文字貼文沒有接 API）；這頁不對外送任何東西。
 集數資料夾在桌機 G 槽（``PODCAST_EPISODES_ROOT``），所以只有本機 Bridge 開得出內容。
@@ -76,6 +79,7 @@ _ERRORS = {
         "草稿在你打開這頁之後被改過，這次沒有存進去。"
         "下面留著你剛才改的內容——先複製起來，重新整理後再貼回去。"
     ),
+    "final_conflict": "草稿在你打開這頁之後被改過，這次沒有定稿。重新整理看過再定稿。",
     "empty": "內容是空的，沒有存。",
     "missing": "找不到草稿檔（repurpose/fb.md），沒有存。",
     "published": "這篇已經標記發布，草稿鎖住了。要再改請先取消標記。",
@@ -83,6 +87,7 @@ _ERRORS = {
     "mark": "標記沒有寫進去——集數資料夾現在寫不了。",
     "write": "沒有存成功——檔案可能正被別的程式佔用，請再按一次儲存。",
 }
+_SAVED = {"final": "已定稿，IG 圖卡會照這一版做。"}
 
 
 def _episode_dir(episode: str) -> Optional[Path]:
@@ -145,6 +150,7 @@ def _render(
         "diff": spr.Diff(),
         "brief": None,
         "published": None,
+        "final_state": spr.NOT_FINAL,
         "unsaved": unsaved,
         "images_boot": None,
     }
@@ -164,6 +170,7 @@ def _render(
     ctx["draft"] = draft
     if draft is not None:
         ctx["diff"] = spr.diff(spr.read_baseline(episode_dir), draft.text)
+        ctx["final_state"] = spr.final_state(episode_dir, draft.text)
     ctx["brief"] = spr.read_brief(episode_dir, render_markdown)
     try:
         ctx["images_boot"] = _images_boot(episode, episode_dir)
@@ -195,7 +202,7 @@ async def social_post_page(
         episode,
         episode_dir,
         error_msg=_ERRORS.get(err, ""),
-        saved_msg="已儲存。" if saved else "",
+        saved_msg=_SAVED.get(saved, "已儲存。") if saved else "",
         status_code=200 if episode_dir is not None else 404,
     )
 
@@ -234,6 +241,29 @@ async def social_post_save(
         logger.exception("social post save failed: %s", episode_dir)
         return RedirectResponse(f"{back}?err=write", status_code=303)
     return RedirectResponse(f"{back}?saved=1", status_code=303)
+
+
+@page_router.post("/{episode}/finalize")
+async def social_post_finalize(
+    episode: str,
+    base_sha: str = Form(""),
+    nakama_auth: str | None = Cookie(None),
+):
+    if not check_auth(nakama_auth):
+        return _login(episode)
+    episode_dir = _episode_dir(episode)
+    if episode_dir is None:
+        raise HTTPException(status_code=404, detail="episode not found")
+    back = _page_url(episode)
+    try:
+        spr.finalize(episode_dir, base_sha)
+    except spr.SaveError as error:
+        code = "final_conflict" if error.code == "conflict" else error.code
+        return RedirectResponse(f"{back}?err={code}", status_code=303)
+    except OSError:
+        logger.exception("social post finalize failed: %s", episode_dir)
+        return RedirectResponse(f"{back}?err=write", status_code=303)
+    return RedirectResponse(f"{back}?saved=final", status_code=303)
 
 
 @page_router.post("/{episode}/mark")

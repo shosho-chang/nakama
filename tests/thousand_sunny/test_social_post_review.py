@@ -185,6 +185,37 @@ class TestSave:
         assert spr.read_baseline(episode) is None
 
 
+class TestFinal:
+    """定稿：Carousel 從這一版做（修修 2026-12-20「Carousel 就等我看過貼文再做」）。"""
+
+    @pytest.fixture
+    def episode(self, tmp_path: Path) -> Path:
+        d = tmp_path / EP
+        _write(d / "repurpose" / "fb.md", DRAFT)
+        return d
+
+    def test_finalize_snapshots_the_draft_and_an_edit_reopens_it(self, episode):
+        assert spr.final_state(episode) == spr.NOT_FINAL
+        spr.finalize(episode, spr.sha(DRAFT))
+        assert spr.read_final(episode) == DRAFT
+        assert spr.final_state(episode) == spr.FINAL
+        spr.save_draft(episode, DRAFT + "多一段\n", spr.sha(DRAFT))
+        assert spr.final_state(episode) == spr.CHANGED
+        assert spr.read_final(episode) == DRAFT  # 舊的定稿留著，直到他再按一次
+
+    def test_stale_page_cannot_finalize_a_version_he_did_not_see(self, episode):
+        _write(episode / "repurpose" / "fb.md", "skill 剛重寫的新版\n")
+        with pytest.raises(spr.SaveError) as error:
+            spr.finalize(episode, spr.sha(DRAFT))
+        assert error.value.code == "conflict"
+        assert spr.read_final(episode) is None
+
+    def test_no_draft_no_final(self, tmp_path):
+        with pytest.raises(spr.SaveError) as error:
+            spr.finalize(tmp_path)
+        assert error.value.code == "missing"
+
+
 class TestMarkLinks:
     def test_link_is_kept_with_the_mark_and_dropped_with_it(self, tmp_path):
         ed.write_mark(tmp_path, "spotify", True)
@@ -303,6 +334,31 @@ class TestPage:
 
         client.post(_url(EP, "/mark"), data={"done": "0"})
         assert ed.read_marks(episode) == {} and ed.read_mark_links(episode) == {}
+
+    def test_finalize_from_the_page(self, client, episode):
+        html = client.get(_url(EP)).text
+        assert "data-spr-final>定稿<" in html
+        r = client.post(_url(EP, "/finalize"), data={"base_sha": spr.sha(DRAFT)})
+        assert r.status_code == 303 and r.headers["location"].endswith("?saved=final")
+        assert spr.read_final(episode) == DRAFT
+        html = client.get(_url(EP) + "?saved=final").text
+        assert "已定稿" in html and "data-spr-final>" not in html
+        # 定稿後再改：定稿鈕回來
+        edited = DRAFT.replace("滑到焦慮", "滑到很焦慮")
+        client.post(_url(EP, "/save"), data={"content": edited, "base_sha": spr.sha(DRAFT)})
+        html = client.get(_url(EP)).text
+        assert "data-spr-final>定稿<" in html and "定稿後改過" in html
+
+    def test_finalize_on_a_stale_page_is_refused(self, client, episode):
+        _write(episode / "repurpose" / "fb.md", "skill 剛重寫的新版\n")
+        r = client.post(_url(EP, "/finalize"), data={"base_sha": spr.sha(DRAFT)})
+        assert r.headers["location"].endswith("?err=final_conflict")
+        assert spr.read_final(episode) is None
+        assert "這次沒有定稿" in client.get(_url(EP) + "?err=final_conflict").text
+
+    def test_publishing_also_finalizes(self, client, episode):
+        client.post(_url(EP, "/mark"), data={"done": "1", "url": ""})
+        assert spr.read_final(episode) == DRAFT
 
     def test_mark_without_link_is_fine_and_bad_link_is_refused(self, client, episode):
         r = client.post(_url(EP, "/mark"), data={"done": "1", "url": "not a url"})

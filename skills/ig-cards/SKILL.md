@@ -9,21 +9,34 @@ Anchor production and correction at Content Pipeline Stage 5 (製作). Enter Sta
 
 ## Non-negotiable boundaries
 
-- Use the cleaned transcript as the factual source. Optional briefs may guide selection, but template text is placeholder only and must never become output copy.
+- The FB post that 修修 finalized decides what the carousel says; the cleaned transcript remains the only factual source. Template text is placeholder only and must never become output copy.
 - Run the workflow with the current Claude Code or Codex agent. Do not call external LLM APIs, provider-backed copy generation, or a hidden/implicit provider.
 - Never treat Human Approve as Publish. Approve records approval only and returns the explicit Stage 6 page; publishing requires a separate user-created job.
 - Keep books, health-information carousels, and other future social templates outside this skill.
 
 ## Produce a revision
 
-1. Resolve one episode directory. Require `transcript_prose.md` and `packaging/cutouts/*.png`; accept `social_brief.md` as optional editorial direction. `transcript_prose.md` is the sole evidence source — every `evidence[]` entry, including `t0`/`t1`, binds to it by SHA-256. (Corrected 2026-09-10: this step used to also require `transcript.srt`, which no carousel code path reads and which current episodes do not produce — the timing authority is the Editorial Master's `editorial-master/v1/master.srt`, and `transcript_prose.md` is derived from it.)
-2. Read the complete transcript and create one evidence-materialised `PodcastCarouselCopySpecV1`. Preserve evidence IDs, timestamps, speakers, and contiguous source spans for every visible claim. Write the prose against [`references/copy-voice.md`](references/copy-voice.md), not from default model style.
+1. Resolve one episode directory. Require `transcript_prose.md`, `packaging/cutouts/*.png`, and the finalized FB post `repurpose/.final/fb.md`. `transcript_prose.md` is the sole evidence source — every `evidence[]` entry, including `t0`/`t1`, binds to it by SHA-256. (Corrected 2026-09-10: this step used to also require `transcript.srt`, which no carousel code path reads and which current episodes do not produce — the timing authority is the Editorial Master's `editorial-master/v1/master.srt`, and `transcript_prose.md` is derived from it.)
+
+   **Wait for the finalized post** (修修 2026-12-20: 「Carousel 製作的 base 就是我們的社群貼文，只是把它精簡圖像化而已」, 「Carousel 就等我看過貼文再做」). The post is final when he pressed 定稿 on `/bridge/social-post/<episode-folder>` and `repurpose/fb.md` still equals `repurpose/.final/fb.md`, or when he marked it published. `python scripts/episode_fanout_status.py <episode-dir>` lists the carousel only then, and the project overview shows `等貼文定稿` until then. If the page shows `定稿後改過`, he edited after finalizing: wait for him to finalize again; do not build from either version. Never press 定稿 for him. Pressing it does not start this skill — the session running the episode starts it when he says the post is final or when the fan-out status lists it.
+2. Read the finalized post in full, then the complete transcript, and create one evidence-materialised `PodcastCarouselCopySpecV1` with `editorial_direction_path` set to `repurpose/.final/fb.md`. The post decides what the carousel says; the transcript proves it. Map the post's blocks (numbering from `.claude/skills/social-post/SKILL.md`, step 3):
+
+   | Post | Carousel |
+   |---|---|
+   | [0] title line | cover `headline` |
+   | [1] the opening promise — what he most wanted to learn | hook `question` |
+   | each [2] `▍` heading and its body, in order | one point each: `headline` and `body` |
+   | the one verbatim guest quote in the body | quote `text` (variant rule below) |
+   | [4] the closing `如果你也…` line | CTA `episode_topic` |
+   | [3] and [4] `▍` headings | not points: they tell what happened later, not an answer to the promise |
+
+   Compress, do not re-select: a card says less than its block, never something the block does not say. Do not add a point the post lacks or drop one it has; if a [2] block cannot become one card, report that rather than reshaping the arc. Every visible claim still binds to contiguous transcript evidence — if a post sentence has no transcript span, leave it off the card and report it. The post's placeholders (`EP??`, `【連結待補】`) never reach a card. The `⛔ 不要碰` table in `social_brief.md`, when present, still applies. Preserve evidence IDs, timestamps, speakers, and contiguous source spans for every visible claim. Write the prose against [`references/copy-voice.md`](references/copy-voice.md), not from default model style.
 3. Build one Episode Highlight Arc with this exact sequence:
 
    `cover → one hook → ordered points → quote → CTA`
 
-   Do not add a Re-hook. The single Hook must establish a payoff that every ordered point answers. Select the number of points from the episode rather than a fixed count, up to 20 total pages. Before review, run a page-by-page semantic entailment check: preserve the original subject, stance, and causal direction; do not invent anxiety, motivation, or causality.
-4. Blind-dispatch three independent subagents with the Copy Spec and transcript but no other review output:
+   Do not add a Re-hook. The single Hook must establish a payoff that every ordered point answers — the post's [1] promise and its [2] blocks already do; keep their order. The number of points is the number of [2] blocks, up to 20 total pages. Before review, run a page-by-page semantic entailment check: preserve the original subject, stance, and causal direction; do not invent anxiety, motivation, or causality.
+4. Blind-dispatch three independent subagents with the Copy Spec, the finalized post, and the transcript but no other review output. The post's selection and order are his decision: a lens may flag a card that drifts from its block or from the transcript, but a finding that asks for a different point, a different order, or a different hook is out of scope — report it to him instead of applying it.
 
    - IG Audience
    - Episode Editorial

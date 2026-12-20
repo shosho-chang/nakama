@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 {# ── FB 宣傳貼文審核頁（修修 2026-12-06）──────────────────────────────────────
-   一集的 FB 宣傳貼文：讀草稿、直接改、看自己改了哪裡、複製去貼、標記已發布。
+   一集的 FB 宣傳貼文：讀草稿、直接改、看自己改了哪裡、定稿、複製去貼、標記已發布。
+   定稿那一版（repurpose/.final/fb.md）是 IG 圖卡的上游（修修 2026-12-20）。
    左欄是貼文本身，右欄是狀態與動作（往下捲時跟著走），下面是寫之前對過的方向。
    元件沿用 Project 頁的產出列（.pjd-who／.pjd-dl-trk／.pjd-dl-tab）與 Bridge 共用的
    .sho-btn、dialog.action-modal；這頁自己的樣式在 bridge-social-post.css（.spr-*）。
@@ -62,11 +63,18 @@
           <div data-spr-missing-row{{ ' hidden' if not draft.missing }}><dt>待補</dt><dd class="spr-warn" data-spr-missing>{{ draft.missing | join('・') }}</dd></div>
         </dl>
 
+        {% set can_final = not published and final_state != 'final' %}
         <div class="spr-acts">
           {% if not published %}
             <button class="sho-btn" type="submit" form="spr-save" data-spr-save{{ ' hidden' if unsaved is none }}>儲存</button>
           {% endif %}
-          <button class="sho-btn{{ ' sho-btn--ghost' if unsaved is not none }}" type="button" data-spr-copy>複製全文</button>
+          {% if can_final %}
+            <form method="post" action="/bridge/social-post/{{ episode | urlencode }}/finalize">
+              <input type="hidden" name="base_sha" value="{{ draft.sha }}">
+              <button class="sho-btn" type="submit" data-spr-final{{ ' hidden' if unsaved is not none }}>定稿</button>
+            </form>
+          {% endif %}
+          <button class="sho-btn{{ ' sho-btn--ghost' if unsaved is not none or can_final }}" type="button" data-spr-copy>複製全文</button>
           {% if published %}
             <form method="post" action="/bridge/social-post/{{ episode | urlencode }}/mark">
               <input type="hidden" name="done" value="0">
@@ -252,6 +260,7 @@
     var saved = root.hasAttribute('data-spr-unsaved') ? null : text.value;
     var save = q('[data-spr-save]');
     var copy = q('[data-spr-copy]');
+    var fin = q('[data-spr-final]');
 
     function fit() { text.style.height = 'auto'; text.style.height = text.scrollHeight + 2 + 'px'; }
     function count() {
@@ -266,8 +275,9 @@
       if (row && cell) { row.hidden = !miss.length; cell.textContent = miss.join('・'); }
       var dirty = v !== saved;
       if (save) save.hidden = !dirty;
-      // 有沒存的修改時，主要動作讓給「儲存」
-      if (copy) copy.classList.toggle('sho-btn--ghost', dirty);
+      // 定稿的是存好的那一版：有沒存的修改時先存，主要動作讓給「儲存」；還沒定稿時讓給「定稿」
+      if (fin) fin.hidden = dirty;
+      if (copy) copy.classList.toggle('sho-btn--ghost', dirty || !!fin);
     }
     text.addEventListener('input', function () { fit(); count(); });
     window.addEventListener('resize', fit);
