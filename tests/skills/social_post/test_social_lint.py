@@ -72,10 +72,12 @@ def test_first_person_post_passes_the_person_check():
     assert not any("第一人稱" in m or "／千字" in m for _lv, m in results)
 
 
-def test_sparse_i_warns():
+def test_sparse_i_is_not_flagged():
+    """修修 2026-12-20：貼文裡的「我」只有開頭的關係與他問的問題，比他的真貼文少是對的。
+    所以只擋「全篇沒有我」，不再對密度發 WARN。"""
     once = FIRST_PERSON.replace("我覺得", "覺得").replace("比我", "比")
-    text = _post([once] + _filler(23, THIRD_PERSON))
-    assert any("／千字" in m for m in _messages(text, "WARN"))
+    results = lint.check(_post([once] + _filler(23, THIRD_PERSON)), platform="fb", source=None)
+    assert not any("第一人稱" in m or "／千字" in m for _lv, m in results)
 
 
 def test_dialogue_replay_warns():
