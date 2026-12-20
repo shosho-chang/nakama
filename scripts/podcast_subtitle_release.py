@@ -4,12 +4,30 @@
 The runner is deliberately independent from the legacy deep-checkpoint module.
 It consumes sealed evidence,
 freshly replays the two text audits plus arbitration, verifies dual-ASR coverage
-for every major-risk component, and commits a release plus Stage 5 handoff.
+for the unresolved components, and commits a release plus Stage 5 handoff.
+
+Two audio adjudication versions coexist (ADR-063 amendment 2026-12-04):
+
+- v1 (``memo-dual-audit-release-v1``): only major-risk components get audio and
+  a candidate is accepted on exact text equality.  Already-finished episodes
+  keep replaying through this path unchanged.
+- v2 (``memo-dual-audit-release-v2``): every unresolved component gets Faster +
+  Qwen audio, both engines are compared through a Simplified-to-Traditional
+  tolerant match, and Memo text that no source supports is kept but flagged for
+  human review instead of shipping silently.  Requests without an
+  ``audio_reading`` input (the one finished 2026-12-04 v2 episode) replay here.
+- v3 (``memo-dual-audit-release-v3``, default for new episodes): the same v2 audio
+  decisions plus (a) a flagged single-cue item shows its dual-ASR-closest audit
+  candidate instead of the known-wrong Memo text (still marked for review), and
+  (b) Reader C — an agent that reads every non-accepted component with both
+  engines' full clip transcripts — may replace the text, but only at ``high``
+  confidence and only when at least one engine actually heard the reading.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import importlib.metadata
 import io
@@ -62,6 +80,12 @@ MAJOR_AUDIO_PLAN_CONTRACT = "podcast-subtitle-memo-dual-audit-major-audio-plan-v
 MAJOR_ASR_RUN_CONTRACT = "podcast-subtitle-memo-dual-audit-major-asr-run-v1"
 DEFAULT_MAJOR_AUDIO_PLAN = "subtitle-work/memo-dual-audit-v1/major-audio/plan.json"
 POLICY_VERSION = "memo-dual-audit-release-v1"
+POLICY_VERSION_V2 = "memo-dual-audit-release-v2"
+POLICY_VERSION_V3 = "memo-dual-audit-release-v3"
+AUDIO_READING_CONTRACT = "podcast-subtitle-memo-dual-audit-audio-reading-v1"
+AUDIO_READING_INPUT_CONTRACT = "podcast-subtitle-memo-dual-audit-audio-reading-input-v1"
+DEFAULT_AUDIO_READING_INPUT = "subtitle-work/memo-dual-audit-v1/audio-reading-input.json"
+AUDIO_READING_NEIGHBOUR_RADIUS = 3
 
 _REQUIRED_INPUT_ROLES = (
     "normalized_audio",
@@ -81,6 +105,10 @@ _REQUIRED_INPUT_ROLES = (
     "unresolved_components",
     "audio_decisions",
 )
+# Optional request roles.  A request that declares ``audio_reading`` is a v3
+# release and must wait for Reader C; one that does not replays as v1/v2.
+_OPTIONAL_INPUT_ROLES = ("audio_reading",)
+_ALL_INPUT_ROLES = (*_REQUIRED_INPUT_ROLES, *_OPTIONAL_INPUT_ROLES)
 
 _PHASE_ROLES = (
     ("awaiting_normalized_audio", _REQUIRED_INPUT_ROLES[:2]),
@@ -88,6 +116,7 @@ _PHASE_ROLES = (
     ("awaiting_text_audits", _REQUIRED_INPUT_ROLES[6:8]),
     ("awaiting_arbitration", _REQUIRED_INPUT_ROLES[8:15]),
     ("awaiting_major_dual_asr", _REQUIRED_INPUT_ROLES[15:]),
+    ("awaiting_audio_reading", _OPTIONAL_INPUT_ROLES),
 )
 
 _AUDIO_DECISIONS = frozenset({"accept_replacement", "retain_memo_original"})
@@ -99,6 +128,67 @@ _AUDIO_REASON_CODES = frozenset(
         "dual_asr_unresolved",
     }
 )
+# v2: one fixed reason per decision, so a decision can never carry a stale reason.
+_AUDIO_V2_REASON_BY_DECISION = {
+    "accept_replacement": "dual_asr_consensus",
+    "flag_for_review": "memo_unsupported",
+    "retain_memo_original": "dual_asr_conflict",
+}
+# v3 adds the Reader C decision; the other three keep their v2 meaning.
+_AUDIO_V3_REASON_BY_DECISION = {
+    "accept_replacement": "dual_asr_consensus",
+    "accept_audio_reading": "reader_high_confidence",
+    "flag_for_review": "memo_unsupported",
+    "retain_memo_original": "dual_asr_conflict",
+}
+_READING_CONFIDENCES = ("high", "medium", "low")
+# Hesitation characters that ASR engines and Memo transcribe inconsistently; they
+# carry no lexical content, so they never count for or against a reading.
+_ASR_FILLER_CHARACTERS = frozenset("嗯呃啊哦喔欸誒齁")
+
+RELEASE_POLICY_V1 = {
+    "primary_text_authority": "accepted Memo large-v2",
+    "text_correction": "two independent audits plus strict arbitration",
+    "major_risk_audio": "Faster plus Qwen dual-ASR evidence required",
+    "major_conflict": "retain Memo text",
+    "nonmajor_unresolved": "retain Memo text",
+}
+RELEASE_POLICY_V2 = {
+    "primary_text_authority": "accepted Memo large-v2",
+    "text_correction": "two independent audits plus strict arbitration",
+    "unresolved_audio": (
+        "Faster plus Qwen dual-ASR evidence required for every unresolved component"
+    ),
+    "audio_acceptance": (
+        "replace Memo only when both engines prefer the same audit candidate (s2tw tolerant match)"
+    ),
+    "memo_unsupported": (
+        "both audits flagged and neither engine supports Memo: keep Memo text, "
+        "flag for human review"
+    ),
+    "otherwise": "retain Memo text",
+}
+RELEASE_POLICY_V3 = {
+    "primary_text_authority": "accepted Memo large-v2",
+    "text_correction": "two independent audits plus strict arbitration",
+    "unresolved_audio": (
+        "Faster plus Qwen dual-ASR evidence required for every unresolved component"
+    ),
+    "audio_acceptance": (
+        "replace Memo only when both engines prefer the same audit candidate (s2tw tolerant match)"
+    ),
+    "audio_reading": (
+        "Reader C reads every component not accepted by dual-ASR; a high-confidence "
+        "single-cue reading replaces the text only when at least one engine's full clip "
+        "transcript heard it within tolerance and no farther than Memo (strictly closer, "
+        "unless that engine is outside Memo's own tolerance)"
+    ),
+    "memo_unsupported": (
+        "both audits flagged and neither engine supports Memo: show the audit candidate "
+        "closest to both engines (single cue; otherwise Memo) and flag for human review"
+    ),
+    "otherwise": "retain Memo text",
+}
 
 
 class SubtitleReleaseError(ValueError):
@@ -146,6 +236,7 @@ _DEFAULT_INPUT_PATHS = {
     "text_arbitration_ledger": ("subtitle-work/memo-dual-audit-v1/text-arbitration-ledger.json"),
     "unresolved_components": ("subtitle-work/memo-dual-audit-v1/unresolved-components.json"),
     "audio_decisions": "subtitle-work/memo-dual-audit-v1/audio-decisions.json",
+    "audio_reading": "subtitle-work/memo-dual-audit-v1/audio-reading.json",
 }
 
 
@@ -288,12 +379,16 @@ def load_request(path: Path) -> ReleaseRequest:
     if not isinstance(inputs, dict):
         raise SubtitleReleaseError("release request inputs must be an object")
     missing = set(_REQUIRED_INPUT_ROLES) - inputs.keys()
-    unknown = inputs.keys() - set(_REQUIRED_INPUT_ROLES)
+    unknown = inputs.keys() - set(_ALL_INPUT_ROLES)
     if missing:
         raise SubtitleReleaseError(f"release request missing inputs: {sorted(missing)}")
     if unknown:
         raise SubtitleReleaseError(f"release request has unknown inputs: {sorted(unknown)}")
-    refs = {role: _file_ref(inputs[role], label=f"inputs.{role}") for role in _REQUIRED_INPUT_ROLES}
+    refs = {
+        role: _file_ref(inputs[role], label=f"inputs.{role}")
+        for role in _ALL_INPUT_ROLES
+        if role in inputs
+    }
     _resolve(root, output_directory, label="output_directory")
     return ReleaseRequest(
         request_path=request_path,
@@ -302,6 +397,16 @@ def load_request(path: Path) -> ReleaseRequest:
         output_directory=output_directory,
         refs=refs,
     )
+
+
+def _request_roles(request: ReleaseRequest) -> tuple[str, ...]:
+    """Roles this request declares, in canonical phase order."""
+
+    return tuple(role for role in _ALL_INPUT_ROLES if role in request.refs)
+
+
+def _has_audio_reading(request: ReleaseRequest) -> bool:
+    return "audio_reading" in request.refs
 
 
 def _read_ref(request: ReleaseRequest, role: str) -> bytes:
@@ -320,7 +425,7 @@ def _read_ref(request: ReleaseRequest, role: str) -> bytes:
 
 def _missing_inputs(request: ReleaseRequest) -> list[str]:
     missing: list[str] = []
-    for role in _REQUIRED_INPUT_ROLES:
+    for role in _request_roles(request):
         path = _resolve(request.root, request.refs[role].path, label=role)
         ref = request.refs[role]
         if not path.is_file() or ref.sha256 is None or ref.size_bytes is None:
@@ -338,7 +443,15 @@ def init_request(
     episode_id: str,
     request_path: Path | None = None,
     overrides: Sequence[str] = (),
+    audio_reading: bool = True,
 ) -> Path:
+    """Write a resumable request.
+
+    ``audio_reading=True`` (default) declares the Reader C input, making the
+    episode a v3 release; ``False`` reproduces the pre-v3 role set for replaying
+    v1/v2 episodes.
+    """
+
     root = episode_root.resolve()
     if not root.is_dir():
         raise SubtitleReleaseError("episode root does not exist")
@@ -352,8 +465,13 @@ def init_request(
         if separator != "=" or role not in paths:
             raise SubtitleReleaseError("--path must use a known ROLE=RELATIVE_PATH")
         paths[role] = _relative_path(relative, label=f"--path {role}")
+    roles = _ALL_INPUT_ROLES if audio_reading else _REQUIRED_INPUT_ROLES
+    if not audio_reading and any(
+        override.partition("=")[0] == "audio_reading" for override in overrides
+    ):
+        raise SubtitleReleaseError("--path audio_reading needs a request with audio reading")
     inputs: dict[str, object] = {}
-    for role in _REQUIRED_INPUT_ROLES:
+    for role in roles:
         relative = paths[role]
         path = _resolve(root, relative, label=role)
         if path.is_file():
@@ -1075,7 +1193,894 @@ def _dual_asr_supported_candidate(
     return unique[0] if len(unique) == 1 else None
 
 
+# --- v2 tolerant dual-ASR adjudication (ADR-063 amendment 2026-12-04) -------------
+#
+# Both ASR engines answer in Simplified Chinese while Memo and the audit candidates
+# are Traditional, and Faster's coarse segments drag neighbouring words into the
+# target window.  v1's exact equality therefore never accepted anything (88 major
+# components across eight episodes, zero accepted).  v2 compares in one shared
+# Traditional space and lets the reading float anywhere inside the observation.
+
+
+@functools.lru_cache(maxsize=1)
+def _s2tw_converter() -> Any:
+    import opencc
+
+    # Character conversion only (s2tw), never phrase conversion (s2twp): phrase
+    # rewriting would change words, not just glyphs.
+    return opencc.OpenCC("s2tw")
+
+
+def _to_traditional(value: str) -> str:
+    return _s2tw_converter().convert(value)
+
+
+def _tolerant_normalize(value: str) -> str:
+    """s2tw → NFKC → casefold → drop whitespace, punctuation, symbols and fillers."""
+
+    converted = unicodedata.normalize("NFKC", _to_traditional(value)).casefold()
+    return "".join(
+        character
+        for character in converted
+        if not character.isspace()
+        and unicodedata.category(character)[0] not in {"P", "S"}
+        and character not in _ASR_FILLER_CHARACTERS
+    )
+
+
+def _semiglobal_edit_distance(pattern: str, text: str) -> int:
+    """Minimal Levenshtein distance between ``pattern`` and any substring of ``text``."""
+
+    previous = [0] * (len(text) + 1)  # free start anywhere in text
+    for row, pattern_character in enumerate(pattern, start=1):
+        current = [row] + [0] * len(text)
+        for column, text_character in enumerate(text, start=1):
+            current[column] = min(
+                previous[column] + 1,
+                current[column - 1] + 1,
+                previous[column - 1] + (pattern_character != text_character),
+            )
+        previous = current
+    return min(previous)  # free end anywhere in text
+
+
+def _asr_distance(reference: str, observation: str) -> int:
+    return _semiglobal_edit_distance(
+        _tolerant_normalize(reference), _tolerant_normalize(observation)
+    )
+
+
+def _match_tolerance(reference: str) -> int:
+    return max(1, len(_tolerant_normalize(reference)) // 4)
+
+
+def _engine_prefers_candidate(
+    candidate: str,
+    *,
+    memo: str,
+    candidates: Sequence[str],
+    observation: str,
+) -> bool:
+    """One engine prefers ``candidate`` over Memo and over every other candidate."""
+
+    # An engine that heard nothing has no opinion; a candidate that is nothing but
+    # fillers/punctuation would match any observation and is never evidence.
+    if not _tolerant_normalize(observation) or not _tolerant_normalize(candidate):
+        return False
+    distance = _asr_distance(candidate, observation)
+    return (
+        distance <= _match_tolerance(candidate)
+        and distance < _asr_distance(memo, observation)
+        and all(
+            distance < _asr_distance(other, observation)
+            for other in candidates
+            if other != candidate
+        )
+    )
+
+
+def _engine_supports_memo(*, memo: str, candidates: Sequence[str], observation: str) -> bool:
+    """One engine heard Memo strictly better than every candidate, within tolerance.
+
+    A tie is not support: when the engine is equally far from Memo and a candidate
+    it did not discriminate between them (2026-12-04 毛巾 cue 178: Taiwanese 看板
+    heard as 那邊行榜 is distance 3 from Memo 那天航班 *and* from 那個看板), so it
+    must not rescue a Memo reading both audits rejected.
+    """
+
+    if not _tolerant_normalize(observation):
+        return False
+    distance = _asr_distance(memo, observation)
+    return distance <= _match_tolerance(memo) and all(
+        distance < _asr_distance(candidate, observation) for candidate in candidates
+    )
+
+
+def _audit_flags(unresolved_item: Mapping[str, Any]) -> tuple[bool, bool]:
+    """(audit A flagged, audit B flagged) for one unresolved component."""
+
+    decision = unresolved_item.get("arbitration", unresolved_item)
+    if not isinstance(decision, dict):
+        raise SubtitleReleaseError("unresolved arbitration is malformed")
+    values = {field: decision.get(field) for field in ("a_proposals", "b_proposals", "b_risks")}
+    if any(not isinstance(value, list) for value in values.values()):
+        raise SubtitleReleaseError("unresolved audit flags are malformed")
+    return bool(values["a_proposals"]), bool(values["b_proposals"]) or bool(values["b_risks"])
+
+
+def _v2_component_decision(
+    unresolved_item: Mapping[str, Any],
+    *,
+    memo_text: str,
+    single_cue: bool,
+    faster_observation: str,
+    qwen_observation: str,
+) -> tuple[str, str, str | None]:
+    """Return ``(decision, reason_code, accepted_candidate)`` for one component."""
+
+    candidates = _audit_candidates(unresolved_item)
+    if single_cue:
+        for candidate in candidates:
+            if all(
+                _engine_prefers_candidate(
+                    candidate, memo=memo_text, candidates=candidates, observation=observation
+                )
+                for observation in (faster_observation, qwen_observation)
+            ):
+                return "accept_replacement", "dual_asr_consensus", candidate
+    a_flagged, b_flagged = _audit_flags(unresolved_item)
+    if (
+        a_flagged
+        and b_flagged
+        and not any(
+            _engine_supports_memo(memo=memo_text, candidates=candidates, observation=observation)
+            for observation in (faster_observation, qwen_observation)
+        )
+    ):
+        return "flag_for_review", "memo_unsupported", None
+    return "retain_memo_original", "dual_asr_conflict", None
+
+
+def _component_id(component: tuple[int, ...]) -> str:
+    return "cue-" + "-".join(str(number) for number in component)
+
+
+def _validated_dual_asr(
+    request: ReleaseRequest,
+    *,
+    evidence: Mapping[str, Any],
+    label: str,
+    component_id: str,
+    component: tuple[int, ...],
+    target_start_ms: int,
+    target_end_ms: int,
+    normalized_audio_sha256: str,
+    normalized_audio_size_bytes: int,
+) -> tuple[FileRef, dict[str, object], dict[str, object]]:
+    """Validate one component's shared clip plus Faster and Qwen evidence."""
+
+    _require_keys(evidence, label=label, required={"clip", "faster", "qwen"})
+    clip_ref, _ = _evidence_ref(request, evidence["clip"], label=f"{label}.clip")
+    results: dict[str, dict[str, object]] = {}
+    for family in ("faster", "qwen"):
+        results[family] = _validate_model_evidence(
+            request,
+            evidence[family],
+            label=f"{label}.{family}",
+            expected_family=family,
+            component_id=component_id,
+            component=component,
+            target_start_ms=target_start_ms,
+            target_end_ms=target_end_ms,
+            normalized_audio_sha256=normalized_audio_sha256,
+            normalized_audio_size_bytes=normalized_audio_size_bytes,
+        )
+    if any(result["clip"] != _ref_payload(clip_ref) for result in results.values()):
+        raise SubtitleReleaseError("dual-ASR evidence does not share exact clip")
+    return clip_ref, results["faster"], results["qwen"]
+
+
+@dataclass(frozen=True, slots=True)
+class _V2Component:
+    """One audio-decisions component after fresh dual-ASR replay."""
+
+    component: tuple[int, ...]
+    component_id: str
+    major_risk: bool
+    decision: str
+    accepted: str | None
+    memo_text: str
+    start_ms: int
+    end_ms: int
+    clip: dict[str, object]
+    faster: dict[str, object]
+    qwen: dict[str, object]
+    unresolved: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class _V2Replay:
+    cues: list[Any]
+    cue_text: dict[int, str]
+    major: dict[tuple[int, ...], Mapping[str, Any]]
+    nonmajor: dict[tuple[int, ...], Mapping[str, Any]]
+    components: tuple[_V2Component, ...]
+
+
+def _replay_audio_decisions_v2(
+    request: ReleaseRequest,
+    *,
+    ledger: Mapping[str, Any],
+    text_srt: bytes,
+    unresolved_raw: bytes,
+    normalized_audio_sha256: str,
+    normalized_audio_size_bytes: int,
+) -> _V2Replay:
+    """Validate v2 audio decisions and re-derive every decision from evidence."""
+
+    cues = _parse_srt(text_srt)
+    cue_text = {cue.number: cue.text for cue in cues}
+    major, nonmajor = _unresolved_population(unresolved_raw, cue_count=len(cues))
+    population = {**major, **nonmajor}
+    _require_keys(
+        ledger,
+        label="audio decisions",
+        required={
+            "schema_version",
+            "contract",
+            "policy_version",
+            "episode_id",
+            "source_srt_sha256",
+            "source_unresolved_sha256",
+            "components",
+        },
+    )
+    if (
+        ledger["schema_version"] != 2
+        or ledger["contract"] != AUDIO_DECISIONS_CONTRACT
+        or ledger["policy_version"] != POLICY_VERSION_V2
+    ):
+        raise SubtitleReleaseError("unsupported audio decisions contract")
+    if ledger["episode_id"] != request.episode_id:
+        raise SubtitleReleaseError("audio decisions belong to another episode")
+    if ledger["source_srt_sha256"] != _sha256(text_srt) or ledger[
+        "source_unresolved_sha256"
+    ] != _sha256(unresolved_raw):
+        raise SubtitleReleaseError("audio decisions source binding failed")
+    items = ledger["components"]
+    if not isinstance(items, list):
+        raise SubtitleReleaseError("audio decision components must be an array")
+    reviewed: set[tuple[int, ...]] = set()
+    components: list[_V2Component] = []
+    for index, item in enumerate(items):
+        label = f"audio component {index}"
+        if not isinstance(item, dict):
+            raise SubtitleReleaseError(f"{label} must be an object")
+        _require_keys(
+            item,
+            label=label,
+            required={
+                "component_id",
+                "cue_numbers",
+                "major_risk",
+                "decision",
+                "reason_code",
+                "original",
+                "replacements",
+                "evidence",
+            },
+        )
+        component = _component_cues(item["cue_numbers"], label=label, cue_count=len(cues))
+        if component not in population or component in reviewed:
+            raise SubtitleReleaseError("audio population differs from unresolved components")
+        component_id = _component_id(component)
+        if item["component_id"] != component_id:
+            raise SubtitleReleaseError("audio component_id differs from cue identity")
+        if item["major_risk"] is not (component in major):
+            raise SubtitleReleaseError("audio component major_risk differs from unresolved risk")
+        reviewed.add(component)
+        decision, reason_code = item["decision"], item["reason_code"]
+        if decision not in _AUDIO_V2_REASON_BY_DECISION:
+            raise SubtitleReleaseError(f"unknown audio decision: {decision}")
+        if reason_code != _AUDIO_V2_REASON_BY_DECISION[decision]:
+            raise SubtitleReleaseError(f"unknown audio reason category: {reason_code}")
+        _mapping_text(item["original"], label=f"{label}.original", cues=component, current=cue_text)
+        replacement = _mapping_text(
+            item["replacements"],
+            label=f"{label}.replacements",
+            cues=component,
+            current=cue_text,
+        )
+        evidence = item["evidence"]
+        if not isinstance(evidence, dict):
+            raise SubtitleReleaseError(f"{label} evidence must be an object")
+        target_start = cues[component[0] - 1].start_ms
+        target_end = cues[component[-1] - 1].end_ms
+        clip_ref, faster, qwen = _validated_dual_asr(
+            request,
+            evidence=evidence,
+            label=f"{label}.evidence",
+            component_id=component_id,
+            component=component,
+            target_start_ms=target_start,
+            target_end_ms=target_end,
+            normalized_audio_sha256=normalized_audio_sha256,
+            normalized_audio_size_bytes=normalized_audio_size_bytes,
+        )
+        memo_text = "\n".join(cue_text[number] for number in component)
+        expected_decision, expected_reason, accepted = _v2_component_decision(
+            population[component],
+            memo_text=memo_text,
+            single_cue=len(component) == 1,
+            faster_observation=str(faster["target_observation"]),
+            qwen_observation=str(qwen["target_observation"]),
+        )
+        expected_replacement = {component[0]: accepted} if accepted is not None else {}
+        if (
+            decision != expected_decision
+            or reason_code != expected_reason
+            or replacement != expected_replacement
+        ):
+            raise SubtitleReleaseError("audio decision differs from fresh audit/dual-ASR replay")
+        components.append(
+            _V2Component(
+                component=component,
+                component_id=component_id,
+                major_risk=component in major,
+                decision=decision,
+                accepted=accepted,
+                memo_text=memo_text,
+                start_ms=target_start,
+                end_ms=target_end,
+                clip=_ref_payload(clip_ref),
+                faster=faster,
+                qwen=qwen,
+                unresolved=population[component],
+            )
+        )
+    if reviewed != set(population):
+        raise SubtitleReleaseError("not every unresolved component has dual-ASR evidence")
+    return _V2Replay(
+        cues=cues,
+        cue_text=cue_text,
+        major=major,
+        nonmajor=nonmajor,
+        components=tuple(components),
+    )
+
+
+def _add_replacement(replacements: dict[int, str], cue: int, text: str) -> None:
+    if cue in replacements:
+        raise SubtitleReleaseError("overlapping accepted audio corrections")
+    replacements[cue] = text
+
+
+def _render_keeping_timing(cues: Sequence[Any], replacements: Mapping[int, str]) -> bytes:
+    release_srt = _render_srt(cues, replacements)
+    release_cues = _parse_srt(release_srt)
+    if [(cue.start_ms, cue.end_ms) for cue in release_cues] != [
+        (cue.start_ms, cue.end_ms) for cue in cues
+    ]:
+        raise SubtitleReleaseError("audio correction changed accepted Memo timing")
+    return release_srt
+
+
+def _v2_review_item(entry: _V2Component) -> dict[str, object]:
+    return {
+        "component_id": entry.component_id,
+        "cue_numbers": list(entry.component),
+        "start_ms": entry.start_ms,
+        "end_ms": entry.end_ms,
+        "original": entry.memo_text,
+        "candidates": list(_audit_candidates(entry.unresolved)),
+        "faster_observation": _to_traditional(str(entry.faster["target_observation"])),
+        "qwen_observation": _to_traditional(str(entry.qwen["target_observation"])),
+    }
+
+
+def _apply_audio_decisions_v2(
+    request: ReleaseRequest,
+    *,
+    ledger: Mapping[str, Any],
+    text_srt: bytes,
+    unresolved_raw: bytes,
+    normalized_audio_sha256: str,
+    normalized_audio_size_bytes: int,
+) -> tuple[bytes, dict[str, object]]:
+    replay = _replay_audio_decisions_v2(
+        request,
+        ledger=ledger,
+        text_srt=text_srt,
+        unresolved_raw=unresolved_raw,
+        normalized_audio_sha256=normalized_audio_sha256,
+        normalized_audio_size_bytes=normalized_audio_size_bytes,
+    )
+    replacements: dict[int, str] = {}
+    decisions: dict[tuple[int, ...], str] = {}
+    review_items: list[dict[str, object]] = []
+    evidence_summary: list[dict[str, object]] = []
+    for entry in replay.components:
+        decisions[entry.component] = entry.decision
+        if entry.accepted is not None:
+            _add_replacement(replacements, entry.component[0], entry.accepted)
+        if entry.decision == "flag_for_review":
+            review_items.append(_v2_review_item(entry))
+        evidence_summary.append(
+            {
+                "component_id": entry.component_id,
+                "cue_numbers": list(entry.component),
+                "decision": entry.decision,
+                "clip": entry.clip,
+                "faster": entry.faster,
+                "qwen": entry.qwen,
+            }
+        )
+    release_srt = _render_keeping_timing(replay.cues, replacements)
+    counts = {
+        name: sum(1 for value in decisions.values() if value == name)
+        for name in _AUDIO_V2_REASON_BY_DECISION
+    }
+    summary: dict[str, object] = {
+        "component_count": len(decisions),
+        "audio_reviewed_count": len(decisions),
+        "accepted_component_count": counts["accept_replacement"],
+        "retained_component_count": counts["retain_memo_original"],
+        "review_component_count": counts["flag_for_review"],
+        "major_component_count": len(replay.major),
+        "major_audio_reviewed_count": len(set(decisions) & set(replay.major)),
+        # v2 meaning: non-major components whose release text is still Memo
+        # (retained or flagged for review); accepted ones are excluded.
+        "nonmajor_retained_original_count": sum(
+            1 for component in replay.nonmajor if decisions[component] != "accept_replacement"
+        ),
+        "changed_cue_count": len(replacements),
+        "changed_cue_ids": sorted(replacements),
+        "review_items": review_items,
+        "evidence": evidence_summary,
+    }
+    return release_srt, summary
+
+
+# --- v3: candidate default + Reader C (ADR-063 amendment 2026-12-04) -------------
+
+
+def _default_review_candidate(
+    unresolved_item: Mapping[str, Any],
+    *,
+    memo_text: str,
+    faster_observation: str,
+    qwen_observation: str,
+) -> str | None:
+    """The audit candidate a flagged single-cue item shows instead of Memo.
+
+    Minimal ``dist(C, Faster) + dist(C, Qwen)`` over the target observations (an
+    engine that heard nothing costs ``len(norm(C))``); ties keep
+    ``_audit_candidates`` order, i.e. audit A before audit B.
+    """
+
+    candidates = [
+        candidate
+        for candidate in _audit_candidates(unresolved_item)
+        if candidate != memo_text and _tolerant_normalize(candidate)
+    ]
+    if not candidates:
+        return None
+    return min(
+        candidates,
+        key=lambda candidate: (
+            _asr_distance(candidate, faster_observation)
+            + _asr_distance(candidate, qwen_observation)
+        ),
+    )
+
+
+def _engine_heard_reading(proposed: str, *, memo: str, transcript: str) -> bool:
+    """One engine's full clip transcript supports Reader C's ``proposed`` text.
+
+    The reading must sit within its own tolerance of the transcript and be no
+    farther than Memo.  A tie with Memo only counts when Memo itself is outside
+    its tolerance, i.e. this engine heard the reading and did not hear Memo
+    (2026-12-04 毛巾 cue 2646: Faster's 就很像念能力者一樣 is distance 3 from both
+    the reading 就很像獵人的念能力者一樣 and Memo 就很像獵人的力者一樣, but 3 is
+    inside the 12-character reading's tolerance and outside the 10-character Memo's).
+    """
+
+    if not _tolerant_normalize(transcript) or not _tolerant_normalize(proposed):
+        return False
+    distance = _asr_distance(proposed, transcript)
+    if distance > _match_tolerance(proposed):
+        return False
+    memo_distance = _asr_distance(memo, transcript)
+    return distance < memo_distance or (
+        distance == memo_distance and memo_distance > _match_tolerance(memo)
+    )
+
+
+def _reading_audio_supported(proposed: str, *, memo: str, transcripts: Sequence[str]) -> bool:
+    """Reader C may not invent text: at least one engine must have heard it."""
+
+    return any(
+        _engine_heard_reading(proposed, memo=memo, transcript=transcript)
+        for transcript in transcripts
+    )
+
+
+def _evidence_transcript(request: ReleaseRequest, evidence: Mapping[str, object]) -> str:
+    """Full clip transcript of one already-validated engine evidence file."""
+
+    _, raw = _evidence_ref(request, evidence["file"], label="audio reading evidence")
+    recognition = _load_json(raw, label="audio reading evidence").get("recognition")
+    if not isinstance(recognition, dict) or not isinstance(recognition.get("text"), str):
+        raise SubtitleReleaseError("audio reading evidence has no recognition text")
+    return recognition["text"]
+
+
+def _v3_baseline(
+    replay: _V2Replay,
+) -> tuple[dict[tuple[int, ...], str | None], dict[int, str]]:
+    """Pre-reading state: dual-ASR acceptances plus flagged-item candidate defaults."""
+
+    defaults: dict[tuple[int, ...], str | None] = {}
+    texts = dict(replay.cue_text)
+    for entry in replay.components:
+        if entry.accepted is not None:
+            texts[entry.component[0]] = entry.accepted
+        if entry.decision == "flag_for_review":
+            default = (
+                _default_review_candidate(
+                    entry.unresolved,
+                    memo_text=entry.memo_text,
+                    faster_observation=str(entry.faster["target_observation"]),
+                    qwen_observation=str(entry.qwen["target_observation"]),
+                )
+                if len(entry.component) == 1
+                else None
+            )
+            defaults[entry.component] = default
+            if default is not None:
+                texts[entry.component[0]] = default
+    return defaults, texts
+
+
+def _audio_reading_packet(
+    request: ReleaseRequest,
+    *,
+    replay: _V2Replay,
+    audio_decisions_raw: bytes,
+    text_srt: bytes,
+    unresolved_raw: bytes,
+) -> bytes:
+    """Deterministic Reader C input: every component dual-ASR did not accept."""
+
+    defaults, baseline = _v3_baseline(replay)
+    cue_count = len(replay.cues)
+    components: list[dict[str, object]] = []
+    for entry in sorted(replay.components, key=lambda value: value.component):
+        if entry.decision == "accept_replacement":
+            continue
+        first, last = entry.component[0], entry.component[-1]
+        neighbours = [
+            {"cue_number": number, "text": baseline[number]}
+            for number in (
+                *range(max(1, first - AUDIO_READING_NEIGHBOUR_RADIUS), first),
+                *range(last + 1, min(cue_count, last + AUDIO_READING_NEIGHBOUR_RADIUS) + 1),
+            )
+        ]
+        decision = entry.unresolved.get("arbitration", entry.unresolved)
+        engines: dict[str, object] = {}
+        for family, evidence in (("faster", entry.faster), ("qwen", entry.qwen)):
+            engines[family] = {
+                "evidence": evidence["file"],
+                "full_transcript": _to_traditional(_evidence_transcript(request, evidence)),
+                "target_observation": _to_traditional(str(evidence["target_observation"])),
+            }
+        default = defaults.get(entry.component)
+        components.append(
+            {
+                "component_id": entry.component_id,
+                "cue_numbers": list(entry.component),
+                "major_risk": entry.major_risk,
+                "asr_decision": entry.decision,
+                "start_ms": entry.start_ms,
+                "end_ms": entry.end_ms,
+                "memo": {str(number): replay.cue_text[number] for number in entry.component},
+                "shown_before_reading": {
+                    str(number): baseline[number] for number in entry.component
+                },
+                "shown_source_before_reading": (
+                    "audit_candidate" if default is not None else "memo"
+                ),
+                "candidates": list(_audit_candidates(entry.unresolved)),
+                "audit": {
+                    field: decision.get(field)
+                    for field in (
+                        "a_proposals",
+                        "b_proposals",
+                        "b_risks",
+                        "confidence",
+                        "reason",
+                        "evidence",
+                    )
+                },
+                "neighbours": neighbours,
+                **engines,
+            }
+        )
+    return _canonical_bytes(
+        {
+            "schema_version": 1,
+            "contract": AUDIO_READING_INPUT_CONTRACT,
+            "policy_version": POLICY_VERSION_V3,
+            "episode_id": request.episode_id,
+            "audio_decisions": {
+                "path": request.refs["audio_decisions"].path,
+                "sha256": _sha256(audio_decisions_raw),
+                "size_bytes": len(audio_decisions_raw),
+            },
+            "source_srt_sha256": _sha256(text_srt),
+            "source_unresolved_sha256": _sha256(unresolved_raw),
+            "neighbour_radius": AUDIO_READING_NEIGHBOUR_RADIUS,
+            "component_count": len(components),
+            "components": components,
+        }
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Reading:
+    proposed: str | None
+    confidence: str
+
+
+def _validated_audio_readings(
+    raw: bytes, *, packet_raw: bytes, episode_id: str
+) -> tuple[str, dict[str, _Reading]]:
+    """Reader C output whose population matches the fresh packet exactly."""
+
+    payload = _load_json(raw, label="audio reading")
+    _require_keys(
+        payload,
+        label="audio reading",
+        required={
+            "schema_version",
+            "contract",
+            "episode_id",
+            "input_packet_sha256",
+            "reader",
+            "readings",
+        },
+    )
+    if payload["schema_version"] != 1 or payload["contract"] != AUDIO_READING_CONTRACT:
+        raise SubtitleReleaseError("unsupported audio reading contract")
+    if payload["episode_id"] != episode_id:
+        raise SubtitleReleaseError("audio reading belongs to another episode")
+    if payload["input_packet_sha256"] != _sha256(packet_raw):
+        raise SubtitleReleaseError("audio reading is bound to a different input packet")
+    reader = payload["reader"]
+    if not isinstance(reader, str) or not reader.strip():
+        raise SubtitleReleaseError("audio reading has no reader identity")
+    packet = _load_json(packet_raw, label="audio reading input")
+    expected = {
+        component["component_id"]: component["cue_numbers"] for component in packet["components"]
+    }
+    readings = payload["readings"]
+    if not isinstance(readings, list):
+        raise SubtitleReleaseError("audio readings must be an array")
+    result: dict[str, _Reading] = {}
+    for index, reading in enumerate(readings):
+        label = f"audio reading {index}"
+        if not isinstance(reading, dict):
+            raise SubtitleReleaseError(f"{label} must be an object")
+        _require_keys(
+            reading,
+            label=label,
+            required={
+                "component_id",
+                "cue_numbers",
+                "proposed",
+                "confidence",
+                "evidence",
+                "reason",
+            },
+        )
+        component_id = reading["component_id"]
+        if not isinstance(component_id, str) or component_id not in expected:
+            raise SubtitleReleaseError(f"{label} names a component outside the input packet")
+        if component_id in result:
+            raise SubtitleReleaseError(f"{label} duplicates {component_id}")
+        if reading["cue_numbers"] != expected[component_id]:
+            raise SubtitleReleaseError(f"{label} cue_numbers differ from the input packet")
+        confidence = reading["confidence"]
+        if confidence not in _READING_CONFIDENCES:
+            raise SubtitleReleaseError(f"{label} has unknown confidence: {confidence!r}")
+        proposed = reading["proposed"]
+        if proposed is not None:
+            if (
+                not isinstance(proposed, str)
+                or not proposed.strip()
+                or "\r" in proposed
+                or "\n\n" in proposed
+            ):
+                raise SubtitleReleaseError(f"{label} proposed text is invalid")
+            if len(expected[component_id]) == 1 and "\n" in proposed:
+                raise SubtitleReleaseError(f"{label} proposes multiple lines for one cue")
+        for field in ("evidence", "reason"):
+            value = reading[field]
+            if not isinstance(value, str) or (proposed is not None and not value.strip()):
+                raise SubtitleReleaseError(f"{label}.{field} must explain the proposal")
+        result[component_id] = _Reading(proposed=proposed, confidence=confidence)
+    if set(result) != set(expected):
+        raise SubtitleReleaseError("audio reading population differs from the input packet")
+    return reader, result
+
+
+def _apply_audio_decisions_v3(
+    request: ReleaseRequest,
+    *,
+    text_srt: bytes,
+    unresolved_raw: bytes,
+    audio_decisions_raw: bytes,
+    audio_reading_raw: bytes,
+    normalized_audio_sha256: str,
+    normalized_audio_size_bytes: int,
+) -> tuple[bytes, dict[str, object]]:
+    replay = _replay_audio_decisions_v2(
+        request,
+        ledger=_load_json(audio_decisions_raw, label="audio decisions"),
+        text_srt=text_srt,
+        unresolved_raw=unresolved_raw,
+        normalized_audio_sha256=normalized_audio_sha256,
+        normalized_audio_size_bytes=normalized_audio_size_bytes,
+    )
+    packet_raw = _audio_reading_packet(
+        request,
+        replay=replay,
+        audio_decisions_raw=audio_decisions_raw,
+        text_srt=text_srt,
+        unresolved_raw=unresolved_raw,
+    )
+    reader, readings = _validated_audio_readings(
+        audio_reading_raw, packet_raw=packet_raw, episode_id=request.episode_id
+    )
+    defaults, _ = _v3_baseline(replay)
+    replacements: dict[int, str] = {}
+    decisions: dict[tuple[int, ...], str] = {}
+    memo_shown: set[tuple[int, ...]] = set()
+    review_items: list[dict[str, object]] = []
+    reading_records: list[dict[str, object]] = []
+    evidence_summary: list[dict[str, object]] = []
+    for entry in sorted(replay.components, key=lambda value: value.component):
+        decision = entry.decision
+        if entry.accepted is not None:
+            _add_replacement(replacements, entry.component[0], entry.accepted)
+        else:
+            reading = readings[entry.component_id]
+            supported = reading.proposed is not None and _reading_audio_supported(
+                reading.proposed,
+                memo=entry.memo_text,
+                transcripts=[
+                    _evidence_transcript(request, entry.faster),
+                    _evidence_transcript(request, entry.qwen),
+                ],
+            )
+            applied = reading.confidence == "high" and supported and len(entry.component) == 1
+            reading_records.append(
+                {
+                    "component_id": entry.component_id,
+                    "cue_numbers": list(entry.component),
+                    "proposed": reading.proposed,
+                    "confidence": reading.confidence,
+                    "audio_supported": supported,
+                    "applied": applied,
+                }
+            )
+            if applied:
+                decision = "accept_audio_reading"
+                _add_replacement(replacements, entry.component[0], str(reading.proposed))
+            elif decision == "flag_for_review":
+                shown = defaults[entry.component]
+                if shown is not None:
+                    _add_replacement(replacements, entry.component[0], shown)
+                else:
+                    memo_shown.add(entry.component)
+                review_items.append(
+                    {
+                        **_v2_review_item(entry),
+                        "shown_text": shown if shown is not None else entry.memo_text,
+                        "shown_source": "audit_candidate" if shown is not None else "memo",
+                        "reading_proposed": reading.proposed,
+                        "reading_confidence": reading.confidence,
+                    }
+                )
+            else:
+                memo_shown.add(entry.component)
+        decisions[entry.component] = decision
+        evidence_summary.append(
+            {
+                "component_id": entry.component_id,
+                "cue_numbers": list(entry.component),
+                "decision": decision,
+                "reason_code": _AUDIO_V3_REASON_BY_DECISION[decision],
+                "clip": entry.clip,
+                "faster": entry.faster,
+                "qwen": entry.qwen,
+            }
+        )
+    release_srt = _render_keeping_timing(replay.cues, replacements)
+    counts = {
+        name: sum(1 for value in decisions.values() if value == name)
+        for name in _AUDIO_V3_REASON_BY_DECISION
+    }
+    summary: dict[str, object] = {
+        "component_count": len(decisions),
+        "audio_reviewed_count": len(decisions),
+        "accepted_component_count": counts["accept_replacement"],
+        "reading_accepted_component_count": counts["accept_audio_reading"],
+        "retained_component_count": counts["retain_memo_original"],
+        "review_component_count": counts["flag_for_review"],
+        "review_candidate_shown_count": sum(
+            1 for item in review_items if item["shown_source"] == "audit_candidate"
+        ),
+        "major_component_count": len(replay.major),
+        "major_audio_reviewed_count": len(set(decisions) & set(replay.major)),
+        # v3 meaning: non-major components whose release text is still Memo
+        # (retained, or flagged with no single-cue candidate to show).
+        "nonmajor_retained_original_count": sum(
+            1 for component in replay.nonmajor if component in memo_shown
+        ),
+        "changed_cue_count": len(replacements),
+        "changed_cue_ids": sorted(replacements),
+        "review_items": review_items,
+        "audio_reading": {
+            "input_packet_sha256": _sha256(packet_raw),
+            "reading_sha256": _sha256(audio_reading_raw),
+            "reader": reader,
+            "reading_count": len(reading_records),
+            "readings": reading_records,
+        },
+        "evidence": evidence_summary,
+    }
+    return release_srt, summary
+
+
+def _audio_decisions_schema_version(raw: bytes) -> int:
+    version = _load_json(raw, label="audio decisions").get("schema_version")
+    if version not in {1, 2} or isinstance(version, bool):
+        raise SubtitleReleaseError("unsupported audio decisions contract")
+    return version
+
+
 def _apply_audio_decisions(
+    request: ReleaseRequest,
+    *,
+    text_srt: bytes,
+    unresolved_raw: bytes,
+    audio_decisions_raw: bytes,
+    normalized_audio_sha256: str,
+    normalized_audio_size_bytes: int,
+) -> tuple[bytes, dict[str, object]]:
+    """Dispatch on audio-decisions ``schema_version``: 1 → legacy, 2 → tolerant."""
+
+    if _audio_decisions_schema_version(audio_decisions_raw) == 2:
+        return _apply_audio_decisions_v2(
+            request,
+            ledger=_load_json(audio_decisions_raw, label="audio decisions"),
+            text_srt=text_srt,
+            unresolved_raw=unresolved_raw,
+            normalized_audio_sha256=normalized_audio_sha256,
+            normalized_audio_size_bytes=normalized_audio_size_bytes,
+        )
+    return _apply_audio_decisions_v1(
+        request,
+        text_srt=text_srt,
+        unresolved_raw=unresolved_raw,
+        audio_decisions_raw=audio_decisions_raw,
+        normalized_audio_sha256=normalized_audio_sha256,
+        normalized_audio_size_bytes=normalized_audio_size_bytes,
+    )
+
+
+def _apply_audio_decisions_v1(
     request: ReleaseRequest,
     *,
     text_srt: bytes,
@@ -1295,7 +2300,7 @@ def _apply_audio_decisions(
 
 
 def build_release(request: ReleaseRequest) -> ReleaseBundle:
-    inputs = {role: _read_ref(request, role) for role in _REQUIRED_INPUT_ROLES}
+    inputs = {role: _read_ref(request, role) for role in _request_roles(request)}
     memo_cues = _parse_srt(inputs["memo_srt"])
     audio_digest, memo_digest = _validate_episode_bindings(request, inputs, len(memo_cues))
     text_srt, text_ledger, unresolved, audit_agents = _fresh_text_replay(
@@ -1306,20 +2311,40 @@ def build_release(request: ReleaseRequest) -> ReleaseBundle:
         (cue.start_ms, cue.end_ms) for cue in memo_cues
     ]:
         raise SubtitleReleaseError("text correction changed accepted Memo timing")
-    release_srt, audio_summary = _apply_audio_decisions(
-        request,
-        text_srt=text_srt,
-        unresolved_raw=unresolved,
-        audio_decisions_raw=inputs["audio_decisions"],
-        normalized_audio_sha256=audio_digest,
-        normalized_audio_size_bytes=len(inputs["normalized_audio"]),
-    )
+    audio_v2 = _audio_decisions_schema_version(inputs["audio_decisions"]) == 2
+    if _has_audio_reading(request):
+        if not audio_v2:
+            raise SubtitleReleaseError("audio reading requires v2 audio decisions")
+        policy_version, release_policy = POLICY_VERSION_V3, RELEASE_POLICY_V3
+        release_srt, audio_summary = _apply_audio_decisions_v3(
+            request,
+            text_srt=text_srt,
+            unresolved_raw=unresolved,
+            audio_decisions_raw=inputs["audio_decisions"],
+            audio_reading_raw=inputs["audio_reading"],
+            normalized_audio_sha256=audio_digest,
+            normalized_audio_size_bytes=len(inputs["normalized_audio"]),
+        )
+    else:
+        policy_version, release_policy = (
+            (POLICY_VERSION_V2, RELEASE_POLICY_V2)
+            if audio_v2
+            else (POLICY_VERSION, RELEASE_POLICY_V1)
+        )
+        release_srt, audio_summary = _apply_audio_decisions(
+            request,
+            text_srt=text_srt,
+            unresolved_raw=unresolved,
+            audio_decisions_raw=inputs["audio_decisions"],
+            normalized_audio_sha256=audio_digest,
+            normalized_audio_size_bytes=len(inputs["normalized_audio"]),
+        )
     release_cues = _parse_srt(release_srt)
-    input_files = {role: _ref_payload(request.refs[role]) for role in _REQUIRED_INPUT_ROLES}
+    input_files = {role: _ref_payload(request.refs[role]) for role in _request_roles(request)}
     ledger_payload = {
         "schema_version": 1,
         "contract": RELEASE_CONTRACT,
-        "policy_version": POLICY_VERSION,
+        "policy_version": policy_version,
         "episode_id": request.episode_id,
         "status": "complete",
         "inputs": input_files,
@@ -1335,13 +2360,7 @@ def build_release(request: ReleaseRequest) -> ReleaseBundle:
             "unresolved_components_sha256": _sha256(unresolved),
         },
         "audio_audit": audio_summary,
-        "release_policy": {
-            "primary_text_authority": "accepted Memo large-v2",
-            "text_correction": "two independent audits plus strict arbitration",
-            "major_risk_audio": "Faster plus Qwen dual-ASR evidence required",
-            "major_conflict": "retain Memo text",
-            "nonmajor_unresolved": "retain Memo text",
-        },
+        "release_policy": dict(release_policy),
         "cue_count": len(release_cues),
         "non_positive_duration_count": 0,
         "overlap_count": 0,
@@ -1395,6 +2414,9 @@ def build_release(request: ReleaseRequest) -> ReleaseBundle:
             "sha256": _sha256(manifest),
             "size_bytes": len(manifest),
         },
+        # Same gate keys for v1 and v2.  v2 meanings: major counts are unchanged;
+        # nonmajor_retained_original_count = non-major components whose release text
+        # is still Memo (retained or flagged for review).
         "gates": {
             "major_component_count": audio_summary["major_component_count"],
             "major_audio_reviewed_count": audio_summary["major_audio_reviewed_count"],
@@ -1650,22 +2672,30 @@ def prepare_major_audio(
     *,
     padding_ms: int = 5000,
     plan_output: Path | None = None,
+    schema_version: int = 2,
 ) -> bytes:
-    """Deterministically cut every major-risk component from normalized audio."""
+    """Deterministically cut audio clips for dual-ASR review.
+
+    ``schema_version=2`` (default) clips every unresolved component;
+    ``schema_version=1`` reproduces the legacy major-risk-only plan byte for byte.
+    """
 
     if not isinstance(padding_ms, int) or isinstance(padding_ms, bool) or padding_ms < 0:
         raise SubtitleReleaseError("padding_ms must be a non-negative integer")
+    if schema_version not in {1, 2} or isinstance(schema_version, bool):
+        raise SubtitleReleaseError("major audio plan schema_version must be 1 or 2")
     normalized_raw = _read_ref(request, "normalized_audio")
     text_raw = _read_ref(request, "text_corrected_srt")
     unresolved_raw = _read_ref(request, "unresolved_components")
     cues = _parse_srt(text_raw)
     cue_by_number = {cue.number: cue for cue in cues}
-    major, _ = _unresolved_population(unresolved_raw, cue_count=len(cues))
+    major, nonmajor = _unresolved_population(unresolved_raw, cue_count=len(cues))
+    population = major if schema_version == 1 else {**major, **nonmajor}
     audio_pcm, _ = _read_pcm_wav(normalized_raw, label="normalized audio")
     audio_duration_ms = round(audio_pcm["frame_count"] * 1000 / audio_pcm["sample_rate_hz"])
     jobs: list[dict[str, object]] = []
     clip_payloads: list[tuple[Path, bytes]] = []
-    for component in sorted(major):
+    for component in sorted(population):
         component_id = "cue-" + "-".join(str(number) for number in component)
         target_start = cue_by_number[component[0]].start_ms
         target_end = cue_by_number[component[-1]].end_ms
@@ -1679,34 +2709,41 @@ def prepare_major_audio(
         relative = f"subtitle-work/memo-dual-audit-v1/major-audio/clips/{component_id}.wav"
         clip_path = _resolve(request.root, relative, label="major clip")
         clip_payloads.append((clip_path, clip_raw))
-        jobs.append(
-            {
-                "component_id": component_id,
-                "cue_numbers": list(component),
-                "target": {"start_ms": target_start, "end_ms": target_end},
-                "clip": {
-                    "path": relative,
-                    "sha256": _sha256(clip_raw),
-                    "size_bytes": len(clip_raw),
-                    "start_ms": clip_start,
-                    "end_ms": clip_end,
-                },
-            }
-        )
-    payload = _canonical_bytes(
-        {
-            "schema_version": 1,
-            "contract": MAJOR_AUDIO_PLAN_CONTRACT,
-            "policy_version": POLICY_VERSION,
-            "episode_id": request.episode_id,
-            "normalized_audio": _ref_payload(request.refs["normalized_audio"]),
-            "source_text_srt": _ref_payload(request.refs["text_corrected_srt"]),
-            "source_unresolved": _ref_payload(request.refs["unresolved_components"]),
-            "padding_ms": padding_ms,
-            "major_component_count": len(jobs),
-            "jobs": jobs,
+        job: dict[str, object] = {
+            "component_id": component_id,
+            "cue_numbers": list(component),
+            "target": {"start_ms": target_start, "end_ms": target_end},
+            "clip": {
+                "path": relative,
+                "sha256": _sha256(clip_raw),
+                "size_bytes": len(clip_raw),
+                "start_ms": clip_start,
+                "end_ms": clip_end,
+            },
         }
-    )
+        if schema_version == 2:
+            job["major_risk"] = component in major
+        jobs.append(job)
+    plan_payload: dict[str, object] = {
+        "schema_version": 1,
+        "contract": MAJOR_AUDIO_PLAN_CONTRACT,
+        "policy_version": POLICY_VERSION,
+        "episode_id": request.episode_id,
+        "normalized_audio": _ref_payload(request.refs["normalized_audio"]),
+        "source_text_srt": _ref_payload(request.refs["text_corrected_srt"]),
+        "source_unresolved": _ref_payload(request.refs["unresolved_components"]),
+        "padding_ms": padding_ms,
+        "major_component_count": len(jobs),
+        "jobs": jobs,
+    }
+    if schema_version == 2:
+        plan_payload.update(
+            schema_version=2,
+            policy_version=POLICY_VERSION_V2,
+            component_count=len(jobs),
+            major_component_count=len(major),
+        )
+    payload = _canonical_bytes(plan_payload)
     destination = (
         plan_output.resolve()
         if plan_output is not None
@@ -1879,6 +2916,56 @@ def _create_major_provider_runner(
     return run_qwen
 
 
+def _validate_major_audio_plan_header(plan: Mapping[str, Any]) -> int:
+    """Validate the plan envelope and return its schema version (1 or 2)."""
+
+    version = plan.get("schema_version")
+    required = {
+        "schema_version",
+        "contract",
+        "policy_version",
+        "episode_id",
+        "normalized_audio",
+        "source_text_srt",
+        "source_unresolved",
+        "padding_ms",
+        "major_component_count",
+        "jobs",
+    }
+    if version == 2 and not isinstance(version, bool):
+        required = required | {"component_count"}
+    _require_keys(plan, label="major audio plan", required=required)
+    expected_policy = {1: POLICY_VERSION, 2: POLICY_VERSION_V2}
+    if (
+        isinstance(version, bool)
+        or version not in expected_policy
+        or plan["contract"] != MAJOR_AUDIO_PLAN_CONTRACT
+        or plan["policy_version"] != expected_policy[version]
+    ):
+        raise SubtitleReleaseError("unsupported major audio plan")
+    return version
+
+
+def _validate_major_audio_plan_jobs(plan: Mapping[str, Any], version: int) -> None:
+    jobs = plan["jobs"]
+    count_field = "component_count" if version == 2 else "major_component_count"
+    if not isinstance(jobs, list) or plan[count_field] != len(jobs):
+        raise SubtitleReleaseError("major audio plan job count mismatch")
+    required = {"component_id", "cue_numbers", "target", "clip"}
+    if version == 2:
+        required = required | {"major_risk"}
+    for index, job in enumerate(jobs):
+        if not isinstance(job, dict):
+            raise SubtitleReleaseError(f"major audio job {index} is malformed")
+        _require_keys(job, label=f"major audio job {index}", required=required)
+        if version == 2 and not isinstance(job["major_risk"], bool):
+            raise SubtitleReleaseError(f"major audio job {index} major_risk must be boolean")
+    if version == 2 and plan["major_component_count"] != sum(
+        1 for job in jobs if job["major_risk"]
+    ):
+        raise SubtitleReleaseError("major audio plan major count mismatch")
+
+
 def run_major_asr(
     *,
     episode_root: Path,
@@ -1916,28 +3003,7 @@ def run_major_asr(
         raise SubtitleReleaseError("major audio plan must stay inside episode root") from exc
     plan_raw = plan_resolved.read_bytes()
     plan = _load_json(plan_raw, label="major audio plan")
-    _require_keys(
-        plan,
-        label="major audio plan",
-        required={
-            "schema_version",
-            "contract",
-            "policy_version",
-            "episode_id",
-            "normalized_audio",
-            "source_text_srt",
-            "source_unresolved",
-            "padding_ms",
-            "major_component_count",
-            "jobs",
-        },
-    )
-    if (
-        plan["schema_version"] != 1
-        or plan["contract"] != MAJOR_AUDIO_PLAN_CONTRACT
-        or plan["policy_version"] != POLICY_VERSION
-    ):
-        raise SubtitleReleaseError("unsupported major audio plan")
+    plan_version = _validate_major_audio_plan_header(plan)
     for label, value in (
         ("normalized_audio", plan["normalized_audio"]),
         ("source_text_srt", plan["source_text_srt"]),
@@ -1949,8 +3015,7 @@ def run_major_asr(
         if len(raw) != ref.size_bytes or _sha256(raw) != ref.sha256:
             raise SubtitleReleaseError(f"major audio plan source drift: {label}")
     jobs = plan["jobs"]
-    if not isinstance(jobs, list) or plan["major_component_count"] != len(jobs):
-        raise SubtitleReleaseError("major audio plan job count mismatch")
+    _validate_major_audio_plan_jobs(plan, plan_version)
     adapter = (
         "faster-whisper-word-timestamps-v1"
         if family == "faster"
@@ -1961,11 +3026,6 @@ def run_major_asr(
     for index, job in enumerate(jobs):
         if not isinstance(job, dict):
             raise SubtitleReleaseError(f"major audio job {index} is malformed")
-        _require_keys(
-            job,
-            label=f"major audio job {index}",
-            required={"component_id", "cue_numbers", "target", "clip"},
-        )
         component_id = job["component_id"]
         if not isinstance(component_id, str) or component_id != (
             "cue-" + "-".join(str(number) for number in job["cue_numbers"])
@@ -2225,7 +3285,12 @@ def build_audio_decisions(
     qwen_manifest: Path,
     output: Path | None = None,
 ) -> bytes:
-    """Deterministically adjudicate all unresolved items from exact dual-ASR evidence."""
+    """Deterministically adjudicate all unresolved items from exact dual-ASR evidence.
+
+    The output version follows the audio plan both manifests were run from: a v1
+    plan reproduces the legacy major-only decisions byte for byte, a v2 plan
+    (the ``prepare-major-audio`` default) yields tolerant v2 decisions.
+    """
 
     text_srt = _read_ref(request, "text_corrected_srt")
     unresolved_raw = _read_ref(request, "unresolved_components")
@@ -2237,6 +3302,26 @@ def build_audio_decisions(
     qwen_refs, qwen_source = _manifest_evidence(request, qwen_manifest, family="qwen")
     if faster_source["plan"] != qwen_source["plan"]:
         raise SubtitleReleaseError("dual-ASR manifests use different major audio plans")
+    plan_ref = _file_ref(faster_source["plan"], label="major audio plan")
+    plan = _load_json(
+        _resolve(request.root, plan_ref.path, label="major audio plan").read_bytes(),
+        label="major audio plan",
+    )
+    if _validate_major_audio_plan_header(plan) == 2:
+        return _build_audio_decisions_v2(
+            request,
+            plan=plan,
+            text_srt=text_srt,
+            unresolved_raw=unresolved_raw,
+            normalized_raw=normalized_raw,
+            major=major,
+            nonmajor=nonmajor,
+            faster_refs=faster_refs,
+            faster_source=faster_source,
+            qwen_refs=qwen_refs,
+            qwen_source=qwen_source,
+            output=output,
+        )
     expected_ids = {"cue-" + "-".join(str(number) for number in component) for component in major}
     if set(faster_refs) != expected_ids or set(qwen_refs) != expected_ids:
         raise SubtitleReleaseError("dual-ASR manifest population differs from major risks")
@@ -2328,6 +3413,171 @@ def build_audio_decisions(
         raise SubtitleReleaseError("audio decisions output must stay inside episode root") from exc
     _write_atomic(destination, payload)
     return payload
+
+
+def _write_audio_decisions(request: ReleaseRequest, payload: bytes, output: Path | None) -> None:
+    destination = (
+        output.resolve()
+        if output is not None
+        else _resolve(request.root, request.refs["audio_decisions"].path, label="audio decisions")
+    )
+    try:
+        destination.relative_to(request.root)
+    except ValueError as exc:
+        raise SubtitleReleaseError("audio decisions output must stay inside episode root") from exc
+    _write_atomic(destination, payload)
+
+
+def _build_audio_decisions_v2(
+    request: ReleaseRequest,
+    *,
+    plan: Mapping[str, Any],
+    text_srt: bytes,
+    unresolved_raw: bytes,
+    normalized_raw: bytes,
+    major: Mapping[tuple[int, ...], Mapping[str, Any]],
+    nonmajor: Mapping[tuple[int, ...], Mapping[str, Any]],
+    faster_refs: Mapping[str, FileRef],
+    faster_source: Mapping[str, object],
+    qwen_refs: Mapping[str, FileRef],
+    qwen_source: Mapping[str, object],
+    output: Path | None,
+) -> bytes:
+    """v2: every unresolved component is adjudicated from tolerant dual-ASR evidence."""
+
+    _validate_major_audio_plan_jobs(plan, 2)
+    if (
+        plan["episode_id"] != request.episode_id
+        or plan["normalized_audio"] != _ref_payload(request.refs["normalized_audio"])
+        or plan["source_text_srt"] != _ref_payload(request.refs["text_corrected_srt"])
+        or plan["source_unresolved"] != _ref_payload(request.refs["unresolved_components"])
+    ):
+        raise SubtitleReleaseError("audio plan is bound to different sealed sources")
+    cues = _parse_srt(text_srt)
+    cue_text = {cue.number: cue.text for cue in cues}
+    population = {**major, **nonmajor}
+    expected_ids = {_component_id(component) for component in population}
+    plan_ids = [job["component_id"] for job in plan["jobs"]]
+    if len(plan_ids) != len(set(plan_ids)) or set(plan_ids) != expected_ids:
+        raise SubtitleReleaseError("audio plan population differs from unresolved components")
+    if set(faster_refs) != expected_ids or set(qwen_refs) != expected_ids:
+        raise SubtitleReleaseError("dual-ASR manifest population differs from audio plan")
+    components: list[dict[str, object]] = []
+    for component in sorted(population):
+        component_id = _component_id(component)
+        target_start = cues[component[0] - 1].start_ms
+        target_end = cues[component[-1] - 1].end_ms
+        family_results: dict[str, dict[str, object]] = {}
+        for family, ref in (
+            ("faster", faster_refs[component_id]),
+            ("qwen", qwen_refs[component_id]),
+        ):
+            family_results[family] = _validate_model_evidence(
+                request,
+                {"file": _ref_payload(ref)},
+                label=f"{component_id}.{family}",
+                expected_family=family,
+                component_id=component_id,
+                component=component,
+                target_start_ms=target_start,
+                target_end_ms=target_end,
+                normalized_audio_sha256=_sha256(normalized_raw),
+                normalized_audio_size_bytes=len(normalized_raw),
+            )
+        faster = family_results["faster"]
+        qwen = family_results["qwen"]
+        if (
+            faster["engine"]["model"] != faster_source["model"]
+            or faster["engine"]["revision"] != faster_source["revision"]
+            or qwen["engine"]["model"] != qwen_source["model"]
+            or qwen["engine"]["revision"] != qwen_source["revision"]
+        ):
+            raise SubtitleReleaseError("ASR manifest model identity differs from evidence")
+        if faster["clip"] != qwen["clip"]:
+            raise SubtitleReleaseError("dual-ASR evidence does not share exact clip")
+        decision, reason_code, accepted = _v2_component_decision(
+            population[component],
+            memo_text="\n".join(cue_text[number] for number in component),
+            single_cue=len(component) == 1,
+            faster_observation=str(faster["target_observation"]),
+            qwen_observation=str(qwen["target_observation"]),
+        )
+        components.append(
+            {
+                "component_id": component_id,
+                "cue_numbers": list(component),
+                "major_risk": component in major,
+                "decision": decision,
+                "reason_code": reason_code,
+                "original": {str(number): cue_text[number] for number in component},
+                "replacements": ({str(component[0]): accepted} if accepted is not None else {}),
+                "evidence": {
+                    "clip": faster["clip"],
+                    "faster": {"file": _ref_payload(faster_refs[component_id])},
+                    "qwen": {"file": _ref_payload(qwen_refs[component_id])},
+                },
+            }
+        )
+    payload = _canonical_bytes(
+        {
+            "schema_version": 2,
+            "contract": AUDIO_DECISIONS_CONTRACT,
+            "policy_version": POLICY_VERSION_V2,
+            "episode_id": request.episode_id,
+            "source_srt_sha256": _sha256(text_srt),
+            "source_unresolved_sha256": _sha256(unresolved_raw),
+            "components": components,
+        }
+    )
+    _write_audio_decisions(request, payload, output)
+    return payload
+
+
+def prepare_audio_reading(request: ReleaseRequest, *, output: Path | None = None) -> bytes:
+    """Write Reader C's deterministic input packet (v3 requests only).
+
+    Ordering: dual-ASR → ``build-audio-decisions`` → seal → this command → the
+    agent writes ``audio_reading`` bound to this packet's SHA-256 → seal → finalize.
+    ``build_release`` re-derives the same packet, so a stale or edited packet can
+    never be what the reading is applied against.
+    """
+
+    if not _has_audio_reading(request):
+        raise SubtitleReleaseError(
+            "request declares no audio_reading input; re-init it for a v3 release"
+        )
+    text_srt = _read_ref(request, "text_corrected_srt")
+    unresolved_raw = _read_ref(request, "unresolved_components")
+    normalized_raw = _read_ref(request, "normalized_audio")
+    decisions_raw = _read_ref(request, "audio_decisions")
+    if _audio_decisions_schema_version(decisions_raw) != 2:
+        raise SubtitleReleaseError("audio reading requires v2 audio decisions")
+    replay = _replay_audio_decisions_v2(
+        request,
+        ledger=_load_json(decisions_raw, label="audio decisions"),
+        text_srt=text_srt,
+        unresolved_raw=unresolved_raw,
+        normalized_audio_sha256=_sha256(normalized_raw),
+        normalized_audio_size_bytes=len(normalized_raw),
+    )
+    packet = _audio_reading_packet(
+        request,
+        replay=replay,
+        audio_decisions_raw=decisions_raw,
+        text_srt=text_srt,
+        unresolved_raw=unresolved_raw,
+    )
+    destination = (
+        output.resolve()
+        if output is not None
+        else _resolve(request.root, DEFAULT_AUDIO_READING_INPUT, label="audio reading input")
+    )
+    try:
+        destination.relative_to(request.root)
+    except ValueError as exc:
+        raise SubtitleReleaseError("audio reading input must stay inside episode root") from exc
+    _write_atomic(destination, packet)
+    return packet
 
 
 def build_asr_evidence(
@@ -2543,6 +3793,11 @@ def _parser() -> argparse.ArgumentParser:
         metavar="ROLE=RELATIVE_PATH",
         help="override one standard input path",
     )
+    init.add_argument(
+        "--without-audio-reading",
+        action="store_true",
+        help="pre-v3 role set (no Reader C input) for replaying v1/v2 episodes",
+    )
     status_parser = subparsers.add_parser("status", help="report the resumable phase")
     status_parser.add_argument("--request", type=Path, required=True)
     status_parser.add_argument("--status-output", type=Path)
@@ -2585,13 +3840,17 @@ def _parser() -> argparse.ArgumentParser:
     evidence.add_argument("--evidence-output", type=Path, required=True)
     prepare = subparsers.add_parser(
         "prepare-major-audio",
-        help="deterministically cut normalized-audio clips for all major risks",
+        help=(
+            "deterministically cut normalized-audio clips for every unresolved "
+            "component (v2 default; --schema-version 1 = legacy major-risk only)"
+        ),
     )
     prepare.add_argument("--request", type=Path, required=True)
     prepare.add_argument("--padding-ms", type=int, default=5000)
     prepare.add_argument("--plan-output", type=Path)
+    prepare.add_argument("--schema-version", type=int, choices=(1, 2), default=2)
     run_asr = subparsers.add_parser(
-        "run-major-asr", help="run Faster-Whisper or Qwen3-ASR over a major-audio plan"
+        "run-major-asr", help="run Faster-Whisper or Qwen3-ASR over every job of an audio plan"
     )
     run_asr.add_argument("--episode-root", type=Path, required=True)
     run_asr.add_argument("--plan", type=Path, required=True)
@@ -2604,12 +3863,18 @@ def _parser() -> argparse.ArgumentParser:
     run_asr.add_argument("--forced-aligner-revision")
     decisions = subparsers.add_parser(
         "build-audio-decisions",
-        help="deterministically adjudicate major risks from both ASR manifests",
+        help="deterministically adjudicate the audio plan population from both ASR manifests",
     )
     decisions.add_argument("--request", type=Path, required=True)
     decisions.add_argument("--faster-manifest", type=Path, required=True)
     decisions.add_argument("--qwen-manifest", type=Path, required=True)
     decisions.add_argument("--output", type=Path)
+    reading = subparsers.add_parser(
+        "prepare-audio-reading",
+        help="write Reader C's input packet for every component dual-ASR did not accept (v3)",
+    )
+    reading.add_argument("--request", type=Path, required=True)
+    reading.add_argument("--output", type=Path)
     return parser
 
 
@@ -2618,7 +3883,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "prepare-major-audio":
         request = seal_request(args.request)
         payload = prepare_major_audio(
-            request, padding_ms=args.padding_ms, plan_output=args.plan_output
+            request,
+            padding_ms=args.padding_ms,
+            plan_output=args.plan_output,
+            schema_version=args.schema_version,
         )
         _emit(payload, None)
         return 0
@@ -2645,6 +3913,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             output=args.output,
         )
         _emit(payload, None)
+        return 0
+    if args.command == "prepare-audio-reading":
+        request = seal_request(args.request)
+        packet = prepare_audio_reading(request, output=args.output)
+        destination = (
+            args.output.resolve()
+            if args.output is not None
+            else request.root / DEFAULT_AUDIO_READING_INPUT
+        )
+        _emit(
+            _canonical_bytes(
+                {
+                    "contract": AUDIO_READING_INPUT_CONTRACT,
+                    "path": destination.relative_to(request.root).as_posix(),
+                    "sha256": _sha256(packet),
+                    "size_bytes": len(packet),
+                    "component_count": _load_json(packet, label="audio reading input")[
+                        "component_count"
+                    ],
+                    "audio_reading_output": request.refs["audio_reading"].path,
+                    "status": "awaiting_audio_reading",
+                }
+            ),
+            None,
+        )
         return 0
     if args.command == "build-asr-evidence":
         try:
@@ -2690,6 +3983,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             episode_id=args.episode_id,
             request_path=args.request_output,
             overrides=args.path,
+            audio_reading=not args.without_audio_reading,
         )
         exit_code, payload = status(load_request(request_path))
         _emit(payload, None)

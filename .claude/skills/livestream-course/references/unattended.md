@@ -56,7 +56,8 @@
 2. **介紹文全文**（`refs\intro-preview.md` 的段落，不含 HTML）。
 3. **章節列表**：`HH:MM:SS 主題｜重點`，一行一章（成片時間）。
 4. **90 秒試片的本機路徑**：用 SKILL §5 的 `burn --preview-seconds 90` 燒出 `<episode>\burn\preview-vN.mp4`。
-5. 其他要讓他知道的：已自己查證修掉的字詞數、術語表新增了哪些、沒找到投影片（如果是的話）。
+5. 其他要讓他知道的：已自己查證修掉的字詞數、術語表新增了哪些、沒找到投影片（如果是的話）、
+   `refs` 裡會掛到課程頁的投影片 PDF 檔名（沒有 PDF 也講一聲：課程頁就不會有投影片）。
 6. 結尾說明：回「可以」就燒整場並建草稿；要改哪裡直接說。
 
 ## 3. 修修回覆怎麼解讀
@@ -69,7 +70,7 @@
 
 ## 4. 關卡 2 核准之後
 
-1. 燒整場（SKILL §5，拿掉 `--preview-seconds`）。
+1. 燒整場（SKILL §5，拿掉 `--preview-seconds`）。同一個指令會寫出成片字幕 `burn\final-vN.srt`，不必另外產。
 2. 抽畫面驗：每處人工勘誤句至少抽一張、中場剪接點前後各一張。
    `ffmpeg -hide_banner -loglevel error -y -ss <成片秒數> -i <整場 mp4> -frames:v 1 <episode>\burn\check-<秒數>.png`
    （`-y` 不能少，檔案已存在時 ffmpeg 會停下來等輸入），再用 Read 看圖。
@@ -80,7 +81,7 @@
    - `section_title`：`YYYY-MM-DD 【X月主題】<活動標題>`（讀書會 `YYYY-MM-DD X月讀書會《書名》`），活動標題取 `.livestream.json` 的 `title`；
    - `intro_html`、`chapters_json`：`<episode>\refs\` 下兩個檔的絕對路徑。
    - `message`：一兩句告訴修修燒好了、接下來程式會上傳並建草稿。
-4. **不要自己上傳或建課**（SKILL §7 全部由程式做）。MVP 不接受草稿之後的改稿。
+4. **不要自己上傳或建課**（SKILL §7 全部由程式做；投影片 PDF 也是程式掛，不要動 `refs` 裡的 PDF）。MVP 不接受草稿之後的改稿。
 
 ## 5. 白名單（hook 擋）
 
@@ -130,7 +131,7 @@
   - `subtitle-v2\`、`subtitle-work\memo-dual-audit-v1\`（§2–§3；`podcast_subtitle_release.py status` 告訴你走到哪一態）；
   - `subtitle-release\memo-dual-audit-v1\release.srt`（§3 finalize）；
   - `refs\fixes.json`、`refs\terms.txt`、`refs\intro.html`、`refs\intro-preview.md`、`refs\chapters.json`；
-  - `burn\display-vN.srt`、`burn\preview-vN.mp4`、`burn\*-字幕版-vN.mp4`（取最大的 N）。
+  - `burn\display-vN.srt`、`burn\preview-vN.mp4`、`burn\*-字幕版-vN.mp4`、`burn\final-vN.srt`（取最大的 N）。
 - 修修的回覆只影響他回的那一關；其他已完成的產物沿用。
 
 ## 9. 失敗時

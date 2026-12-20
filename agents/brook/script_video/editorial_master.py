@@ -102,6 +102,7 @@ class EditorialMasterRequest:
         self,
         *,
         live_snapshot: Mapping[str, object] | None = None,
+        rehash_media: bool = True,
     ) -> EditorialMasterSelection:
         return verify_editorial_master(
             self.episode_root,
@@ -109,6 +110,7 @@ class EditorialMasterRequest:
             expected_content_hash=self.expected_content_hash,
             expected_timeline_uid=self.expected_timeline_uid,
             live_snapshot=live_snapshot,
+            rehash_media=rehash_media,
         )
 
 
@@ -727,9 +729,17 @@ def verify_editorial_master(
     expected_content_hash: str | None = None,
     expected_timeline_uid: str | None = None,
     live_snapshot: Mapping[str, object] | None = None,
+    rehash_media: bool = True,
     _version_dir_is_root: bool = False,
 ) -> EditorialMasterSelection:
-    """Open only a complete, hash-bound Editorial Master release."""
+    """Open only a complete, hash-bound Editorial Master release.
+
+    ``rehash_media=False`` 不把 master.mp4 整支重讀一遍算 sha256（8 GB 要 6 秒）；其餘照做：
+    收據自己的雜湊、每個檔案在不在、大小對不對、字幕與時間軸快照的雜湊和 QC。
+
+    只給「人在看」的地方用（Bridge 的選段審核頁）。產生候選的那一步、拿 Master 去製作的
+    每一步都用預設值重算——那才是位元組被換掉會產出錯東西的地方。
+    """
 
     supplied_root = Path(episode_root).resolve()
     if _version_dir_is_root:
@@ -784,7 +794,7 @@ def verify_editorial_master(
             )
         if path.stat().st_size != record.get("bytes"):
             raise EditorialMasterContractError(f"Editorial Master artifact size changed: {path}")
-        if _sha256_file(path) != record.get("sha256"):
+        if (rehash_media or role != "media") and _sha256_file(path) != record.get("sha256"):
             raise EditorialMasterContractError(f"Editorial Master artifact hash changed: {path}")
         paths[role] = path
     try:

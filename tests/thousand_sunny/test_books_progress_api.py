@@ -20,7 +20,6 @@ shape — TestClient + isolated_db + NAKAMA_BOOKS_DIR.
 from __future__ import annotations
 
 import importlib
-import json
 import threading
 from pathlib import Path
 
@@ -135,35 +134,6 @@ def test_put_progress_overwrites_existing(app_client):
     assert got["last_spread_idx"] == 42
 
 
-def test_post_progress_persists_like_put(app_client):
-    """關分頁時閱讀器用 sendBeacon（只能 POST）送進度——POST 必須跟 PUT 一樣寫進去，
-    不能回 405（否則關分頁當下那一筆進度會悄悄掉）。"""
-    _upload(app_client, "alpha")
-    r = app_client.post(
-        "/robin/api/books/alpha/progress",
-        content=json.dumps(_payload("alpha", last_spread_idx=7)),
-        # sendBeacon 送 Blob(type="application/json") 時帶的就是這個 Content-Type。
-        headers={"Content-Type": "application/json"},
-    )
-    assert r.status_code == 200
-    got = app_client.get("/robin/api/books/alpha/progress").json()
-    assert got["last_spread_idx"] == 7
-
-
-def test_post_progress_validates_like_put(app_client):
-    """POST 走同一個 handler：book_id 不一致 422、書不存在 404。"""
-    _upload(app_client, "alpha")
-    assert (
-        app_client.post("/robin/api/books/alpha/progress", json=_payload("beta")).status_code == 422
-    )
-    assert (
-        app_client.post(
-            "/robin/api/books/nonexistent/progress", json=_payload("nonexistent")
-        ).status_code
-        == 404
-    )
-
-
 def test_put_progress_404_when_book_missing(app_client):
     r = app_client.put(
         "/robin/api/books/nonexistent/progress",
@@ -190,6 +160,60 @@ def test_put_progress_rejects_extra_field(app_client):
 # ---------------------------------------------------------------------------
 # Concurrency — last-write-wins, no crash
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# POST — 離開頁面時的存檔
+# ---------------------------------------------------------------------------
+#
+# 閱讀器離開頁面（關分頁、切到別的 App、按返回）時，用 navigator.sendBeacon 把最後
+# 的位置送出去（book_reader.js 的 flushProgressSync）。sendBeacon 只會送 POST，而且
+# 只要瀏覽器收下就回 true，所以前端的 fetch PUT 後備路徑不會跑。這條路由原本只收
+# PUT：每一次離開頁面的存檔都被 405 擋掉，伺服器上的位置停在最後一次 5 秒 debounce
+# 送出的地方。
+
+
+def test_post_progress_saves_like_put(app_client):
+    _upload(app_client, "alpha")
+    app_client.put("/robin/api/books/alpha/progress", json=_payload("alpha", last_spread_idx=1))
+
+    r = app_client.post(
+        "/robin/api/books/alpha/progress",
+        json=_payload("alpha", last_spread_idx=7, updated_at="2026-05-05T00:00:09Z"),
+    )
+
+    assert r.status_code == 200, r.text
+    got = app_client.get("/robin/api/books/alpha/progress").json()
+    assert got["last_spread_idx"] == 7
+    assert got["updated_at"] == "2026-05-05T00:00:09Z"
+
+
+def test_post_progress_keeps_put_validation(app_client):
+    _upload(app_client, "alpha")
+
+    mismatch = app_client.post("/robin/api/books/alpha/progress", json=_payload("beta"))
+    missing = app_client.post("/robin/api/books/ghost/progress", json=_payload("ghost"))
+    extra = app_client.post(
+        "/robin/api/books/alpha/progress", json={**_payload("alpha"), "surprise": 1}
+    )
+
+    assert mismatch.status_code == 422
+    assert missing.status_code == 404
+    assert extra.status_code == 422
+
+
+def test_reader_exit_save_uses_a_method_the_endpoint_accepts(app_client):
+    """前後端要對得上：前端只要還用 sendBeacon 存進度，這條路由就得收 POST。"""
+    js = (
+        Path(__file__).resolve().parents[2] / "thousand_sunny" / "static" / "book_reader.js"
+    ).read_text(encoding="utf-8")
+    if "navigator.sendBeacon(" not in js:
+        pytest.skip("reader no longer saves progress with sendBeacon")
+    _upload(app_client, "alpha")
+
+    r = app_client.post("/robin/api/books/alpha/progress", json=_payload("alpha"))
+
+    assert r.status_code != 405
 
 
 def test_put_progress_concurrent_no_crash(app_client):

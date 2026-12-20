@@ -1,0 +1,9 @@
+# 本機 Bridge 的外網入口（修修 2026-12-05）。由 scripts/start_desk_tunnel.ps1 讀。
+# 憑證不在 repo：%USERPROFILE%\.cloudflared\<tunnel>.json，啟動腳本用 --credentials-file 帶。
+# 設定緣由與重建步驟：docs/runbooks/desk-bridge-tunnel.md
+tunnel: 159dec9f-4876-45d1-ad27-905ed9216b43
+
+ingress:
+  - hostname: nakama-desk.shosho.tw
+    service: http://127.0.0.1:8000
+  - service: http_status:404

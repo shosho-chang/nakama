@@ -183,6 +183,7 @@ def schedule_entry(
     reason: Optional[str] = None,
     expected_token: Optional[str] = None,
     force: bool = False,
+    description: str = "",
 ) -> ScheduleOutcome:
     """v3 merged 「排入」: write the ``plan[]`` entry for ``start``'s date, then project
     it to Google. ``all_day`` ⇒ an all-day event (date-only, no conflict check —
@@ -196,7 +197,11 @@ def schedule_entry(
     user then cancels leaves NO plan entry (the old vault-first-on-conflict behaviour
     wrote the time anyway, which showed a chip the calendar never had). vault-first
     resilience is preserved for every other outcome — if Google is unreachable during
-    the pre-check we fall through and still write the plan (UNAVAILABLE)."""
+    the pre-check we fall through and still write the plan (UNAVAILABLE).
+
+    ``description`` goes into a **newly created** event only (Nami 排 Podcast 錄音時
+    帶來賓 / 地點 / 連結)；rescheduling an already-linked event leaves its
+    description alone."""
     day = start.date()
     existing = read_entry_event_id(vault_root, task_slug, day)  # "" if new/unlinked
 
@@ -264,6 +269,7 @@ def schedule_entry(
             title=title,
             start=start_iso,
             end=end_iso,
+            description=description,
             check_conflict=not force,
             idempotency_key=idem,
         )

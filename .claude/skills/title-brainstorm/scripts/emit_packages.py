@@ -57,6 +57,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from shared.ai_slop import slop_hits  # noqa: E402
 from shared.thumbnail_playbook import load_playbook_index  # noqa: E402
+from shared.title_shape import full_title_problems  # noqa: E402
 
 try:
     from pydantic import ValidationError  # noqa: E402
@@ -152,19 +153,15 @@ def _carry_over_packages(old_cut: dict, new_cut: dict) -> None:
 
     2026-11-13 20261111 李惠貞：舊版整支換掉、`packages` 一律清空——重跑標題等於把
     thumbnail-brainstorm 綁好的封面、連同修修在 gate 上存的配方一起洗掉。
-    留下的條件：**同一個 rank 的標題文字沒變**（封面是配那條標題的）。標題換了的
-    rank，封面就不再對得上，丟掉並印出來（PNG 還在磁碟上，沒有刪檔）。
+    **標題與封面大字互不連動**（修修 2026-11-27 重申）：標題換了，封面照樣留著——
+    原本「標題文字變了就丟封面」的規則，讓 20261118 楊智鈞集換一條標題就得重配三個封面。
+    只有封面指向的 rank 已經不存在時才丟（長片固定 5 條標題，正常情況不會發生）。
     候選池 `brainstorm` 與 `title_trace_ref` 跟標題文字無關，原樣帶過去。
     """
-    old_text = {t.get("rank"): t.get("text") for t in old_cut.get("titles", [])}
-    new_text = {t.get("rank"): t.get("text") for t in new_cut.get("titles", [])}
+    new_ranks = {t.get("rank") for t in new_cut.get("titles", [])}
     kept, dropped = [], []
     for package in old_cut.get("packages", []) or []:
-        rank = package.get("title_rank")
-        if rank in new_text and old_text.get(rank) == new_text[rank]:
-            kept.append(package)
-        else:
-            dropped.append(package)
+        (kept if package.get("title_rank") in new_ranks else dropped).append(package)
     new_cut["packages"] = kept
     for key in ("brainstorm", "title_trace_ref"):
         if old_cut.get(key) is not None and key not in new_cut:
@@ -172,12 +169,12 @@ def _carry_over_packages(old_cut: dict, new_cut: dict) -> None:
     if kept:
         sys.stderr.write(
             f"emit_packages: 保留 {len(kept)} 個已配好的封面"
-            f"（rank {sorted(p.get('title_rank') for p in kept)} 標題沒變）\n"
+            f"（rank {sorted(p.get('title_rank') for p in kept)}；標題與封面互不連動）\n"
         )
     for package in dropped:
         sys.stderr.write(
-            f"emit_packages: rank {package.get('title_rank')} 的標題換了，原本配它的封面"
-            f"（{package.get('thumbnail_png')}）已從 packages.json 拿掉，要重配\n"
+            f"emit_packages: rank {package.get('title_rank')} 已不在新的標題清單裡，"
+            f"原本配它的封面（{package.get('thumbnail_png')}）已從 packages.json 拿掉，要重配\n"
         )
 
 
@@ -272,6 +269,20 @@ def emit(
     if slop:
         detail = "；".join(f"{text!r} → {'、'.join(hits)}" for text, hits in slop)
         raise ValueError(f"標題命中 AI 腔禁用清單（shared/ai_slop.py），重寫後再 emit：{detail}")
+
+    # 完整節目的形狀規則（修修 2026-11-27／12-04）：寫在記憶裡的那一次沒進流程，下一集照樣
+    # 交出過長的標題，所以在 emit 這一關 deterministic 擋。長精華不套。
+    if cut_id == "full":
+        shape = [
+            (raw.get("text", ""), problems)
+            for raw in accepted_raw
+            if (problems := full_title_problems(str(raw.get("text", ""))))
+        ]
+        if shape:
+            detail = "；".join(f"{text!r} → {'、'.join(p)}" for text, p in shape)
+            raise ValueError(
+                f"完整節目標題形狀不合（shared/title_shape.py），重寫後再 emit：{detail}"
+            )
 
     # Validate each TitleV1 — pydantic raises ValidationError on bad shape
     titles: list[TitleV1] = []

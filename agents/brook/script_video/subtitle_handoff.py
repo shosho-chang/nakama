@@ -39,6 +39,13 @@ class Stage5MemoDualAuditReleaseHandoff:
     handoff_sha256: str
     release_ledger_sha256: str
     export_manifest_sha256: str
+    #: ``memo-dual-audit-release-v1`` / ``-v2`` / ``-v3`` (ADR-063 amendment 2026-12-04).
+    policy_version: str = "memo-dual-audit-release-v1"
+    #: v2/v3: components whose Memo text no source supports, flagged for human
+    #: review (each a validated ``review_items`` entry of the ledger).  v3 items also
+    #: carry ``shown_text``/``shown_source`` (what is on screen: the closest audit
+    #: candidate or Memo) and Reader C's ``reading_proposed``/``reading_confidence``.
+    review_items: tuple[dict[str, Any], ...] = ()
 
 
 #: Modes whose release.srt is hash-bound (immutable, lineage-verified) and therefore
@@ -139,6 +146,123 @@ _MEMO_DUAL_AUDIT_INPUT_ROLES = {
     "unresolved_components",
     "audio_decisions",
 }
+_MEMO_DUAL_AUDIT_POLICY_V1 = "memo-dual-audit-release-v1"
+_MEMO_DUAL_AUDIT_POLICY_V2 = "memo-dual-audit-release-v2"
+_MEMO_DUAL_AUDIT_POLICY_V3 = "memo-dual-audit-release-v3"
+_MEMO_DUAL_AUDIT_RELEASE_POLICIES = {
+    _MEMO_DUAL_AUDIT_POLICY_V1: {
+        "primary_text_authority": "accepted Memo large-v2",
+        "text_correction": "two independent audits plus strict arbitration",
+        "major_risk_audio": "Faster plus Qwen dual-ASR evidence required",
+        "major_conflict": "retain Memo text",
+        "nonmajor_unresolved": "retain Memo text",
+    },
+    _MEMO_DUAL_AUDIT_POLICY_V2: {
+        "primary_text_authority": "accepted Memo large-v2",
+        "text_correction": "two independent audits plus strict arbitration",
+        "unresolved_audio": (
+            "Faster plus Qwen dual-ASR evidence required for every unresolved component"
+        ),
+        "audio_acceptance": (
+            "replace Memo only when both engines prefer the same audit candidate "
+            "(s2tw tolerant match)"
+        ),
+        "memo_unsupported": (
+            "both audits flagged and neither engine supports Memo: keep Memo text, "
+            "flag for human review"
+        ),
+        "otherwise": "retain Memo text",
+    },
+    _MEMO_DUAL_AUDIT_POLICY_V3: {
+        "primary_text_authority": "accepted Memo large-v2",
+        "text_correction": "two independent audits plus strict arbitration",
+        "unresolved_audio": (
+            "Faster plus Qwen dual-ASR evidence required for every unresolved component"
+        ),
+        "audio_acceptance": (
+            "replace Memo only when both engines prefer the same audit candidate "
+            "(s2tw tolerant match)"
+        ),
+        "audio_reading": (
+            "Reader C reads every component not accepted by dual-ASR; a high-confidence "
+            "single-cue reading replaces the text only when at least one engine's full clip "
+            "transcript heard it within tolerance and no farther than Memo (strictly closer, "
+            "unless that engine is outside Memo's own tolerance)"
+        ),
+        "memo_unsupported": (
+            "both audits flagged and neither engine supports Memo: show the audit candidate "
+            "closest to both engines (single cue; otherwise Memo) and flag for human review"
+        ),
+        "otherwise": "retain Memo text",
+    },
+}
+_MEMO_DUAL_AUDIT_V1_AUDIO_FIELDS = frozenset(
+    {
+        "major_component_count",
+        "major_audio_reviewed_count",
+        "accepted_major_component_count",
+        "retained_major_component_count",
+        "nonmajor_retained_original_count",
+        "changed_cue_count",
+        "changed_cue_ids",
+        "retained_major",
+        "evidence",
+    }
+)
+_MEMO_DUAL_AUDIT_V2_AUDIO_FIELDS = frozenset(
+    {
+        "component_count",
+        "audio_reviewed_count",
+        "accepted_component_count",
+        "retained_component_count",
+        "review_component_count",
+        "major_component_count",
+        "major_audio_reviewed_count",
+        "nonmajor_retained_original_count",
+        "changed_cue_count",
+        "changed_cue_ids",
+        "review_items",
+        "evidence",
+    }
+)
+_MEMO_DUAL_AUDIT_V2_REVIEW_FIELDS = frozenset(
+    {
+        "component_id",
+        "cue_numbers",
+        "start_ms",
+        "end_ms",
+        "original",
+        "candidates",
+        "faster_observation",
+        "qwen_observation",
+    }
+)
+_MEMO_DUAL_AUDIT_V2_EVIDENCE_FIELDS = frozenset(
+    {"component_id", "cue_numbers", "decision", "clip", "faster", "qwen"}
+)
+_MEMO_DUAL_AUDIT_V2_DECISIONS = ("accept_replacement", "retain_memo_original", "flag_for_review")
+_MEMO_DUAL_AUDIT_V3_AUDIO_FIELDS = _MEMO_DUAL_AUDIT_V2_AUDIO_FIELDS | {
+    "reading_accepted_component_count",
+    "review_candidate_shown_count",
+    "audio_reading",
+}
+_MEMO_DUAL_AUDIT_V3_REVIEW_FIELDS = _MEMO_DUAL_AUDIT_V2_REVIEW_FIELDS | {
+    "shown_text",
+    "shown_source",
+    "reading_proposed",
+    "reading_confidence",
+}
+_MEMO_DUAL_AUDIT_V3_EVIDENCE_FIELDS = _MEMO_DUAL_AUDIT_V2_EVIDENCE_FIELDS | {"reason_code"}
+_MEMO_DUAL_AUDIT_V3_REASONS = {
+    "accept_replacement": "dual_asr_consensus",
+    "accept_audio_reading": "reader_high_confidence",
+    "flag_for_review": "memo_unsupported",
+    "retain_memo_original": "dual_asr_conflict",
+}
+_MEMO_DUAL_AUDIT_V3_READING_FIELDS = frozenset(
+    {"component_id", "cue_numbers", "proposed", "confidence", "audio_supported", "applied"}
+)
+_MEMO_DUAL_AUDIT_READING_CONFIDENCES = frozenset({"high", "medium", "low"})
 _DEGRADED_HANDOFF_CONTRACT = "podcast-subtitle-v2-stage5-degraded-dual-asr-handoff-v1"
 _DEGRADED_LEDGER_CONTRACT = "podcast-subtitle-v2-degraded-audio-release-v1"
 _DEGRADED_EXPORT_CONTRACT = "podcast-subtitle-v2-degraded-audio-release-export-v1"
@@ -285,6 +409,303 @@ def _validate_degraded_gates(value: object) -> dict[str, Any]:
     return value
 
 
+def _validate_v1_audio_audit(audio_audit: object) -> None:
+    if not isinstance(audio_audit, dict) or set(audio_audit) != _MEMO_DUAL_AUDIT_V1_AUDIO_FIELDS:
+        raise Stage5SubtitleContractError("release ledger audio audit schema drift")
+    accepted_major = audio_audit.get("accepted_major_component_count")
+    retained_major_count = audio_audit.get("retained_major_component_count")
+    changed_cue_count = audio_audit.get("changed_cue_count")
+    changed_cue_ids = audio_audit.get("changed_cue_ids")
+    retained_major = audio_audit.get("retained_major")
+    evidence = audio_audit.get("evidence")
+    major_count = audio_audit.get("major_component_count")
+    if (
+        type(accepted_major) is not int
+        or type(retained_major_count) is not int
+        or type(changed_cue_count) is not int
+        or min(accepted_major, retained_major_count, changed_cue_count) < 0
+        or type(major_count) is not int
+        or accepted_major + retained_major_count != major_count
+        or not isinstance(changed_cue_ids, list)
+        or changed_cue_count != len(changed_cue_ids)
+        or any(type(cue_id) is not int or cue_id < 1 for cue_id in changed_cue_ids)
+        or changed_cue_ids != sorted(set(changed_cue_ids))
+        or not isinstance(retained_major, list)
+        or len(retained_major) != retained_major_count
+        or not isinstance(evidence, list)
+        or len(evidence) != major_count
+    ):
+        raise Stage5SubtitleContractError("release ledger audio audit gate failed")
+
+
+def _valid_component(cue_numbers: object, component_id: object, *, cue_count: int) -> bool:
+    return (
+        isinstance(cue_numbers, list)
+        and bool(cue_numbers)
+        and all(type(cue) is int for cue in cue_numbers)
+        and cue_numbers == list(range(cue_numbers[0], cue_numbers[0] + len(cue_numbers)))
+        and 1 <= cue_numbers[0]
+        and cue_numbers[-1] <= cue_count
+        and component_id == "cue-" + "-".join(str(cue) for cue in cue_numbers)
+    )
+
+
+def _validate_v2_audio_audit(audio_audit: object, *, cue_count: int) -> tuple[dict[str, Any], ...]:
+    """Strict v2 schema: every unresolved component audio-reviewed, review list exact."""
+
+    if not isinstance(audio_audit, dict) or set(audio_audit) != _MEMO_DUAL_AUDIT_V2_AUDIO_FIELDS:
+        raise Stage5SubtitleContractError("release ledger audio audit schema drift")
+    count_fields = (
+        "component_count",
+        "audio_reviewed_count",
+        "accepted_component_count",
+        "retained_component_count",
+        "review_component_count",
+        "major_component_count",
+        "major_audio_reviewed_count",
+        "nonmajor_retained_original_count",
+        "changed_cue_count",
+    )
+    if any(type(audio_audit[field]) is not int or audio_audit[field] < 0 for field in count_fields):
+        raise Stage5SubtitleContractError("release ledger audio audit gate failed")
+    total = audio_audit["component_count"]
+    counts = {
+        "accept_replacement": audio_audit["accepted_component_count"],
+        "retain_memo_original": audio_audit["retained_component_count"],
+        "flag_for_review": audio_audit["review_component_count"],
+    }
+    changed_cue_ids = audio_audit["changed_cue_ids"]
+    review_items = audio_audit["review_items"]
+    evidence = audio_audit["evidence"]
+    if (
+        audio_audit["audio_reviewed_count"] != total
+        or sum(counts.values()) != total
+        or audio_audit["major_audio_reviewed_count"] != audio_audit["major_component_count"]
+        or audio_audit["major_component_count"] > total
+        or audio_audit["nonmajor_retained_original_count"]
+        > total - audio_audit["major_component_count"]
+        or not isinstance(changed_cue_ids, list)
+        or any(
+            type(cue_id) is not int or not 1 <= cue_id <= cue_count for cue_id in changed_cue_ids
+        )
+        or changed_cue_ids != sorted(set(changed_cue_ids))
+        or audio_audit["changed_cue_count"] != len(changed_cue_ids)
+        # v2 accepts single-cue components only, so each acceptance changes one cue.
+        or audio_audit["changed_cue_count"] != counts["accept_replacement"]
+        or not isinstance(review_items, list)
+        or len(review_items) != counts["flag_for_review"]
+        or not isinstance(evidence, list)
+        or len(evidence) != total
+    ):
+        raise Stage5SubtitleContractError("release ledger audio audit gate failed")
+    evidence_decisions: dict[str, str] = {}
+    for entry in evidence:
+        if (
+            not isinstance(entry, dict)
+            or set(entry) != _MEMO_DUAL_AUDIT_V2_EVIDENCE_FIELDS
+            or entry["decision"] not in _MEMO_DUAL_AUDIT_V2_DECISIONS
+            or not _valid_component(
+                entry["cue_numbers"], entry["component_id"], cue_count=cue_count
+            )
+            or entry["component_id"] in evidence_decisions
+            or any(not isinstance(entry[field], dict) for field in ("clip", "faster", "qwen"))
+        ):
+            raise Stage5SubtitleContractError("release ledger audio evidence drift")
+        evidence_decisions[entry["component_id"]] = entry["decision"]
+    if any(
+        sum(1 for value in evidence_decisions.values() if value == name) != count
+        for name, count in counts.items()
+    ):
+        raise Stage5SubtitleContractError("release ledger audio evidence/count drift")
+    flagged = {key for key, value in evidence_decisions.items() if value == "flag_for_review"}
+    seen: set[str] = set()
+    for item in review_items:
+        if (
+            not isinstance(item, dict)
+            or set(item) != _MEMO_DUAL_AUDIT_V2_REVIEW_FIELDS
+            or not _valid_component(item["cue_numbers"], item["component_id"], cue_count=cue_count)
+            or item["component_id"] in seen
+            or item["component_id"] not in flagged
+            or type(item["start_ms"]) is not int
+            or type(item["end_ms"]) is not int
+            or not 0 <= item["start_ms"] < item["end_ms"]
+            or not isinstance(item["original"], str)
+            or not item["original"]
+            or not isinstance(item["candidates"], list)
+            or any(not isinstance(candidate, str) for candidate in item["candidates"])
+            or not isinstance(item["faster_observation"], str)
+            or not isinstance(item["qwen_observation"], str)
+        ):
+            raise Stage5SubtitleContractError("release ledger review item drift")
+        seen.add(item["component_id"])
+    return tuple(dict(item) for item in review_items)
+
+
+def _validate_v3_audio_audit(audio_audit: object, *, cue_count: int) -> tuple[dict[str, Any], ...]:
+    """Strict v3 schema: v2 coverage plus candidate defaults and Reader C readings."""
+
+    if not isinstance(audio_audit, dict) or set(audio_audit) != _MEMO_DUAL_AUDIT_V3_AUDIO_FIELDS:
+        raise Stage5SubtitleContractError("release ledger audio audit schema drift")
+    count_fields = (
+        "component_count",
+        "audio_reviewed_count",
+        "accepted_component_count",
+        "reading_accepted_component_count",
+        "retained_component_count",
+        "review_component_count",
+        "review_candidate_shown_count",
+        "major_component_count",
+        "major_audio_reviewed_count",
+        "nonmajor_retained_original_count",
+        "changed_cue_count",
+    )
+    if any(type(audio_audit[field]) is not int or audio_audit[field] < 0 for field in count_fields):
+        raise Stage5SubtitleContractError("release ledger audio audit gate failed")
+    total = audio_audit["component_count"]
+    counts = {
+        "accept_replacement": audio_audit["accepted_component_count"],
+        "accept_audio_reading": audio_audit["reading_accepted_component_count"],
+        "retain_memo_original": audio_audit["retained_component_count"],
+        "flag_for_review": audio_audit["review_component_count"],
+    }
+    changed_cue_ids = audio_audit["changed_cue_ids"]
+    review_items = audio_audit["review_items"]
+    evidence = audio_audit["evidence"]
+    if (
+        audio_audit["audio_reviewed_count"] != total
+        or sum(counts.values()) != total
+        or audio_audit["major_audio_reviewed_count"] != audio_audit["major_component_count"]
+        or audio_audit["major_component_count"] > total
+        or audio_audit["nonmajor_retained_original_count"]
+        > total - audio_audit["major_component_count"]
+        or audio_audit["review_candidate_shown_count"] > counts["flag_for_review"]
+        or not isinstance(changed_cue_ids, list)
+        or any(
+            type(cue_id) is not int or not 1 <= cue_id <= cue_count for cue_id in changed_cue_ids
+        )
+        or changed_cue_ids != sorted(set(changed_cue_ids))
+        or audio_audit["changed_cue_count"] != len(changed_cue_ids)
+        # Every text change is single-cue: a dual-ASR acceptance, an applied
+        # reading, or a flagged item showing its audit candidate.
+        or audio_audit["changed_cue_count"]
+        != counts["accept_replacement"]
+        + counts["accept_audio_reading"]
+        + audio_audit["review_candidate_shown_count"]
+        or not isinstance(review_items, list)
+        or len(review_items) != counts["flag_for_review"]
+        or not isinstance(evidence, list)
+        or len(evidence) != total
+    ):
+        raise Stage5SubtitleContractError("release ledger audio audit gate failed")
+    evidence_decisions: dict[str, str] = {}
+    for entry in evidence:
+        if (
+            not isinstance(entry, dict)
+            or set(entry) != _MEMO_DUAL_AUDIT_V3_EVIDENCE_FIELDS
+            or entry["decision"] not in _MEMO_DUAL_AUDIT_V3_REASONS
+            or entry["reason_code"] != _MEMO_DUAL_AUDIT_V3_REASONS[entry["decision"]]
+            or not _valid_component(
+                entry["cue_numbers"], entry["component_id"], cue_count=cue_count
+            )
+            or (entry["decision"] == "accept_audio_reading" and len(entry["cue_numbers"]) != 1)
+            or entry["component_id"] in evidence_decisions
+            or any(not isinstance(entry[field], dict) for field in ("clip", "faster", "qwen"))
+        ):
+            raise Stage5SubtitleContractError("release ledger audio evidence drift")
+        evidence_decisions[entry["component_id"]] = entry["decision"]
+    if any(
+        sum(1 for value in evidence_decisions.values() if value == name) != count
+        for name, count in counts.items()
+    ):
+        raise Stage5SubtitleContractError("release ledger audio evidence/count drift")
+    reading = audio_audit["audio_reading"]
+    unaccepted = {key for key, value in evidence_decisions.items() if value != "accept_replacement"}
+    if (
+        not isinstance(reading, dict)
+        or set(reading)
+        != {"input_packet_sha256", "reading_sha256", "reader", "reading_count", "readings"}
+        or any(
+            not isinstance(reading[field], str) or _SHA256_RE.fullmatch(reading[field]) is None
+            for field in ("input_packet_sha256", "reading_sha256")
+        )
+        or not isinstance(reading["reader"], str)
+        or not reading["reader"].strip()
+        or not isinstance(reading["readings"], list)
+        or reading["reading_count"] != len(reading["readings"])
+        or reading["reading_count"] != len(unaccepted)
+    ):
+        raise Stage5SubtitleContractError("release ledger audio reading drift")
+    readings: dict[str, dict[str, Any]] = {}
+    for record in reading["readings"]:
+        if (
+            not isinstance(record, dict)
+            or set(record) != _MEMO_DUAL_AUDIT_V3_READING_FIELDS
+            or record["component_id"] not in unaccepted
+            or record["component_id"] in readings
+            or not _valid_component(
+                record["cue_numbers"], record["component_id"], cue_count=cue_count
+            )
+            or record["confidence"] not in _MEMO_DUAL_AUDIT_READING_CONFIDENCES
+            or not (record["proposed"] is None or isinstance(record["proposed"], str))
+            or type(record["audio_supported"]) is not bool
+            or type(record["applied"]) is not bool
+            or (record["proposed"] is None and record["audio_supported"])
+            # Reader C may only change text it is sure of *and* an engine heard.
+            or record["applied"]
+            != (evidence_decisions[record["component_id"]] == "accept_audio_reading")
+            or (
+                record["applied"]
+                and (
+                    record["confidence"] != "high"
+                    or not record["audio_supported"]
+                    or len(record["cue_numbers"]) != 1
+                )
+            )
+        ):
+            raise Stage5SubtitleContractError("release ledger audio reading drift")
+        readings[record["component_id"]] = record
+    flagged = {key for key, value in evidence_decisions.items() if value == "flag_for_review"}
+    seen: set[str] = set()
+    candidate_shown = 0
+    for item in review_items:
+        if (
+            not isinstance(item, dict)
+            or set(item) != _MEMO_DUAL_AUDIT_V3_REVIEW_FIELDS
+            or not _valid_component(item["cue_numbers"], item["component_id"], cue_count=cue_count)
+            or item["component_id"] in seen
+            or item["component_id"] not in flagged
+            or type(item["start_ms"]) is not int
+            or type(item["end_ms"]) is not int
+            or not 0 <= item["start_ms"] < item["end_ms"]
+            or not isinstance(item["original"], str)
+            or not item["original"]
+            or not isinstance(item["candidates"], list)
+            or any(not isinstance(candidate, str) for candidate in item["candidates"])
+            or not isinstance(item["faster_observation"], str)
+            or not isinstance(item["qwen_observation"], str)
+            or item["shown_source"] not in {"audit_candidate", "memo"}
+            or not isinstance(item["shown_text"], str)
+            or not item["shown_text"]
+            or (item["shown_source"] == "memo" and item["shown_text"] != item["original"])
+            or (
+                item["shown_source"] == "audit_candidate"
+                and (
+                    len(item["cue_numbers"]) != 1
+                    or item["shown_text"] not in item["candidates"]
+                    or item["shown_text"] == item["original"]
+                )
+            )
+            or item["reading_proposed"] != readings[item["component_id"]]["proposed"]
+            or item["reading_confidence"] != readings[item["component_id"]]["confidence"]
+        ):
+            raise Stage5SubtitleContractError("release ledger review item drift")
+        seen.add(item["component_id"])
+        candidate_shown += item["shown_source"] == "audit_candidate"
+    if candidate_shown != audio_audit["review_candidate_shown_count"]:
+        raise Stage5SubtitleContractError("release ledger review item drift")
+    return tuple(dict(item) for item in review_items)
+
+
 def _open_memo_dual_audit_release_handoff(
     root: Path, handoff_value: str | Path
 ) -> Stage5MemoDualAuditReleaseHandoff:
@@ -365,7 +786,7 @@ def _open_memo_dual_audit_release_handoff(
     if (
         ledger.get("schema_version") != 1
         or ledger.get("contract") != _MEMO_DUAL_AUDIT_LEDGER_CONTRACT
-        or ledger.get("policy_version") != "memo-dual-audit-release-v1"
+        or ledger.get("policy_version") not in _MEMO_DUAL_AUDIT_RELEASE_POLICIES
         or ledger.get("episode_id") != episode_id
         or ledger.get("status") != "complete"
         or ledger.get("byte_identical_rerun") is not True
@@ -376,7 +797,12 @@ def _open_memo_dual_audit_release_handoff(
         if not isinstance(digest, str) or _SHA256_RE.fullmatch(digest) is None:
             raise Stage5SubtitleContractError(f"release ledger {digest_field} is invalid")
     inputs = ledger.get("inputs")
-    if not isinstance(inputs, dict) or set(inputs) != _MEMO_DUAL_AUDIT_INPUT_ROLES:
+    expected_roles = (
+        _MEMO_DUAL_AUDIT_INPUT_ROLES | {"audio_reading"}
+        if ledger["policy_version"] == _MEMO_DUAL_AUDIT_POLICY_V3
+        else _MEMO_DUAL_AUDIT_INPUT_ROLES
+    )
+    if not isinstance(inputs, dict) or set(inputs) != expected_roles:
         raise Stage5SubtitleContractError("release ledger input schema drift")
     for role, declaration in inputs.items():
         if not isinstance(declaration, dict) or set(declaration) != {
@@ -435,51 +861,16 @@ def _open_memo_dual_audit_release_handoff(
             raise Stage5SubtitleContractError(
                 f"release ledger text audit {digest_field} is invalid"
             )
+    policy_version = ledger["policy_version"]
     audio_audit = ledger.get("audio_audit")
-    if not isinstance(audio_audit, dict) or set(audio_audit) != {
-        "major_component_count",
-        "major_audio_reviewed_count",
-        "accepted_major_component_count",
-        "retained_major_component_count",
-        "nonmajor_retained_original_count",
-        "changed_cue_count",
-        "changed_cue_ids",
-        "retained_major",
-        "evidence",
-    }:
-        raise Stage5SubtitleContractError("release ledger audio audit schema drift")
-    accepted_major = audio_audit.get("accepted_major_component_count")
-    retained_major_count = audio_audit.get("retained_major_component_count")
-    changed_cue_count = audio_audit.get("changed_cue_count")
-    changed_cue_ids = audio_audit.get("changed_cue_ids")
-    retained_major = audio_audit.get("retained_major")
-    evidence = audio_audit.get("evidence")
-    major_count = audio_audit.get("major_component_count")
-    if (
-        type(accepted_major) is not int
-        or type(retained_major_count) is not int
-        or type(changed_cue_count) is not int
-        or min(accepted_major, retained_major_count, changed_cue_count) < 0
-        or type(major_count) is not int
-        or accepted_major + retained_major_count != major_count
-        or not isinstance(changed_cue_ids, list)
-        or changed_cue_count != len(changed_cue_ids)
-        or any(type(cue_id) is not int or cue_id < 1 for cue_id in changed_cue_ids)
-        or changed_cue_ids != sorted(set(changed_cue_ids))
-        or not isinstance(retained_major, list)
-        or len(retained_major) != retained_major_count
-        or not isinstance(evidence, list)
-        or len(evidence) != major_count
-    ):
-        raise Stage5SubtitleContractError("release ledger audio audit gate failed")
-    release_policy = ledger.get("release_policy")
-    if release_policy != {
-        "primary_text_authority": "accepted Memo large-v2",
-        "text_correction": "two independent audits plus strict arbitration",
-        "major_risk_audio": "Faster plus Qwen dual-ASR evidence required",
-        "major_conflict": "retain Memo text",
-        "nonmajor_unresolved": "retain Memo text",
-    }:
+    review_items: tuple[dict[str, Any], ...] = ()
+    if policy_version == _MEMO_DUAL_AUDIT_POLICY_V1:
+        _validate_v1_audio_audit(audio_audit)
+    elif policy_version == _MEMO_DUAL_AUDIT_POLICY_V2:
+        review_items = _validate_v2_audio_audit(audio_audit, cue_count=gates["cue_count"])
+    else:
+        review_items = _validate_v3_audio_audit(audio_audit, cue_count=gates["cue_count"])
+    if ledger.get("release_policy") != _MEMO_DUAL_AUDIT_RELEASE_POLICIES[policy_version]:
         raise Stage5SubtitleContractError("release ledger policy drift")
     ledger_gates = {
         "major_component_count": audio_audit.get("major_component_count"),
@@ -580,6 +971,8 @@ def _open_memo_dual_audit_release_handoff(
         handoff_sha256=_sha256(handoff_raw),
         release_ledger_sha256=_sha256(ledger_raw),
         export_manifest_sha256=_sha256(manifest_raw),
+        policy_version=policy_version,
+        review_items=review_items,
     )
 
 

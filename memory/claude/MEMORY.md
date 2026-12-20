@@ -1,5 +1,14 @@
 # Memory Index
 
+- [reference_home_smart_lighting_ha.md](reference_home_smart_lighting_ha.md) — **修修家的智慧燈走「小米中樞網關 → NAS 上的 Home Assistant」，本機通道已驗證**（2026-12-19）：HA 在 `192.168.0.123:8123`、官方整合 ha_xiaomi_home v0.5.0、26 台裝置；重新登入小米要把 `homeassistant.local` 換成 NAS IP；牆上開關斷電＝燈離線；燈通電卻長期離線＝牆上開關重置（開 2 秒關 5 秒 ×8）後重新加入；客廳、宸宸房間的無線開關已壞要換新；自製介面要接 HA 的 WebSocket API，不放 nakama repo
+- [feedback_write_for_zero_context_audience.md](feedback_write_for_zero_context_audience.md) — **寫給外人看的文字先站在零背景讀者角度**：公司先說做什麼、行話補白話、成就點名具體例子（2026-12-18 傑克飛 intro）
+- [../shared/user/shosho_wife_name.md](../shared/user/shosho_wife_name.md) — **修修的太太叫「雨捷」**：ASR 會聽成宇婕／宇傑／語婕，來賓研究報告不會有她；派字幕審核員時 brief 的「固定人名」必列（2026-12-18 傑克飛集錯字上 timeline）
+- [feedback_social_post_zero_intervention.md](feedback_social_post_zero_intervention.md) — **FB 訪談貼文零介入**（修修 2026-12-19：「我希望我介入的次數是 0」）。主軸讀他的片頭講稿就知道，不出菜單、不問；封存後自動派，他第一次看到是在 Bridge 審核頁。圖片區自動帶出他與來賓各三張全圖
+- [feedback_remove_unnecessary_verification.md](feedback_remove_unnecessary_verification.md) — **沒有必要的驗證就拿掉，不要在它上面加快取**（修修 2026-12-12：「之前已經講過很多次了」）。慢或卡的驗證先問「必要嗎」：上下游都驗過、中間只是人在看 → 拿掉貴的那部分，留便宜的身分比對；不要先做快取／移到背景／給他挑沿用方案
+- [reference_fluentcrm_newsletter_gmail_clip.md](reference_fluentcrm_newsletter_gmail_clip.md) — **電子報在 Gmail 結尾被截斷＝寄出的 HTML 超過約 102 KB，不是字數上限**（2026-12-11 實測：120.8 KB 被截、併段落到 93.7 KB 就完整）；FluentCRM 區塊編輯器每段固定多 0.8 KB，一般段落抓 60 段內、總量 100 KB 內；含量法（FluentSMTP 紀錄／不寄信重算）與修法（併段落，不刪字）
+- [feedback_launch_resolve_myself.md](feedback_launch_resolve_myself.md) — **需要 Resolve 而它沒在跑：自己 `Start-Process` 開，不要叫修修開、不要停下來等**（修修 2026-12-06 糾正；`resolve-project/SKILL.md` 的「沒開請修修開」已過時）；開完輪詢 scripting 連得上再跑，約 22 秒
+- [feedback_restart_bridge_via_schtasks.md](feedback_restart_bridge_via_schtasks.md) — **在 session 裡重啟本機 Bridge：`restart_thousand_sunny.ps1 -StopOnly` 再 `Start-ScheduledTask Nakama-ThousandSunny`**，不要直接跑重啟腳本——新行程繼承 pipe 讓指令卡住、還被關進 session 的 job object（2026-12-05）
+- [問修修之前先自己查到底](feedback_resolve_before_asking_shosho.md) — **subagent 的「待確認清單」不要直接轉給修修**（2026-11-20 直播字幕 14 處，13 處我自己查得到）：先 web search、查 repo 記憶、翻聊天室／投影片／前後文、截音檔重聽，只問真的只有他知道的；人馬筆記本＝Centaur 筆記系統、克朗＝LLM 比喻
 - [feedback_manual_version_history_at_end.md](feedback_manual_version_history_at_end.md) — **使用手冊：開頭不放「這一版更新了什麼」，每版更新內容寫進版本紀錄、版本紀錄放最後**（修修 2026-12-03）；改版必升版號、列更新、舊版整組歸檔
 - [feedback_design_iteration_converge.md](feedback_design_iteration_converge.md) — **跟修修調視覺設計：每輪只動他點名的那一處，不疊零件；越改越糟就退回他說過好的版本**（2026-11-15 書封五輪越改越糟）；ImageGen 不守品牌規則、會重畫真人，不拿來發想品牌元件
 - [reference_book_cover_sources.md](reference_book_cover_sources.md) — 書封先找本機書庫 `data/books/<書名>/cover.jpg`；該集封面成品在 `E:\data\AgentOutput\<date>-...-cover\`；博客來／城邦 CDN／Kobo 擋下載
@@ -46,7 +55,7 @@
 - [feedback_local_shell_ops_just_do_it.md](feedback_local_shell_ops_just_do_it.md) — **本機 shell ops auto mode 下直接做**：pip / python -m / 本機 CLI 在修修本機 dev 環境且 auto mode 開著時 Claude 直接執行，不要丟給修修
 - [feedback_use_mcp_browser_for_ui_verify.md](feedback_use_mcp_browser_for_ui_verify.md) — **UI verify 走 Playwright MCP**：機械步驟（navigate / select / click / 看 network）走 `mcp__plugin_playwright_playwright__*`，只把視覺判讀留給修修
 - [feedback_smoke_verify_after_pr_chain.md](feedback_smoke_verify_after_pr_chain.md) — **多 PR chain ship 後先 smoke verify 再進下一個 PR**：unit tests pass ≠ wiring 通；ask "接下來呢" 時把 pause-and-verify 當第一選項而非 hesitation；user 啟 dev server (`! python -m uvicorn ...`)，Claude 驅 Playwright（2026-05-27 ADR-034 entity 9-PR chain 驗證）
-- [feedback_ui_change_needs_approval_before_push.md](feedback_ui_change_needs_approval_before_push.md) — **UI 變更先給修修看過再 push**（2026-09-10 專案頁核取方塊）：視覺層做完先跑 dev server 給他看，OK 才開 PR；後端／bug fix 維持自動推進。同時：**先找既有元件再造新的**——當時把 `.wk-box` 抄成 `.pjd-box`，跟剛修掉的「wikilink 三份 parser」同一種錯；跨頁共用要放 `bridge.css`。附：Weekly 的 done 方塊其實沒有打勾，多欄任務列的對齊靠 `display: grid` 固定欄寬不是 flex+gap
+- [feedback_ui_change_needs_approval_before_push.md](feedback_ui_change_needs_approval_before_push.md) — **UI 變更先給修修看過再 push**（2026-09-10 專案頁核取方塊）：視覺層做完先跑 dev server 給他看，OK 才開 PR；後端／bug fix 維持自動推進。同時：**先找既有元件再造新的**——當時把 `.wk-box` 抄成 `.pjd-box`，跟剛修掉的「wikilink 三份 parser」同一種錯；跨頁共用要放 `bridge.css`。附：Weekly 的 done 方塊其實沒有打勾，多欄任務列的對齊靠 `display: grid` 固定欄寬不是 flex+gap。**要他決定前先給現況、再給成果，連結直接給**（2026-12-05）：現在那頁的 8000 連結＋截圖在前，mockup 發 Artifact 連結＋截圖在後；本機 dev server 連結回合結束會失效
 - [feedback_ui_preflight_visual_checklist.md](feedback_ui_preflight_visual_checklist.md) — **UI 完工前 self-check 8 項**（gutter / 水平溢出 / hover / empty state / theme / long-text overflow / 無 markdown dump / sho tokens 走得對）— 不要把 trivial 視覺 bug 丟給修修挑（2026-05-26 digest edge-to-edge 教訓）
 - [feedback_wakeup_completion_not_session_end.md](feedback_wakeup_completion_not_session_end.md) — **wakeup task done ≠ session end**：ScheduleWakeup 回來時若 task 已在中間 interactive 輪做完，auto mode 下要主動 surface 下一步，不要當無事可做停掉
 - [feedback_worktree_submodule_not_auto_init.md](feedback_worktree_submodule_not_auto_init.md) — **`git worktree add` 不會自動 init submodule** — foliate-js 在新 worktree 是空目錄，reader 頁 vendor/*.js 全 404、`thousand_sunny.app` boot 時跳過 mount；開 book-related worktree 必先 `git submodule update --init`，且若已 boot uvicorn 要重啟（2026-05-10 mono-zh pilot acceptance 教訓）
@@ -179,8 +188,8 @@
 - [feedback_search_skills_first.md](feedback_search_skills_first.md) — 開發前必須先搜尋現有 skills/MCP tools，不重複造輪子
 - [feedback_prior_art_includes_internal_setup.md](feedback_prior_art_includes_internal_setup.md) — Prior-art audit 必含 repo 既有 runbooks + env keys + GCP setup；新建是 exception 要論證
 - [user_hardware.md](user_hardware.md) — 開發機：RTX 5070 Ti 16GB VRAM + 64GB RAM
-- [project_pcie_link_instability_2026_05_01.md](project_pcie_link_instability_2026_05_01.md) — **第三次掛機 2026-05-01**：hard hang 累計 3 次，修修明令全面暫停 GPU 重工作；transcribe 路徑也納入禁區直到查清
-- [feedback_no_gpu_heavy_work_until_user_ok.md](feedback_no_gpu_heavy_work_until_user_ok.md) — **2026-07-31 已解禁**（原 P0 禁令）：GPU 重工作現在直接跑不用問；內含 whisperx 只在 `py -3.10` 的環境事實
+- [project_pcie_link_instability_2026_05_01.md](project_pcie_link_instability_2026_05_01.md) — 2026-05 掛 3 次；**2026-12-05 解禁後又黑屏**（CLIP 批次推論，Gen 4 鎖住照樣掛）；WHEA 17 幾乎天天有；長時間 GPU 批次前先看 WHEA／改 CPU；別推給線材
+- [feedback_no_gpu_heavy_work_until_user_ok.md](feedback_no_gpu_heavy_work_until_user_ok.md) — **2026-07-31 已解禁**（原 P0 禁令）；但 2026-12-05 又黑屏一次，長時間批次推論前看 project_pcie 檔；內含 whisperx 只在 `py -3.10` 的環境事實
 - [project_hardware_purchase_evaluation.md](project_hardware_purchase_evaluation.md) — GPU 升級評估：Pro 4500/5000/6000 ladder + 自架 vs 雲端 hybrid 框架；上限 NTD 50 萬；revenue 來源是自由艦隊千人社群
 - [feedback_avoid_one_shot_summit.md](feedback_avoid_one_shot_summit.md) — 修修自陳「一次攻頂」反射；採購 / phase / scope 決策前主動 reframe 成 incremental，等真實 bottleneck 浮現再升級
 - [reference_github_plan_branch_protection.md](reference_github_plan_branch_protection.md) — GH free + private repo 不 enforce branch protection（API 403）；Pro $4/月解鎖；enforce_admins + required_status_checks contexts 兩個 silent gap
@@ -188,7 +197,7 @@
 - [project_robin_content_nature.md](project_robin_content_nature.md) — PR #12 已 merge：兩層分類、6 類別 prompt、取消按鈕
 - [project_deck_dashboard_idea.md](project_deck_dashboard_idea.md) — 甲板儀表板想法：Thousand Sunny 首頁變 multi-agent 控制台（待設計、下次展開）
 - [feedback_parallel_sub_agents.md](feedback_parallel_sub_agents.md) — 並行 sub-agent 優先（時間 > token 成本）+ worktree 污染陷阱
-- [reference_cloudflare_tunnel.md](reference_cloudflare_tunnel.md) — CF Tunnel 部署架構：nakama.shosho.tw → tunnel → VPS:8000，LiteSpeed 佔 80 port
+- [reference_cloudflare_tunnel.md](reference_cloudflare_tunnel.md) — CF Tunnel 部署架構：**兩條 tunnel**——nakama.shosho.tw → VPS:8000、nakama-desk.shosho.tw → 桌機 Bridge（2026-12-05，產出矩陣只有桌機算得出來）；都掛 Access app nakama-bridge；VPS 上對別的 tunnel 下 route dns／info 要帶空 `--config`，否則被劫持到 nakama
 - [feedback_code_review_borderline.md](feedback_code_review_borderline.md) — code-review score <80 但你確信真 bug → 向使用者報告、讓他決定
 - [feedback_test_realism.md](feedback_test_realism.md) — mock integration test 時輸入形狀要對齊真實契約，別為了測試好寫造不可能的資料
 - [feedback_mock_use_spec.md](feedback_mock_use_spec.md) — mock 第三方 SDK 要 `spec=` / `autospec=True`，否則 MagicMock 預設 truthy 會掩蓋 nonexistent-method bug
@@ -276,7 +285,7 @@
 - [feedback_yaml_unquoted_numbers.md](feedback_yaml_unquoted_numbers.md) — yaml `- 168` 解析成 int；loader 凡 list 都要 coerce `str(k)` 再吞
 - [feedback_yaml_scalar_safety.md](feedback_yaml_scalar_safety.md) — 寫 frontmatter 時動態 scalar 必 quote + escape `"` `\\` + collapse `\n` `\r`；測試用 yaml.safe_load 真實 round-trip 而非子串斷言
 - [reference_mac_dev_env.md](reference_mac_dev_env.md) — Mac 開發機 bring-up：brew python@3.12 + .venv + pip install -e .
-- [reference_sqlite_python_pitfalls.md](reference_sqlite_python_pitfalls.md) — `check_same_thread=False` 不加 mutex、BEGIN IMMEDIATE 與 Python implicit txn 打架等 SQLite 陷阱
+- [reference_sqlite_python_pitfalls.md](reference_sqlite_python_pitfalls.md) — `check_same_thread=False` 不加 mutex、BEGIN IMMEDIATE 與 Python implicit txn 打架等 SQLite 陷阱；共用連線的 statement 快取讓純讀取也互踩（偶發 404／500、測試會抖）→ `cached_statements=0`
 - [feedback_multi_machine_parallel.md](feedback_multi_machine_parallel.md) — Mac ↔ 桌機並行用對方 open PR file list 做 conflict 分析，挑 zero-overlap 任務不 rebase
 - [feedback_dual_window_worktree.md](feedback_dual_window_worktree.md) — 同機雙視窗開發必用 `git worktree add`；純切 branch 會跨 branch 互相覆蓋未 commit 改動
 - [feedback_dual_review_complementarity.md](feedback_dual_review_complementarity.md) — ultrareview（behavioral bias）+ 本地 3-agent（data/config bias）互補；PR #77 實證 9 bug 零重疊
@@ -332,7 +341,7 @@
 - ADR：[docs/decisions/ADR-015-script-driven-video-production.md](../../docs/decisions/ADR-015-script-driven-video-production.md) — script-driven video 架構 7 grill 分岔凍結（不套 ADR-014 RepurposeEngine、Remotion 不 render 整片、FCPXML 1.10 → DaVinci）
 - Plan：[docs/plans/2026-05-02-script-driven-video-production.md](../../docs/plans/2026-05-02-script-driven-video-production.md) — Phase 1 5 slice 拆分 + 技術選型調研（Remotion / sqlite-vec / BGE-M3 / FCPXML / PyMuPDF4llm）
 - [project_session_2026_05_03_pr320_ship.md](project_session_2026_05_03_pr320_ship.md) — **收工 2026-05-03**：PR #320 Slice 1 ship + Usopp #270 VPS deploy（busy_timeout 30s active 10:54:08）+ sandcastle templates 桌機 sync + image v4 rebuild + Docker AutoStart=true + settings.json 砍 ssh/systemctl deny
-- [feedback_settings_deny_rule_blocks_explicit_auth.md](feedback_settings_deny_rule_blocks_explicit_auth.md) — settings.json deny rule 優先於 conversation explicit auth；命中 deny 三條退路（user 自跑 / 砍 deny / 加 specific allow）
+- [feedback_settings_deny_rule_blocks_explicit_auth.md](feedback_settings_deny_rule_blocks_explicit_auth.md) — settings.json deny rule 優先於 conversation explicit auth；命中 deny 三條退路（user 自跑 / 砍 deny / 加 specific allow）；**`scp` 仍在 deny**（2026-12-05）——被擋就直接給單行指令請修修貼，不要問「要不要授權我再試」
 - [feedback_status_cross_check_before_redispatch.md](feedback_status_cross_check_before_redispatch.md) — 看到「待跑 / pending」前必看 log.md + spot check artifact + count，不憑單一 timeline 字串 redispatch（Sport Nutrition Phase B 浪費 115K tokens 教訓）
 - [project_session_2026_05_03_evening_nami_polish.md](project_session_2026_05_03_evening_nami_polish.md) — **收工 2026-05-03 晚**：PR #329 merged f0e64dd（Nami Taiwan voice + capability boundaries + epistemic labels + ask_zoro tool）+ PR #330 cron cleanup dead nami stub；R2/xCloud backup hygiene closure
 - [feedback_identity_anchor_over_enumeration.md](feedback_identity_anchor_over_enumeration.md) — LLM voice drift / 風格 leak（簡中→繁中、AI slop、tone）用 positive identity anchor + 反向 sentinel keyword + 不確定 fallback 三層，**禁止窮舉表**（永遠補不完）
@@ -365,12 +374,12 @@
 - [project_pubmed_top_journal_blind_spot_2026_05_05.md](project_pubmed_top_journal_blind_spot_2026_05_05.md) — **PR #415 ship**：PubMed RSS sort-by-date 必被高頻刊物霸佔（單 saved search 永遠 0 頂刊）；MDPI/Frontiers blocklist + 頂刊白名單 eutils feed 雙修；blocked PMID 仍 mark_seen
 - [project_session_2026_05_05_late_line2_digest_prd.md](project_session_2026_05_05_late_line2_digest_prd.md) — **收工 2026-05-05 late**：Line 2 digest + hybrid retrieval grill 5 輪凍結 / PRD #430 + S1-S4 (#431-#434) ready；vault 845 pages 8.45x zaferdace 警戒；起手 dispatch #431 sandcastle
 - [project_pr_sync_2026_05_05_late_handoff.md](project_pr_sync_2026_05_05_late_handoff.md) — **PR sync 中斷 handoff 2026-05-05 late**：#425 merged + #410/#418 closed + #397 rebase 解；等 CI green squash #419/#435/#397，再處理 #398/#399 stack rebase，最後 dispatch #431 sandcastle
-- [feedback_title_brainstorm_is_highest_leverage.md](feedback_title_brainstorm_is_highest_leverage.md) — 修修 2026-07-26（同日二修）：**長片**標題槓桿最高，批次化不得砍 panel 迭代／真訊號／淘汰賽；**短片**標題 LLM 直出不跑 panel（Test & Compare 不支援 Shorts）
+- [feedback_title_brainstorm_is_highest_leverage.md](feedback_title_brainstorm_is_highest_leverage.md) — 長片標題槓桿最高；2026-12-04 修修裁決拿掉 persona panel／淘汰賽，深度改放在「這集的一句話」（來賓反覆講的主張）；短片 LLM 直出
 - [真人畫面不交給 AI 合成](feedback_no_ai_synthesized_humans.md) — 實拍素材優先，AI 限 graphic/標題 render；升頻灰區先問
 - [成果交付資料夾](reference_agent_output_folder.md) — E:\data\AgentOutput\YYYYMMDD-<topic>\ 快照 + README 指回正式落點
 - [逐字稿維持逐字，不做 LLM 潤飾](project_transcript_prose_verbatim_only.md) — 修修 2026-07-28 否決 A/B 兩版潤飾；「只刪不加」可機械驗證但擋不住刪除造成的語意漂移
 - [subagent 的量測結論要自己驗過再採信](feedback_verify_agent_claims_against_data.md) — 現象通常真、歸因常錯；「我驗證通過」的自我宣告不能當數
-- [框架要攤開讓修修選](feedback_surface_the_frame_not_just_the_draft.md) — 多角度產出不可擅自定框架只讓他改字；出 4–6 個角度菜單（含「犧牲什麼」）讓他在具體選項上選
+- [框架要攤開讓修修選](feedback_surface_the_frame_not_just_the_draft.md) — 多角度產出不可擅自定框架只讓他改字；出 4–6 個角度菜單（含「犧牲什麼」）讓他在具體選項上選。先查他是不是已經回答過了：podcast FB 貼文的主軸看他的片頭講稿，不出菜單
 - [project_mistake_removal_v2_2026_07_30](project_mistake_removal_v2_2026_07_30.md) — 修修 paragraph 錄影協議（拍手→段首重唸）+ cleanup v2 現狀（branch 待新素材驗證）+ Resolve scripting 陷阱
 - [短影片線凍結](project_shortform_frozen.md) — 【已作廢】2026-08-04 的凍結決定，見下一條
 - [短影片線重啟](project_shortform_restarted.md) — 2026-08-30 重啟並收斂；唯一流程手冊 = shortform-cut skill
@@ -397,3 +406,9 @@
 - [封存 Editorial Master 是我的工作](feedback_editorial_master_sealing_is_mine.md) — 「我完成 Editorial Master 了」＝他剪定了（含 intro/outro），不是封存了；封存前我要先去 Obsidian 抓講稿、用 **Memo** 辨識 intro/outro、依稿校對字幕，才 seal；錯誤訊息不要丟指令給他
 - [他動過的就是定案，不要偵測分岔](feedback_his_edit_wins_no_drift_checks.md) — 封存後他再改 timeline 就直接 overwrite 重封存，不比 uid／長度／hash；「一道永遠得到同一個答案的閘，價值是負的」；已在 seal 驗過的下游只讀不重驗
 - [遷移要帶走手藝](feedback_migration_must_carry_the_craft.md) — 系統取代系統時權威／資料模型會被搬、手藝（設計語彙、定版配方、內容標準、節奏規則）不會；先列舊系統的手藝清單逐項確認去向，否則新系統會重新發明而且更差（2026-09-08 蘇予昕長精華 ADR-066 對照）
+- [Podcast 片頭片尾音樂規則](reference_podcast_intro_outro_music_rules.md) — 8 集實測：畫面切在歌曲結尾前 **80 格**那記重拍（不是拜拜後固定格數）、最後 126 格拉高且接縫對齊「拜拜」、片頭音樂先出 0.5 秒（第 15 格）畫面＋人聲才進、開頭音樂大聲人聲一進就壓；片頭音樂要在正片開始後淡出（關鍵格不會跟著 Compound 走）；2026-12-18 起片頭音樂用固定 5 分 21 秒長版 `excusez-moi-intro-remix-5m21s-0dB.wav`
+- [Podcast 錄影機位](project_podcast_camera_rig.md) — 現在三機 CAM1 修修／CAM2 來賓／CAM3 全景，CAMERA 4–6 空；第四機 2026-12-05 修修裁決 **3/4 近景拍來賓**（不是過肩：DOAC 過肩不是獨立機）；錯開角度到位後試拍定
+- [8 月以前的決策不算數](feedback_pre_august_2026_decisions_void.md) — 修修 2026-12-06：2026 年大約 8 月以前的決策全部可以不予理會；引用舊裁決當理由前先看日期；安全與工作面規則不在此限（我的解讀）
+- [剪輯標竿是高手](project_editing_benchmark_masters.md) — 標準不是他的舊片：Podcast 長片看 DOAC，Explainer 看 Ali Abdaal／Jeff Su／Vox；七月的 Ali／Jeff 淺拆解作廢、要深度重拆
+- [改 skill 要改成完整的方法](feedback_skill_rewrite_as_whole_method.md) — 修修 2026-12-12：教訓寫回 skill 時先 review 整份、重寫成一套方法；不要在舊手冊上逐條追加帶日期的例外
+- [產品能力的說法要讀原廠原文](feedback_product_claims_read_official_page.md) — 修修 2026-12-16：媒體標題／比較文／搜尋摘要不算證據；讀到原廠公告或說明文件原文才下結論，沒讀到就標未查證；產品改名併功能是常態，要看最新文件

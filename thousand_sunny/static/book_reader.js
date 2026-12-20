@@ -9,6 +9,30 @@ const pathParts = location.pathname.split('/').filter(Boolean);
 const BOOK_ID = decodeURIComponent(pathParts[pathParts.length - 1]);
 const view = document.getElementById('view');
 
+// ── 登入過期偵測（修修 2026-12-19，階段一）──────────────────────────────────
+// 閱讀頁常常一開就是好幾天（裝成獨立應用之後更是）。Cloudflare Access 的工作階段
+// 或 app 自己的登入 cookie 過期時，頁面還在、API 卻開始失敗：Access 把請求 302 到
+// 登入頁（跨網域，fetch 跟過去只會得到一個看不出原因的錯誤），app 則回 403。
+// 原本的表現是一句「儲存失敗」，加上閱讀進度悄悄存不進去。
+//
+// 所有 /robin/api 呼叫都走 apiFetch：redirect 設成 manual，拿到 opaqueredirect 或
+// 401／403 就判定登入過期，亮出橫幅請使用者重新登入。重新登入＝重新載入這一頁：
+// 瀏覽器會被帶去登入（Email 驗證碼或密碼），完成後回到同一本書。
+let authExpired = false;
+const authBanner = document.getElementById('authBanner');
+const authReloginBtn = document.getElementById('authReloginBtn');
+
+function markAuthExpired() {
+  authExpired = true;
+  if (authBanner) authBanner.hidden = false;
+}
+
+async function apiFetch(url, opts) {
+  const r = await fetch(url, { ...(opts || {}), redirect: 'manual' });
+  if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 403) markAuthExpired();
+  return r;
+}
+
 // Dark mode is owned by the shared theme toggle (static/shosho/theme.js),
 // which sets data-theme on <html>. The foliate iframe has its own document
 // and cannot inherit page CSS, so mirror the resolved light/dark into it.
@@ -135,6 +159,22 @@ function pushReaderStyles() {
 
 const wideMQ = window.matchMedia('(min-width: 1500px)');
 const mobileMQ = window.matchMedia('(max-width: 768px)');
+
+// 內文欄寬上限跟著字級放寬（修修 2026-12-18，電子閱讀器）。
+// foliate 預設把內文欄上限定在 720px（vendor/foliate-js/paginator.js 的
+// `--_max-inline-size`），本頁原本沒改過。字級放大時欄寬不跟著動：968px 寬的閱讀器、
+// 字級 140%，實測內文欄 666px、兩側留白各 15.6%、中文每行只剩 29 字，英文左右對齊
+// 的字距也被撐開。修修看過三種寬度的模擬後選定「140% 時內文欄 750px 左右」——
+// 對應上限 811px。所以上限從 100% 的 720px 線性放寬到 140% 的 811px，再往上照同一
+// 斜率；字級 ≤100% 維持 720px，桌機預設畫面不變。
+// 上限隨字級等比放大（140% → 1008px）也模擬過：英文每行到 93 字元，太長，沒採用。
+const BASE_MAX_INLINE_PX = 720;
+const MAX_INLINE_PX_PER_FONT_PCT = (811 - 720) / (140 - 100);
+
+function maxInlineSizeFor(pct) {
+  return Math.round(BASE_MAX_INLINE_PX + Math.max(0, pct - 100) * MAX_INLINE_PX_PER_FONT_PCT);
+}
+
 function applyColumns() {
   if (!view.renderer) return;
   // 修修 2026-08-29: mobile now PAGINATES too (was continuous scroll) — 手機也要
@@ -143,6 +183,7 @@ function applyColumns() {
   // move page-by-page and cross section boundaries at the ends.
   view.renderer.setAttribute('flow', 'paginated');
   view.renderer.setAttribute('max-column-count', !mobileMQ.matches && wideMQ.matches ? '2' : '1');
+  view.renderer.setAttribute('max-inline-size', maxInlineSizeFor(readFontSize()) + 'px');
 }
 wideMQ.addEventListener('change', applyColumns);
 mobileMQ.addEventListener('change', applyColumns);
@@ -322,6 +363,7 @@ function stepFontSize(delta) {
   localStorage.setItem(FONT_SIZE_KEY, String(next));
   renderTypeControls();
   pushReaderStyles();
+  applyColumns();   // 欄寬上限跟著字級走（maxInlineSizeFor）
 }
 
 function buildFontPicker() {
@@ -399,7 +441,7 @@ function emptyAnnotationSet() {
 
 async function fetchBookMetadata() {
   try {
-    const r = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`);
+    const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`);
     if (!r.ok) return;
     const meta = await r.json();
     if (meta.book_version_hash) bookVersionHash = meta.book_version_hash;
@@ -411,18 +453,29 @@ async function fetchBookMetadata() {
   }
 }
 
+// `annotationsLoaded` — currentSet 是否真的來自伺服器。儲存是「整份覆寫」
+// （persistSet），所以載入失敗時的空殼絕不能拿去存：原本載入失敗就把 currentSet
+// 設成空的，接著劃一條線 → POST 一份只有一筆的集合 → 伺服器上這本書原有的標註
+// 全部被洗掉。登入過期時 GET 與 POST 會一起失敗，還不至於出事；危險的是網路瞬斷
+// （閱讀器剛從休眠醒來）—— GET 失敗、幾秒後 POST 卻成功。
+let annotationsLoaded = false;
+
 async function fetchAnnotations() {
+  // Returns true when currentSet now mirrors the server.
   try {
-    const r = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/annotations`);
+    const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/annotations`);
     if (!r.ok) {
-      currentSet = emptyAnnotationSet();
-      return;
+      if (!currentSet) currentSet = emptyAnnotationSet();
+      return false;
     }
     currentSet = await r.json();
     if (!currentSet.items) currentSet.items = [];
+    annotationsLoaded = true;
+    return true;
   } catch (err) {
     console.warn('annotations fetch failed', err);
-    currentSet = emptyAnnotationSet();
+    if (!currentSet) currentSet = emptyAnnotationSet();
+    return false;
   }
 }
 
@@ -453,10 +506,24 @@ async function persistSet(nextSet) {
   // Full-replace POST. Caller passes the new set; on success it becomes the
   // canonical mirror. On failure, the prior snapshot is restored and the
   // caller's UI side-effect is best-effort rolled back via the return value.
+  if (!annotationsLoaded) {
+    // 還沒拿到伺服器上的既有標註（見 annotationsLoaded）。先補載一次，把這次新增的
+    // 項目接在真正的集合後面；補載不到就不存，絕不拿空殼去覆寫。
+    const shell = currentSet;
+    const added = nextSet.items.filter(it => !shell || !shell.items.includes(it));
+    if (!(await fetchAnnotations())) {
+      showToast(authExpired
+        ? '登入已過期，這一筆還沒有存進去'
+        : '還沒載到這本書既有的標註，暫時不能儲存，請重新整理後再試');
+      return false;
+    }
+    nextSet = { ...currentSet, items: [...currentSet.items, ...added], updated_at: nowIso() };
+    renderAllExisting();
+  }
   const prior = currentSet;
   currentSet = nextSet;
   try {
-    const r = await fetch(
+    const r = await apiFetch(
       `/robin/api/books/${encodeURIComponent(BOOK_ID)}/annotations`,
       {
         method: 'POST',
@@ -468,7 +535,7 @@ async function persistSet(nextSet) {
       const detail = await r.text().catch(() => '');
       console.error('annotation save failed', r.status, detail);
       currentSet = prior;
-      showToast(`儲存失敗 (HTTP ${r.status})`);
+      showToast(authExpired ? '登入已過期，這一筆還沒有存進去' : `儲存失敗 (HTTP ${r.status})`);
       return false;
     }
     return true;
@@ -768,10 +835,40 @@ function hidePopup() {
   popup.hidden = true;
 }
 
+// 修修 2026-12-16（電子閱讀器，Android Chrome 實機回報）: 觸控選字時瀏覽器會在選取
+// 範圍旁邊畫自己的選取工具列（複製／分享／全選…），正好蓋住我們浮在選取範圍上方的
+// 螢光／註解，兩顆按鈕按不到。原生工具列跟著選取範圍走，所以觸控／手寫筆的選取
+// 改把選單停靠在畫面最下緣（CSS `.ann-popup.is-docked`）。滑鼠選取沒有這條工具列，
+// 維持浮在選取範圍旁邊。
+//
+// 用「做出這次選取的那支指標」判斷，而不是螢幕寬度：電子閱讀器 / 平板的寬度落在
+// 桌機版面（> 768px），但輸入是手指。`selectionPointerType` 由章節 iframe 的
+// pointerdown 記錄；長按選字雖然以 pointercancel 收尾，pointerdown 仍會先送達
+// （下方 attachSelectionListener 的 pointerDown 旗標靠的是同一件事）。
+let selectionPointerType = '';
+const coarsePointerMQ = window.matchMedia('(pointer: coarse)');
+
+function shouldDockPopup() {
+  if (selectionPointerType === 'mouse') return false;
+  if (selectionPointerType === 'touch' || selectionPointerType === 'pen') return true;
+  // 還沒看過任何指標事件（例如鍵盤選取）— 跟著裝置的主要輸入方式走。
+  return coarsePointerMQ.matches;
+}
+
 function showPopup(rect) {
+  const docked = shouldDockPopup();
+  popup.classList.toggle('is-docked', docked);
+  popup.hidden = false;
+  if (docked) {
+    // CSS 把它釘在下緣；清掉上一次浮動定位留下的 inline 座標。
+    popup.style.left = '';
+    popup.style.top = '';
+    // 標註內容泡泡也住在畫面下方 — 新的選取取代它，兩者不疊在一起。
+    hideAnnotationBubble();
+    return;
+  }
   // rect is in viewport coords. Place popup just above the selection's top
   // edge; if there's no room, drop to below.
-  popup.hidden = false;
   const popW = popup.offsetWidth || 200;
   const popH = popup.offsetHeight || 40;
   let left = rect.left + rect.width / 2 - popW / 2;
@@ -798,7 +895,10 @@ function attachSelectionListener(doc) {
   // takes the gesture over), which is exactly why pointerup alone missed it.
   let pointerDown = false;
   const pointerEnded = () => { pointerDown = false; };
-  doc.addEventListener('pointerdown', () => { pointerDown = true; }, { passive: true });
+  doc.addEventListener('pointerdown', e => {
+    pointerDown = true;
+    if (e.pointerType) selectionPointerType = e.pointerType;   // see shouldDockPopup
+  }, { passive: true });
   doc.addEventListener('pointercancel', pointerEnded, { passive: true });
   doc.addEventListener('touchend', pointerEnded, { passive: true });
   doc.addEventListener('pointerup', () => {
@@ -904,12 +1004,19 @@ async function actionHighlight() {
   await appendItemAndPersist(item);
 }
 
+// 註解對話框開著的期間，它要附在哪一段文字上。開的當下就記下來，不在按「儲存」時
+// 才回頭讀 lastSelection：章節 iframe 只要送出一次「選取已收合」的 selectionchange
+// （鍵盤彈出、翻頁、草稿還原時根本沒有選取），lastSelection 就被清成 null，打好的
+// 註解會卡在「找不到選取位置」存不進去（2026-12-19 還原草稿時實測到）。
+let noteTarget = null;   // { cfi, text }
+
 function openNoteModal() {
   if (!lastSelection || !lastSelection.cfi) {
     showToast('找不到選取位置');
     return;
   }
-  noteExcerpt.textContent = lastSelection.text;
+  noteTarget = { cfi: lastSelection.cfi, text: lastSelection.text };
+  noteExcerpt.textContent = noteTarget.text;
   noteText.value = '';
   hidePopup();
   noteModal.showModal();
@@ -923,15 +1030,15 @@ async function submitNote() {
     return false;
   }
   if (editingItem) return submitNoteEdit(note);
-  if (!lastSelection || !lastSelection.cfi) {
+  if (!noteTarget || !noteTarget.cfi) {
     showToast('找不到選取位置');
     return false;
   }
   const ts = nowIso();
   const item = {
     type: 'annotation',
-    cfi: lastSelection.cfi,
-    text_excerpt: lastSelection.text,
+    cfi: noteTarget.cfi,
+    text_excerpt: noteTarget.text,
     note,
     book_version_hash: bookVersionHash,
     created_at: ts,
@@ -1061,9 +1168,77 @@ if (annBubbleEdit) {
 // edit state and restore the create-mode chrome so the next H/A flow is clean.
 noteModal.addEventListener('close', () => {
   editingItem = null;
+  noteTarget = null;
   if (noteModalTitle) noteModalTitle.textContent = NOTE_MODAL_DEFAULT_TITLE;
   noteExcerpt.hidden = false;
 });
+
+// ── 沒存完的註解／反思草稿（修修 2026-12-19，階段一）──────────────────────────
+// 重新登入要重新載入頁面，開著的對話框會跟著消失；閱讀器休眠後頁面被系統回收也是
+// 同樣下場。反思動輒幾百字，在電子紙的鍵盤上重打一次很痛。所以對話框裡還有字的
+// 時候，在三個時機把它存進 localStorage：儲存失敗、按下重新登入、頁面被隱藏。
+// 下次開這本書時把對話框原樣打開。對話框一關（存成功或使用者取消）草稿就清掉。
+const DRAFT_KEY = `book-draft-${BOOK_ID}`;
+
+function stashOpenDraft() {
+  let draft = null;
+  if (noteModal.open && noteText.value.trim()) {
+    if (editingItem) {
+      draft = {
+        kind: 'edit',
+        cfi: editingItem.cfi || editingItem.cfi_anchor || null,
+        created_at: editingItem.created_at || null,
+        text: noteText.value,
+      };
+    } else if (noteTarget && noteTarget.cfi) {
+      draft = { kind: 'note', cfi: noteTarget.cfi, excerpt: noteTarget.text, text: noteText.value };
+    }
+  } else if (commentModal.open && commentBody.value.trim()) {
+    draft = { kind: 'reflection', chapter: commentChapter.value, text: commentBody.value };
+  }
+  if (!draft) return;
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch (_) { /* quota — non-fatal */ }
+}
+
+function clearDraft() {
+  try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* ignore */ }
+}
+
+function restoreDraft() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (_) { d = null; }
+  if (!d || typeof d.text !== 'string' || !d.text.trim()) return;
+  if (d.kind === 'reflection') {
+    openCommentModal();
+    if (d.chapter) commentChapter.value = d.chapter;
+    commentBody.value = d.text;
+  } else if (d.kind === 'edit') {
+    const item = currentSet && currentSet.items.find(it =>
+      (it.cfi || it.cfi_anchor || null) === d.cfi && (it.created_at || null) === d.created_at);
+    if (!item) return;                       // 那一筆已經不在了 — 草稿無處可接，留著不動
+    openEditModal(item);
+    noteText.value = d.text;
+  } else if (d.kind === 'note' && d.cfi) {
+    lastSelection = { cfi: d.cfi, text: d.excerpt || '', range: null };
+    openNoteModal();
+    noteText.value = d.text;
+  }
+}
+
+noteModal.addEventListener('close', clearDraft);
+commentModal.addEventListener('close', clearDraft);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') stashOpenDraft();
+});
+
+if (authReloginBtn) {
+  authReloginBtn.addEventListener('click', () => {
+    stashOpenDraft();
+    // 最新的閱讀位置寫進本機快照，回來時 fetchProgress 會挑比較新的那一份。
+    if (pendingProgress) writeProgressCache(pendingProgress);
+    location.reload();
+  });
+}
 
 // Modal cancel buttons
 noteModal.querySelector('[data-cancel]').addEventListener('click', () => noteModal.close('cancel'));
@@ -1079,11 +1254,13 @@ noteModal.querySelector('form').addEventListener('submit', async e => {
   e.preventDefault();
   const ok = await submitNote();
   if (ok) noteModal.close('save');
+  else stashOpenDraft();
 });
 commentModal.querySelector('form').addEventListener('submit', async e => {
   e.preventDefault();
   const ok = await submitComment();
   if (ok) commentModal.close('save');
+  else stashOpenDraft();
 });
 
 // Sidebar toggles
@@ -1118,6 +1295,64 @@ function dismissSidebarsOnOutsideClick(target) {
 }
 document.addEventListener('click', e => dismissSidebarsOnOutsideClick(e.target));
 
+// ── 工具列「更多」選單（修修 2026-12-17）──────────────────────────────────────
+//
+// 帶文字的完整工具列要約 1380px 才排得下；769–1366px（平板、電子閱讀器、小筆電）
+// 按鈕文字會折成直排、工具列長到 119px 高。這個寬度區間改成：常用的（字級／目錄／
+// 明暗）留在列上，其餘帶 data-overflow 的控制項搬進「更多」選單。
+//
+// 搬的是同一個 DOM 節點（不是複製）：id、事件處理、ingest-confirm 的表單掛勾都
+// 原封不動，寬螢幕搬回原位後畫面與原本相同。原位用一個註解節點記住。
+const moreToggle = document.getElementById('moreToggle');
+const morePanel = document.getElementById('readerMore');
+const compactBarMQ = window.matchMedia('(min-width: 769px) and (max-width: 1279px)');
+const _overflowItems = [...document.querySelectorAll('.reader-bar [data-overflow]')]
+  .map(el => {
+    const home = document.createComment('overflow-home');
+    el.parentNode.insertBefore(home, el);
+    return { el, home, order: Number(el.dataset.overflow) || 0 };
+  })
+  .sort((a, b) => a.order - b.order);
+
+function setMoreOpen(open) {
+  if (!moreToggle || !morePanel) return;
+  morePanel.hidden = !open;
+  moreToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function syncOverflowMenu() {
+  if (!moreToggle || !morePanel) return;
+  if (compactBarMQ.matches) {
+    _overflowItems.forEach(({ el }) => morePanel.appendChild(el));
+  } else {
+    setMoreOpen(false);
+    _overflowItems.forEach(({ el, home }) => home.parentNode.insertBefore(el, home.nextSibling));
+  }
+}
+
+if (moreToggle && morePanel) {
+  syncOverflowMenu();
+  compactBarMQ.addEventListener('change', syncOverflowMenu);
+  moreToggle.addEventListener('click', () => setMoreOpen(morePanel.hidden));
+  // 選了任何一項就收起選單（字體下拉除外 — 要留著讓人選）。
+  morePanel.addEventListener('click', e => {
+    if (e.target.closest('a, button')) setMoreOpen(false);
+  });
+  // 點選單以外的地方收起。章節 iframe 裡的點擊不會冒泡到這裡，另在 view 的
+  // load 事件裡鏡射（同側欄的做法）。
+  document.addEventListener('click', e => {
+    if (morePanel.hidden) return;
+    if (morePanel.contains(e.target) || moreToggle.contains(e.target)) return;
+    setMoreOpen(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !morePanel.hidden) {
+      setMoreOpen(false);
+      moreToggle.focus();
+    }
+  });
+}
+
 // ── Ingest button label ──────────────────────────────────────────────────────
 //
 // The button is a <form method="post" action="/start-book"> submit (book_reader.html):
@@ -1140,17 +1375,17 @@ const deleteBookBtn = document.getElementById('deleteBookBtn');
 if (deleteBookBtn) {
   deleteBookBtn.addEventListener('click', async () => {
     if (!confirm('刪除整本書？此動作會同時清掉註解、進度與 ingest 紀錄，且無法復原。')) return;
-    const prevText = deleteBookBtn.textContent;
+    const prevHTML = deleteBookBtn.innerHTML;   // 含「更多」選單用的文字標籤
     deleteBookBtn.disabled = true;
     deleteBookBtn.textContent = '刪除中⋯';
     try {
-      const r = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`, { method: 'DELETE' });
+      const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`, { method: 'DELETE' });
       if (!r.ok) throw new Error(await r.text());
       window.location.href = '/robin/books';
     } catch (err) {
       alert('刪除失敗：' + err.message);
       deleteBookBtn.disabled = false;
-      deleteBookBtn.textContent = prevText;
+      deleteBookBtn.innerHTML = prevHTML;
     }
   });
 }
@@ -1163,8 +1398,10 @@ if (deleteBookBtn) {
 //    bursts (the user paging through 10 spreads in 5s = 1 PUT, not 10).
 // 2. Synchronous flush on visibilitychange(hidden) and beforeunload, the
 //    latter via sendBeacon so the request survives the tab dying.
-// 3. localStorage["book-progress-{id}"] mirrors every successful PUT. If the
-//    PUT fails we keep the cached payload so the next relocate-burst retries.
+// 3. localStorage["book-progress-{id}"] mirrors every PUT, successful or not
+//    (2026-12-19). If the PUT fails the payload also stays pending so the next
+//    relocate-burst retries, and on the next load fetchProgress prefers this
+//    snapshot when it is newer than what the server has.
 //    Multi-tab discipline: on each PUT we re-read localStorage and only keep
 //    our snapshot if our updated_at is >= the cached updated_at; otherwise
 //    another tab is ahead and we skip writing this round.
@@ -1240,7 +1477,7 @@ function buildProgressFromRelocate(detail) {
 async function putProgress(payload) {
   // Returns true on 2xx, false otherwise. Caller decides retry policy.
   try {
-    const r = await fetch(
+    const r = await apiFetch(
       `/robin/api/books/${encodeURIComponent(BOOK_ID)}/progress`,
       {
         method: 'PUT',
@@ -1281,8 +1518,10 @@ async function flushProgress() {
     writeProgressCache(payload);
   } else {
     // Keep payload as pending so the next relocate-burst retries it (but with
-    // a fresher updated_at). Also leave the prior cache untouched.
+    // a fresher updated_at). 本機快照照寫：fetchProgress 會挑比較新的那一份，
+    // 這樣登入過期或離線期間翻到的位置，下次開書時還在。
     pendingProgress = payload;
+    writeProgressCache(payload);
   }
 }
 
@@ -1339,18 +1578,35 @@ function scheduleProgressWrite(payload) {
   }, PROGRESS_DEBOUNCE_MS);
 }
 
+// 本機快照是否比伺服器的進度新。伺服器沒有這本書的進度列時回的是「位置為空、
+// 時間為現在」的預設值，所以先看 last_cfi，再比時間。
+function _localProgressIsNewer(cached, server) {
+  if (!cached || !cached.last_cfi) return false;
+  if (!server || !server.last_cfi) return true;
+  const c = Date.parse(cached.updated_at), sv = Date.parse(server.updated_at);
+  return Number.isFinite(c) && Number.isFinite(sv) && c > sv;
+}
+
 async function fetchProgress() {
-  // Returns BookProgress on success, or the localStorage cache on failure, or null.
+  // Returns the newer of the server's BookProgress and the localStorage snapshot,
+  // the snapshot alone when the server can't be reached, or null.
+  //
+  // 修修 2026-12-19: 原本只要伺服器有回應就用伺服器的。但離開前最後幾次 PUT 可能
+  // 根本沒送達（登入過期、網路斷、頁面被系統回收）—— 本機快照比較新，照伺服器的
+  // 位置開書就會跳回舊的地方。用了本機快照之後不必另外補送：restoreProgress 翻到
+  // 那個位置會觸發 relocate，照常排一次 PUT。
+  const cached = readProgressCache();
   try {
-    const r = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/progress`);
+    const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/progress`);
     if (!r.ok) {
       console.warn('progress GET failed', r.status);
-      return readProgressCache();
+      return cached;
     }
-    return await r.json();
+    const server = await r.json();
+    return _localProgressIsNewer(cached, server) ? cached : server;
   } catch (err) {
     console.warn('progress GET error', err);
-    return readProgressCache();
+    return cached;
   }
 }
 
@@ -1531,55 +1787,126 @@ document.addEventListener('keydown', handleReaderKey);
 // into each iframe doc. Same function, just the historical name.
 const handleNavKey = handleReaderKey;
 
-// ── Mobile page-turn (touch) ─────────────────────────────────────────────────
+// ── Touch page-turn ──────────────────────────────────────────────────────────
 //
-// Mobile uses foliate's `scrolled` flow (see applyColumns): native vertical
-// scroll reads *within* a section, but scrolled mode never advances across a
-// section boundary on its own, and next()/prev() are only bound to the keyboard
-// — which a phone doesn't have. Net result: you can scroll a chapter but can't
-// reach the next one without opening the TOC. So on mobile we add touch
-// page-turn on each section doc (where foliate also binds its own touch
-// listeners): a horizontal swipe, or a tap in the left/right screen-edge zone,
-// calls goLeft()/goRight() — which in scrolled flow pages within the section and
-// crosses into the adjacent section at the boundary. Vertical reading scroll is
-// left alone: we only react to horizontal-dominant swipes and short edge taps,
-// and never preventDefault, so native scrolling keeps working.
+// 觸控翻頁：點閱讀區的左右邊緣，或（手機上）水平滑動 → goLeft() / goRight()。
+// 掛在每個章節 iframe 的 document 上（foliate 自己的觸控監聽也在那裡）；從不
+// preventDefault。
+//
+// 修修 2026-12-17：邊緣點擊開給所有觸控裝置。原本整段綁在 mobileMQ（≤768px），
+// 電子閱讀器／平板（寬度落在桌機版面、但只有手指）點邊緣沒有反應，只能靠 foliate
+// 內建的「頁面跟著手指走」滑動 —— 電子紙上那是一連串殘影。觸控事件只有手指會送，
+// 不需要再用寬度把關。
+//
+// 同一輪修掉一個定位錯誤：分頁模式下 foliate 把章節 iframe 撐成「所有頁排成一長條」
+// 的寬度（實測 375px 視窗、21 頁的章節，iframe 寬 6626px），由外層容器捲動。
+// touch.clientX 是 iframe 內的座標，原本直接拿去跟整條的寬度比 —— 章節前 18% 的
+// 頁面點哪裡都是上一頁、最後 18% 點哪裡都是下一頁、中間完全沒反應。現在先換算回
+// 外層視窗座標，再跟閱讀區（foliate-view）的寬度比。
+//
+// 水平滑動的補強仍只在手機啟用：分頁模式下 foliate 自己會處理滑動，>768px 一直是
+// 靠它（實測可翻頁），這裡不改它的行為。
 const _TAP_MAX_MOVE = 10;     // px — beyond this a touch is a drag/scroll, not a tap
 const _TAP_MAX_MS = 300;      // ms — longer is a press (selection), not a tap
 const _SWIPE_MIN_X = 45;      // px — minimum horizontal travel to count as a swipe
 const _SWIPE_H_RATIO = 1.5;   // horizontal must dominate vertical by this factor
-const _EDGE_ZONE = 0.18;      // left/right 18% of width are tap-to-turn zones
+const _EDGE_ZONE = 0.18;      // left/right 18% of the reading area are tap-to-turn zones
 
-function attachMobilePageTurn(doc) {
+// 有東西蓋在書頁上（側欄／更多選單／標註泡泡／選字選單）時，點書頁是為了收起它，
+// 不是翻頁。touchend 比 click 早，這時它們都還開著。
+function _readerOverlayOpen() {
+  return Boolean(
+    (tocSidebar && !tocSidebar.hidden)
+    || (commentsSidebar && !commentsSidebar.hidden)
+    || (morePanel && !morePanel.hidden)
+    || (annBubble && !annBubble.hidden)
+    || !popup.hidden
+  );
+}
+
+// 點在既有的螢光／註解上是要看它的內容（foliate 在 click 時發 show-annotation），
+// 不是翻頁 —— 較寬的螢幕上，邊緣區會跟內文欄重疊。
+function _tapHitsAnnotation(doc, touch) {
+  const c = view.renderer && view.renderer.getContents().find(x => x.doc === doc);
+  if (!c || !c.overlayer || typeof c.overlayer.hitTest !== 'function') return false;
+  try {
+    return Boolean(c.overlayer.hitTest({ x: touch.clientX, y: touch.clientY })[0]);
+  } catch (_) {
+    return false;
+  }
+}
+
+// 一個觸控面的接線。兩個觸控面各接一次：
+//   · 章節 iframe 的 document —— 手指落在內文上
+//   · foliate-view 本身 —— 手指落在內文欄兩側／上下的留白。較寬的螢幕上內文欄置中
+//     （foliate 欄寬上限 720px），930px 寬時兩側各留約 130px，邊緣區幾乎整個落在
+//     留白；那裡不屬於 iframe，iframe 的監聽收不到（iframe 內的事件也不會冒泡出來，
+//     所以兩邊不會重複觸發）。
+// `toViewportX` 把 touch 的 clientX 換成外層視窗座標；`isSelecting` / `tapGuard`
+// 回 true 表示這一下不該翻頁。
+function _wireTouchPageTurn(target, { toViewportX, isSelecting, tapGuard, swipe }) {
   let sx = 0, sy = 0, st = 0, tracking = false;
-  doc.addEventListener('touchstart', e => {
+  target.addEventListener('touchstart', e => {
     if (e.touches.length !== 1) { tracking = false; return; }
     const t = e.changedTouches[0];
     sx = t.clientX; sy = t.clientY; st = e.timeStamp; tracking = true;
   }, { passive: true });
-  doc.addEventListener('touchend', e => {
-    const ok = tracking && mobileMQ.matches;
+  target.addEventListener('touchend', e => {
+    const ok = tracking;
     tracking = false;
     if (!ok || e.changedTouches.length !== 1) return;
     // Don't hijack the gesture that just finished a text selection.
-    const sel = doc.getSelection && doc.getSelection();
-    if (sel && !sel.isCollapsed) return;
+    if (isSelecting()) return;
     const t = e.changedTouches[0];
     const dx = t.clientX - sx, dy = t.clientY - sy, dt = e.timeStamp - st;
-    // Horizontal swipe → page turn (swipe left brings in the next page).
-    if (Math.abs(dx) >= _SWIPE_MIN_X && Math.abs(dx) >= Math.abs(dy) * _SWIPE_H_RATIO) {
+    // Horizontal swipe → page turn (swipe left brings in the next page). Phone only.
+    if (swipe && mobileMQ.matches
+        && Math.abs(dx) >= _SWIPE_MIN_X && Math.abs(dx) >= Math.abs(dy) * _SWIPE_H_RATIO) {
       if (dx < 0) view.goRight(); else view.goLeft();
       return;
     }
-    // Edge tap → page turn. Skip links so footnote/anchor taps still work.
+    // Edge tap → page turn, on any touch device.
     if (Math.abs(dx) < _TAP_MAX_MOVE && Math.abs(dy) < _TAP_MAX_MOVE && dt < _TAP_MAX_MS) {
-      if (e.target && e.target.closest && e.target.closest('a')) return;
-      const w = doc.documentElement.clientWidth || window.innerWidth;
-      if (t.clientX > w * (1 - _EDGE_ZONE)) view.goRight();
-      else if (t.clientX < w * _EDGE_ZONE) view.goLeft();
+      if (_readerOverlayOpen() || tapGuard(e, t)) return;
+      const area = view.getBoundingClientRect();
+      if (!area.width) return;
+      const x = toViewportX(t) - area.left;      // 閱讀區內的 x
+      if (x > area.width * (1 - _EDGE_ZONE)) view.goRight();
+      else if (x < area.width * _EDGE_ZONE) view.goLeft();
     }
   }, { passive: true });
 }
+
+function attachTouchPageTurn(doc) {
+  _wireTouchPageTurn(doc, {
+    swipe: true,
+    // iframe 內座標 → 外層視窗座標（frame 的 left 會隨翻頁變成負值）
+    toViewportX: t => {
+      const frame = doc.defaultView && doc.defaultView.frameElement;
+      return t.clientX + (frame ? frame.getBoundingClientRect().left : 0);
+    },
+    isSelecting: () => {
+      const sel = doc.getSelection && doc.getSelection();
+      return Boolean(sel && !sel.isCollapsed);
+    },
+    tapGuard: (e, t) => {
+      // Skip links so footnote/anchor taps still work.
+      if (e.target && e.target.closest && e.target.closest('a')) return true;
+      return _tapHitsAnnotation(doc, t);
+    },
+  });
+}
+
+// 閱讀區留白上的點擊。滑動不在這裡處理（foliate 在自己的元素上已經接了）。
+_wireTouchPageTurn(view, {
+  swipe: false,
+  toViewportX: t => t.clientX,
+  isSelecting: () => Boolean(view.renderer && view.renderer.getContents().some(c => {
+    const sel = c.doc && c.doc.getSelection && c.doc.getSelection();
+    return sel && !sel.isCollapsed;
+  })),
+  tapGuard: () => false,
+});
 
 if (kbdHelpBtn) {
   kbdHelpBtn.addEventListener('click', _openKbdHelp);
@@ -1595,8 +1922,8 @@ view.addEventListener('load', e => {
   const doc = e.detail && e.detail.doc;
   if (doc) {
     attachSelectionListener(doc);
-    // Mobile-only touch page-turn (swipe / edge-tap → next / prev section).
-    attachMobilePageTurn(doc);
+    // Touch page-turn: edge-tap on any touch device, swipe assist on phones.
+    attachTouchPageTurn(doc);
     // Mirror the host-level keydown into each iframe doc so keys still work
     // when focus is inside the EPUB content (foliate-js demo does the same in
     // vendor/foliate-js/reader.js:195).
@@ -1609,6 +1936,8 @@ view.addEventListener('load', e => {
     // θ.2 — same mirroring for the sidebars: a click on the book content is
     // by definition outside both sidebars and toggles.
     doc.addEventListener('click', () => dismissSidebarsOnOutsideClick(doc.body));
+    // 同理：點書本內容就收起「更多」選單。
+    doc.addEventListener('click', () => setMoreOpen(false));
   }
 });
 
@@ -1780,7 +2109,7 @@ view.addEventListener('draw-annotation', e => {
 
 (async () => {
   try {
-    const res = await fetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/file?lang=bilingual`);
+    const res = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/file?lang=bilingual`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
     const file = new File([blob], `${BOOK_ID}.epub`, { type: 'application/epub+zip' });
@@ -1831,6 +2160,9 @@ view.addEventListener('draw-annotation', e => {
         console.warn(`${broken} annotations failed to render (stale or invalid CFI)`);
       }
     }
+
+    // 上次沒存完的註解／反思（見 stashOpenDraft）。
+    restoreDraft();
 
     // Restore sidebar visibility from previous session.
     const sidebarOpen = localStorage.getItem(SIDEBAR_KEY) === '1';

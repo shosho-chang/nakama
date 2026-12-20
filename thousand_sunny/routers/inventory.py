@@ -2,9 +2,10 @@
 
 Internal (cookie-authed) ops doc: per-agent functions, the `scripts/` each
 agent runs, and which capabilities are skill-ified. Content is hand-curated in
-`templates/bridge/inventory.html` and committed to git as the source of truth
+`docs/pages/inventory.html` and committed to git as the source of truth
 (same spirit as `/progress`), but served behind auth via the chassis nav —
-internal module/script names are not exposed publicly.
+internal module/script names are not exposed publicly. Content-only edits take
+the CI fast lane and need no restart (`thousand_sunny/doc_pages.py`).
 
 Render pattern (auth + Jinja + asset-versioned CSS) mirrors `franky.py`.
 """
@@ -16,15 +17,13 @@ from pathlib import Path
 
 from fastapi import APIRouter, Cookie, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
+from thousand_sunny import doc_pages
 from thousand_sunny.auth import check_auth
 
 page_router = APIRouter(prefix="/bridge", tags=["inventory"])
 
-_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates" / "bridge"
 _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
-_templates = Jinja2Templates(directory=str(_TEMPLATE_DIR))
 
 
 def _asset_version() -> str:
@@ -51,4 +50,4 @@ _ASSET_VERSION = _asset_version()
 def bridge_inventory_page(request: Request, nakama_auth: str | None = Cookie(None)):
     if not check_auth(nakama_auth):
         return RedirectResponse("/login?next=/bridge/inventory", status_code=302)
-    return _templates.TemplateResponse(request, "inventory.html", {"asset_version": _ASSET_VERSION})
+    return doc_pages.render(request, "inventory.html", {"asset_version": _ASSET_VERSION})

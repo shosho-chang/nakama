@@ -91,6 +91,22 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\build_resolve_project.py "<episode
 Intro／Outro 剪進完整節目之後的字幕上軌（ST1 重建）不是這條，走 podcast-pipeline S7E 的
 `scripts/resolve_subtitle_rebuild.py`。
 
+## 字幕待確認 marker（release v2／v3）
+
+ADR-063 v2／v3 release 會把「兩份 audit 都標、兩家 ASR 都不支持 Memo」的句子列進 `review_items`。
+完整建立時自動在**主影片 media-pool clip** 上打紅色「字幕待確認 cue N」marker（note 寫 Memo、
+校對候選、Faster／Qwen 聽到什麼；v3 第一行是 `畫面字幕：…`＝畫面上實際顯示的字，Reader C 有讀法
+就多一行 `判讀：… (confidence)`）——打在 clip 上不是 timeline 上，修修剪接後 marker 跟著素材走。
+v3 裡 Reader C `high` 且有 ASR 聽到而直接換掉的句子沒有 marker。
+release 在專案建好之後才重新 finalize（或專案已在剪），只補 marker、不動 timeline：
+
+```powershell
+E:\nakama\.venv-v2\Scripts\python.exe scripts\build_resolve_project.py "<episode>" --review-markers
+```
+
+同 frame 已有 marker 就跳過（可重跑）；專案不存在會拒絕，不會建專案。`--refresh-subtitles` 在
+timeline 已手動剪過時會拒絕——那時 release 改到的句子改在 Resolve 手動修。
+
 ## 完成後回報
 
 讀 script 輸出 JSON：回報 project 名、`status`、字幕 lineage（`subtitle_mode`、

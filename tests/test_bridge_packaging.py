@@ -2929,6 +2929,104 @@ def test_render_status_carries_the_same_three_state_as_the_board(
     assert rendered.json()["thumbnail_url"]
 
 
+def test_cover_url_version_follows_the_png_file_not_the_recipe(
+    client, vault_with_cutouts, monkeypatch, tmp_path
+):
+    """封面網址的 ?v= 跟著圖檔本身變，不跟著配方的時間戳。
+
+    修修 2026-12-11（20261208 張旭嵐）：存完配方，桌機 55 秒出好圖，gate 上的縮圖卻一直
+    是舊的。gate 與出圖不在同一台時，packages.json 比 PNG 先同步到——頁面一看到配方檔
+    就宣布完成、抓圖一次，抓到舊圖；版本號取自 requested_at，之後不會再變，舊圖就卡住。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+
+    monkeypatch.setattr(
+        pkg_module, "_render_watcher_state_path", lambda: tmp_path / "missing-state.json"
+    )
+    assert _compose(client, package_rank="1").status_code == 303
+    requested_at = _saved_req(vault_with_cutouts)["requested_at"]
+    endpoint = "/bridge/packaging/20260723-xieboran/render-status/punch-L1/1"
+    png = vault_with_cutouts / "Attachments/packaging/20260723-xieboran/pkg-punch-L1-1.png"
+
+    # 配方檔先到：配方說出完了，這台的圖檔還是舊的那張
+    _set_saved_recipe(
+        vault_with_cutouts,
+        rendered_png="Attachments/packaging/20260723-xieboran/pkg-punch-L1-1.png",
+    )
+    board = client.get("/bridge/packaging/20260723-xieboran")
+    before = client.get(endpoint, params={"requested_at": requested_at}).json()
+    assert before["status"] == "done"
+    assert "/thumbnail/pkg-punch-L1-1.png?v=" in before["thumbnail_url"]
+    # 輪詢回的網址跟頁面上那張一模一樣 → 前端據此知道「還沒換」，不會宣稱已更新
+    assert f'src="{before["thumbnail_url"]}"' in board.text
+
+    # 圖檔晚一點才到：同一份配方，網址要變
+    png.write_bytes(png.read_bytes() + b"-rendered-again")
+    after = client.get(endpoint, params={"requested_at": requested_at}).json()
+    assert after["thumbnail_url"] != before["thumbnail_url"]
+    assert (
+        f'src="{after["thumbnail_url"]}"' in client.get("/bridge/packaging/20260723-xieboran").text
+    )
+
+
+def test_gate_only_host_admits_it_cannot_see_progress(
+    client, vault_with_cutouts, monkeypatch, tmp_path
+):
+    """這台從來沒有 watcher 回報過＝只是 gate，出圖在桌機——不准講「沒有人在出圖」。
+
+    修修 2026-12-11 存完配方對著那句話等；桌機其實 13 秒後就接手、55 秒出完。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+
+    monkeypatch.setattr(
+        pkg_module, "_render_watcher_state_path", lambda: tmp_path / "missing-state.json"
+    )
+    assert _compose(client, package_rank="1").status_code == 303
+    requested_at = _saved_req(vault_with_cutouts)["requested_at"]
+    endpoint = "/bridge/packaging/20260723-xieboran/render-status/punch-L1/1"
+
+    body = client.get(endpoint, params={"requested_at": requested_at}).json()
+
+    assert body["status"] == "queued"
+    assert body["attended"] is None
+    assert "桌機" in body["message"]
+    assert "沒有人在出圖" not in body["message"]
+
+
+def test_render_host_with_a_dead_watcher_still_warns(
+    client, vault_with_cutouts, monkeypatch, tmp_path
+):
+    """這台跑過 watcher 但它不回報了＝真的沒人在出圖，警告要留。"""
+    import thousand_sunny.routers.packaging as pkg_module
+
+    state_path = tmp_path / "render-watcher-state.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "_watchers": {
+                    "*/*/r*": {
+                        "episode_slug": None,
+                        "cut_id": None,
+                        "package_rank": None,
+                        "seen_at": "2026-01-01T00:00:00+00:00",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(pkg_module, "_render_watcher_state_path", lambda: state_path)
+    assert _compose(client, package_rank="1").status_code == 303
+    requested_at = _saved_req(vault_with_cutouts)["requested_at"]
+    endpoint = "/bridge/packaging/20260723-xieboran/render-status/punch-L1/1"
+
+    body = client.get(endpoint, params={"requested_at": requested_at}).json()
+
+    assert body["status"] == "queued"
+    assert body["attended"] is False
+    assert "沒有人在出圖" in body["message"]
+
+
 # ---------------------------------------------------------------------------
 # 橘框詞打錯不能默默消失（2026-09-14 修修：「我無法點選『橘框』這個圖層」）
 # ---------------------------------------------------------------------------
@@ -3393,10 +3491,179 @@ def test_a_non_timeout_failure_never_gets_the_restart_advice(
 
     material = _write("FileNotFoundError: cutout.png")
     assert "素材" in material["message"]
-    assert "render_watcher.py" not in (material["error_detail"] or ""), (
+    assert "restart_thousand_sunny.ps1" not in (material["error_detail"] or ""), (
         "素材找不到卻叫人重啟 watcher——連號不該蓋過這一次失敗的真正原因"
     )
 
     timed_out = _write("subprocess.TimeoutExpired: Command '[...]' timed out after 600 seconds")
     assert "再按一次不會過" in timed_out["message"]
-    assert "scripts/render_watcher.py" in timed_out["error_detail"]
+    # 2026-12-04：改指向重啟腳本——只停 watcher 再手動重起，容易多開一份搶同一份工作。
+    assert r"scripts\restart_thousand_sunny.ps1" in timed_out["error_detail"]
+
+
+def _recipe_picking_title(rank: int, package: dict) -> dict:
+    return {
+        "title_rank": rank,
+        "host_cutout": package["host_cutout"],
+        "guest_cutout": package["guest_cutout"],
+        "big_text": ["對齊靈魂才能", "順流致富"],
+        "highlight_text": "順流致富",
+        "requested_at": "2026-12-04T10:37:32+00:00",
+    }
+
+
+def test_package_card_and_upload_title_follow_the_recipe_title(client, vault, monkeypatch):
+    """封面 1 的配方選了標題 #3：卡片與上架標題都要是 #3，不是 package 編號同號的 #1。
+
+    修修 2026-12-04（20261128 毛巾）：在封面 1 存配方選了第 4 條標題，卡片底下仍顯示第 1 條，
+    Approve 也會把第 1 條寫進上架資料。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.schemas.packaging import PackagesFileV1
+
+    path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "packages.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    cut = payload["cuts"][0]
+    package = next(p for p in cut["packages"] if p["title_rank"] == 1)
+    package["render_recipe"] = _recipe_picking_title(3, package)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    title_3 = next(t["text"] for t in cut["titles"] if t["rank"] == 3)
+    title_1 = next(t["text"] for t in cut["titles"] if t["rank"] == 1)
+
+    board = client.get(f"/bridge/packaging/20260723-xieboran?cut={cut['cut_id']}")
+    assert board.status_code == 200
+    card = board.text.split('data-package-thumbnail-rank="1"', 1)[1].split("</label>", 1)[0]
+    assert title_3 in card
+    assert title_1 not in card
+
+    written = {}
+    monkeypatch.setattr(pkg_module, "update_target", lambda tid, **f: written.update(f))
+    release = {"targets": [{"id": 7, "platform": "youtube", "status": "draft"}]}
+    pkg_module._apply_packaging_to_release(
+        PackagesFileV1.model_validate(payload), cut["cut_id"], 1, release
+    )
+    assert written["title"] == title_3
+    assert written["thumbnail_path"] == package["thumbnail_png"]
+
+
+def test_upload_title_falls_back_to_package_rank_without_recipe(monkeypatch, vault):
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.schemas.packaging import PackagesFileV1
+
+    path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "packages.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    cut = payload["cuts"][0]
+    for p in cut["packages"]:
+        p["render_recipe"] = None
+    written = {}
+    monkeypatch.setattr(pkg_module, "update_target", lambda tid, **f: written.update(f))
+    release = {"targets": [{"id": 7, "platform": "youtube", "status": "draft"}]}
+    pkg_module._apply_packaging_to_release(
+        PackagesFileV1.model_validate(payload), cut["cut_id"], 2, release
+    )
+    assert written["title"] == next(t["text"] for t in cut["titles"] if t["rank"] == 2)
+
+
+# ---------------------------------------------------------------------------
+# 描述欄（修修 2026-11-27：「我希望你能把 description 放到 packaging 的頁面裡面」）
+# ---------------------------------------------------------------------------
+
+_DESC_EP = "20260723 謝伯讓"
+
+
+def _release_with_description(text: str = "", status: str | None = None) -> int:
+    from shared.release_store import ensure_target, register_release, update_target
+
+    release_id = register_release(_DESC_EP, "punch-L1", "long", "x.mp4")
+    target_id = ensure_target(release_id)
+    fields: dict = {"description": text}
+    if status:
+        fields["status"] = status
+    update_target(target_id, **fields)
+    return target_id
+
+
+def _youtube_description() -> str:
+    from shared.release_store import get_release
+
+    release = get_release(_DESC_EP, "punch-L1")
+    return next(t for t in release["targets"] if t["platform"] == "youtube")["description"]
+
+
+def test_description_section_explains_when_nothing_is_exported_yet(client):
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert 'id="desc-edit-punch-L1"' in body
+    assert "YouTube 影片描述" in body
+    assert "成品還沒匯出" in body
+    assert 'name="description"' not in body
+
+
+def test_description_section_shows_the_release_description(client):
+    _release_with_description("國中時他上課側坐\n\n00:00 節目開場")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert 'name="description"' in body
+    assert "國中時他上課側坐" in body
+    assert "上架時會用這份" in body
+
+
+def test_cover_cards_come_before_the_description(client):
+    """修修 2026-12-18（20261218 傑克飛）：封面預覽卡要在 YouTube 影片描述的上面。
+
+    描述有自己的儲存表單，HTML 表單不能巢狀，所以 Approve 表單只包封面卡，描述下面的
+    Approve 鈕靠 form= 送出同一張表單——鈕還在，而且選的封面跟著送。
+    """
+    _release_with_description("國中時他上課側坐")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    cards = body.index('class="pkg-cards"')
+    desc = body.index('id="desc-edit-punch-L1"')
+    approve = body.index('form="pkg-approve-punch-L1"')
+    assert cards < desc < approve
+    form = body.split('id="pkg-approve-punch-L1"', 1)[1].split("</form>", 1)[0]
+    assert 'name="primary_package"' in form
+    assert 'name="cut_id" value="punch-L1"' in form
+    assert 'name="description"' not in form
+
+
+def test_description_save_writes_the_release_target(client):
+    _release_with_description("")
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "第一段\r\n\r\n00:00 開場\r\n"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert r.headers["location"].endswith("#desc-edit-punch-L1")
+    assert _youtube_description() == "第一段\n\n00:00 開場"
+
+
+def test_description_is_locked_once_uploaded(client):
+    _release_with_description("已上架的描述", status="uploaded")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert "描述鎖定" in body
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "偷改"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 409
+    assert _youtube_description() == "已上架的描述"
+
+
+def test_description_rejects_todo_placeholders(client):
+    _release_with_description("原本的")
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "{{TODO_LINK}}"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    assert _youtube_description() == "原本的"
+
+
+def test_description_save_without_release_is_409(client):
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "寫了也沒地方存"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 409
