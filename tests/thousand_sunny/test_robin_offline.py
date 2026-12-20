@@ -22,6 +22,9 @@ _ROOT = Path(__file__).resolve().parents[2]
 _STATIC = _ROOT / "thousand_sunny" / "static"
 _FOLIATE = _ROOT / "vendor" / "foliate-js"
 _SW_URL = "/robin/sw.js"
+# foliate 是 git submodule。沒有初始化時（CI 的 checkout 就是）資料夾在、裡面是空的，
+# 所以看的是檔案在不在，不是資料夾在不在。
+_FOLIATE_PRESENT = (_FOLIATE / "view.js").is_file()
 
 
 def _client(monkeypatch, tmp_path) -> TestClient:
@@ -202,7 +205,7 @@ def test_offline_manifest_covers_every_module_the_reader_can_reach(client):
     """foliate 的模組大多是用到才載入（翻到下一章、開搜尋）。從閱讀器實際 import 的
     兩個入口沿著 import 走完，走得到的都要在清單裡；PDF 引擎除外（13 MB，只有開
     PDF 才會載，Robin 只收 EPUB）。"""
-    if not _FOLIATE.is_dir():
+    if not _FOLIATE_PRESENT:
         pytest.skip("vendor/foliate-js submodule not checked out")
     _upload(client)
     urls = set(_manifest(client)["urls"])
@@ -230,7 +233,7 @@ def test_every_static_file_in_the_manifest_exists(client):
         path = u.split("?", 1)[0]
         if path.startswith("/static/"):
             assert (_STATIC / path[len("/static/") :]).is_file(), u
-        elif path.startswith("/vendor/foliate-js/") and _FOLIATE.is_dir():
+        elif path.startswith("/vendor/foliate-js/") and _FOLIATE_PRESENT:
             assert (_FOLIATE / path[len("/vendor/foliate-js/") :]).is_file(), u
 
 
