@@ -42,6 +42,13 @@ EMOJI_MAX_FB = 1  # §9.1 訪談宣傳配額 0–1，期望值 0.2
 LINKS_MAX = 2  # §9.2 連結密度 0.4／篇 → 上限 2
 IG_FOLD_CHARS = 125  # IG caption「⋯更多」截斷點
 
+# --- 小標（2026-12-20 修修選定「▍」）------------------------------------------
+# FB 不顯示粗體，小標只能靠「自己一段、前面一個符號」來認。五篇真貼文沒有小標，
+# §7a 的段數區間量的是內文，所以小標不算進段數。
+HEADING_MARK = "▍"
+HEADING_CHARS_MAX = 12  # 小標是標籤，不是句子
+HEADINGS_MAX = 6
+
 # --- 人稱與敘事距離（§6a 全量計數；五篇真貼文 2026-12-12 重量）-----------------
 # 單數「我」（不含「我們」、不含「」裡的）每千字：4.97 / 24.0 / 13.7 / 18.9 / 21.5。
 # 下限抓在真語料最小值底下一點——規則不能把他自己的貼文打成 WARN。
@@ -133,7 +140,8 @@ def check(
     fail = lambda m: out.append(("FAIL", m))  # noqa: E731
     warn = lambda m: out.append(("WARN", m))  # noqa: E731
 
-    paras = _paragraphs(text)
+    blocks = _paragraphs(text)
+    paras = [p for p in blocks if not p.startswith(HEADING_MARK)]
     chars = _cjk_len(text)
 
     # --- 篇幅與版式（§7a / §7e）---
@@ -149,6 +157,25 @@ def check(
         # 拿修修 5 篇真貼文當 golden 一跑就 5 篇全紅。
         if any(ln.strip() == "" for ln in text.strip().splitlines()):
             fail("出現空行 — §7a 實測全 10 篇空行數 0（分段要用 U+200B 行）")
+
+    # --- 小標：自己一段、以 ▍ 開頭、底下一定接內文 ---
+    if platform == "fb":
+        headings = [(i, p) for i, p in enumerate(blocks) if p.startswith(HEADING_MARK)]
+        if len(headings) > HEADINGS_MAX:
+            fail(f"小標 {len(headings)} 個超過 {HEADINGS_MAX} 個 — 小標太多，每段都變成條列")
+        for i, h in headings:
+            label = h[len(HEADING_MARK) :]
+            if label != label.strip() or not label:
+                fail(f"小標的 {HEADING_MARK} 後面直接接文字，不空格：{h[:20]}")
+            if _cjk_len(label) > HEADING_CHARS_MAX:
+                fail(f"小標超過 {HEADING_CHARS_MAX} 個中文字：{h[:30]}")
+            if re.search(r"[。，；：]$", label.strip()):
+                fail(f"小標結尾不加標點：{h[:30]}")
+            nxt = blocks[i + 1] if i + 1 < len(blocks) else None
+            if nxt is None or nxt.startswith(HEADING_MARK):
+                fail(f"小標底下沒有內文：{h[:30]}")
+        if any(HEADING_MARK in p for p in paras):
+            fail(f"{HEADING_MARK} 只放在小標那一段的開頭，內文裡不用")
 
     long_paras = [p for p in paras if _cjk_len(p) > PARA_CHARS_MAX]
     if long_paras:
@@ -281,10 +308,13 @@ def main(argv: list[str] | None = None) -> int:
     fails = [m for lv, m in results if lv == "FAIL"]
     for lv, m in results:
         print(f"[{lv}] {m}")
+    blocks = _paragraphs(text)
+    headings = sum(1 for b in blocks if b.startswith(HEADING_MARK))
+    shape = f"段落 {len(blocks) - headings}" + (f"、小標 {headings}" if headings else "")
     print(
         f"\n{'❌' if fails else '✅'} {args.platform.upper()}："
         f"{len(fails)} FAIL / {len(results) - len(fails)} WARN"
-        f"（中文字 {_cjk_len(text)}、段落 {len(_paragraphs(text))}）"
+        f"（中文字 {_cjk_len(text)}、{shape}）"
     )
     return 1 if fails else 0
 
