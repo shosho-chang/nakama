@@ -425,7 +425,8 @@ class TestLoginExpiryAndUnsavedWork:
             )
         ]
         assert "currentSet = emptyAnnotationSet();\n      return;" not in fetch_fn
-        assert "annotationsLoaded = true" in fetch_fn
+        # 2026-12-20 離線閱讀：裝置上的副本可能是舊的，不算「已載入」；只有伺服器的回應才算。
+        assert "annotationsLoaded = !annotationsFromDevice;" in fetch_fn
         persist = js[js.index("async function persistSet(") : js.index("function isReflection(")]
         guard = persist[: persist.index("const prior = currentSet;")]
         assert "if (!annotationsLoaded)" in guard

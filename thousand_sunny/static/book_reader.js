@@ -415,8 +415,10 @@ function nowIso() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-function showToast(message, ms = 3500) {
+// kind 'error'（預設，紅底）是某個動作沒成功；'info'（墨色底）只是告知狀態。
+function showToast(message, ms = 3500, kind = 'error') {
   toast.textContent = message;
+  toast.classList.toggle('info', kind === 'info');
   toast.classList.add('show');
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => toast.classList.remove('show'), ms);
@@ -460,6 +462,33 @@ async function fetchBookMetadata() {
 // （閱讀器剛從休眠醒來）—— GET 失敗、幾秒後 POST 卻成功。
 let annotationsLoaded = false;
 
+// ── 離線閱讀（修修 2026-12-20，階段二）────────────────────────────────────────
+// 書一打開就存到這台裝置（static/robin_offline.js 的 keepBook），之後沒有網路也能
+// 讀；離線時頁面、書檔與既有標註由 service worker（static/robin_sw.js）從裝置上的
+// 副本提供。這一階段離線時只能讀：劃線和筆記要連上網路才能存（階段三）。
+//
+// `annotationsFromDevice` — 畫面上的標註來自裝置上的副本，不是伺服器的現況。
+let annotationsFromDevice = false;
+
+async function keepThisBookOffline() {
+  const offline = window.robinOffline;
+  if (!offline || !offline.supported || authExpired) return;
+  const result = await offline.keepBook(BOOK_ID);
+  if (result.status === 'saved' && result.firstTime) {
+    showToast('這本書已存到這台裝置，沒有網路也能讀', 3500, 'info');
+  } else if (result.status === 'failed' && result.reason === 'quota') {
+    showToast('這台裝置的空間不夠，這本書沒辦法存下來離線讀');
+  } else if (result.status === 'failed') {
+    console.warn('offline reading: could not keep this book on the device', result.reason);
+  }
+}
+
+// 網路回來了：把標註換成伺服器的現況（之後才能存），並把離線時沒存成的檔案補齊。
+window.addEventListener('online', async () => {
+  if (!annotationsLoaded && (await fetchAnnotations())) renderAllExisting();
+  keepThisBookOffline();
+});
+
 async function fetchAnnotations() {
   // Returns true when currentSet now mirrors the server.
   try {
@@ -470,8 +499,12 @@ async function fetchAnnotations() {
     }
     currentSet = await r.json();
     if (!currentSet.items) currentSet.items = [];
-    annotationsLoaded = true;
-    return true;
+    // 離線（或訊號很差）時 service worker 會從裝置上的副本回答，並加上這個標頭
+    // （static/robin_sw.js）。那一份只拿來顯示；它不是伺服器的現況，不能當作
+    // 整份覆寫的底稿。
+    annotationsFromDevice = r.headers.get('X-Robin-Offline') === '1';
+    annotationsLoaded = !annotationsFromDevice;
+    return annotationsLoaded;
   } catch (err) {
     console.warn('annotations fetch failed', err);
     if (!currentSet) currentSet = emptyAnnotationSet();
@@ -510,11 +543,22 @@ async function persistSet(nextSet) {
     // 還沒拿到伺服器上的既有標註（見 annotationsLoaded）。先補載一次，把這次新增的
     // 項目接在真正的集合後面；補載不到就不存，絕不拿空殼去覆寫。
     const shell = currentSet;
-    const added = nextSet.items.filter(it => !shell || !shell.items.includes(it));
+    const shown = shell ? shell.items : [];
+    const added = nextSet.items.filter(it => !shown.includes(it));
+    // 改既有的標註（改註解、換顏色）是對著畫面上那份舊資料做的，沒辦法像新增一樣
+    // 接到重新載入的集合後面 —— 硬接會多出一筆重複的。
+    const onlyAdds = shown.every(it => nextSet.items.includes(it));
     if (!(await fetchAnnotations())) {
       showToast(authExpired
         ? '登入已過期，這一筆還沒有存進去'
-        : '還沒載到這本書既有的標註，暫時不能儲存，請重新整理後再試');
+        : annotationsFromDevice
+          ? '目前連不上網路，劃線和筆記要等連上才能存'
+          : '還沒載到這本書既有的標註，暫時不能儲存，請重新整理後再試');
+      return false;
+    }
+    if (!onlyAdds) {
+      renderAllExisting();
+      showToast('已載入最新的標註，請再操作一次');
       return false;
     }
     nextSet = { ...currentSet, items: [...currentSet.items, ...added], updated_at: nowIso() };
@@ -538,6 +582,7 @@ async function persistSet(nextSet) {
       showToast(authExpired ? '登入已過期，這一筆還沒有存進去' : `儲存失敗 (HTTP ${r.status})`);
       return false;
     }
+    if (window.robinOffline) window.robinOffline.rememberAnnotations(BOOK_ID, nextSet);
     return true;
   } catch (err) {
     console.error('annotation save error', err);
@@ -1381,6 +1426,7 @@ if (deleteBookBtn) {
     try {
       const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`, { method: 'DELETE' });
       if (!r.ok) throw new Error(await r.text());
+      if (window.robinOffline) await window.robinOffline.forgetBook(BOOK_ID);
       window.location.href = '/robin/books';
     } catch (err) {
       alert('刪除失敗：' + err.message);
@@ -2163,6 +2209,15 @@ view.addEventListener('draw-annotation', e => {
 
     // 上次沒存完的註解／反思（見 stashOpenDraft）。
     restoreDraft();
+
+    // 離線閱讀：記下這是最後打開的書（桌面圖示離線時回到這裡），然後把這本書存到
+    // 裝置上。離線中就不必試了，等 online 事件。
+    if (window.robinOffline) window.robinOffline.noteOpened(BOOK_ID);
+    if (annotationsFromDevice) {
+      showToast('目前連不上網路，顯示的是存在這台裝置上的內容', 5000, 'info');
+    } else {
+      keepThisBookOffline();
+    }
 
     // Restore sidebar visibility from previous session.
     const sidebarOpen = localStorage.getItem(SIDEBAR_KEY) === '1';

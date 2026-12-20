@@ -793,6 +793,10 @@ body.sho #ann-toast.show {
   opacity: 1;
   transform: translateY(0);
 }
+/* 告知狀態用（例如「目前連不上網路」「已存到這台裝置」）：墨色底，不借用錯誤的紅色。 */
+body.sho #ann-toast.info {
+  background: var(--sho-ink);
+}
 
 /* ── Reduced motion ─────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
