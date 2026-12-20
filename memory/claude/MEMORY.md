@@ -285,7 +285,7 @@
 - [feedback_yaml_unquoted_numbers.md](feedback_yaml_unquoted_numbers.md) — yaml `- 168` 解析成 int；loader 凡 list 都要 coerce `str(k)` 再吞
 - [feedback_yaml_scalar_safety.md](feedback_yaml_scalar_safety.md) — 寫 frontmatter 時動態 scalar 必 quote + escape `"` `\\` + collapse `\n` `\r`；測試用 yaml.safe_load 真實 round-trip 而非子串斷言
 - [reference_mac_dev_env.md](reference_mac_dev_env.md) — Mac 開發機 bring-up：brew python@3.12 + .venv + pip install -e .
-- [reference_sqlite_python_pitfalls.md](reference_sqlite_python_pitfalls.md) — `check_same_thread=False` 不加 mutex、BEGIN IMMEDIATE 與 Python implicit txn 打架等 SQLite 陷阱
+- [reference_sqlite_python_pitfalls.md](reference_sqlite_python_pitfalls.md) — `check_same_thread=False` 不加 mutex、BEGIN IMMEDIATE 與 Python implicit txn 打架等 SQLite 陷阱；共用連線的 statement 快取讓純讀取也互踩（偶發 404／500、測試會抖）→ `cached_statements=0`
 - [feedback_multi_machine_parallel.md](feedback_multi_machine_parallel.md) — Mac ↔ 桌機並行用對方 open PR file list 做 conflict 分析，挑 zero-overlap 任務不 rebase
 - [feedback_dual_window_worktree.md](feedback_dual_window_worktree.md) — 同機雙視窗開發必用 `git worktree add`；純切 branch 會跨 branch 互相覆蓋未 commit 改動
 - [feedback_dual_review_complementarity.md](feedback_dual_review_complementarity.md) — ultrareview（behavioral bias）+ 本地 3-agent（data/config bias）互補；PR #77 實證 9 bug 零重疊
