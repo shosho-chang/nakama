@@ -1,0 +1,12 @@
+# 上傳完成後，publish_upload.py 自動把影片加進的播放清單（修修 2026-12-19）。
+# ID 是 2026-12-19 用 playlists.list(mine=true) 從頻道讀出來的；title 只給人看，程式只用 id。
+# 改名不影響；刪掉清單或換清單時改這裡。
+full:  # 完整節目（cut_id = full）
+  - id: PLOzTYwgGL9vACRATxZSjS3PENKvSHpXOn
+    title: 張修修的不正常人類研究所 Podcast
+  - id: PLHiZghWyRjQA
+    title: 完整訪談
+long:  # 長精華
+  - id: PLdY6l7M2PEXk
+    title: 精華段落
+short: []  # 短片目前不加任何清單

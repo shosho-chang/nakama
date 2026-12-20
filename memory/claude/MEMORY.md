@@ -1,7 +1,9 @@
 # Memory Index
 
+- [reference_home_smart_lighting_ha.md](reference_home_smart_lighting_ha.md) — **修修家的智慧燈走「小米中樞網關 → NAS 上的 Home Assistant」，本機通道已驗證**（2026-12-19）：HA 在 `192.168.0.123:8123`、官方整合 ha_xiaomi_home v0.5.0、26 台裝置；重新登入小米要把 `homeassistant.local` 換成 NAS IP；牆上開關斷電＝燈離線；燈通電卻長期離線＝牆上開關重置（開 2 秒關 5 秒 ×8）後重新加入；客廳、宸宸房間的無線開關已壞要換新；自製介面＝HA「燈光」儀表板（預設首頁，原始碼私人 repo shosho-chang/home-lights），不放 nakama repo
 - [feedback_write_for_zero_context_audience.md](feedback_write_for_zero_context_audience.md) — **寫給外人看的文字先站在零背景讀者角度**：公司先說做什麼、行話補白話、成就點名具體例子（2026-12-18 傑克飛 intro）
 - [../shared/user/shosho_wife_name.md](../shared/user/shosho_wife_name.md) — **修修的太太叫「雨捷」**：ASR 會聽成宇婕／宇傑／語婕，來賓研究報告不會有她；派字幕審核員時 brief 的「固定人名」必列（2026-12-18 傑克飛集錯字上 timeline）
+- [feedback_social_post_zero_intervention.md](feedback_social_post_zero_intervention.md) — **FB 訪談貼文零介入**（修修 2026-12-19：「我希望我介入的次數是 0」）。主軸讀他的片頭講稿就知道，不出菜單、不問；封存後自動派，他第一次看到是在 Bridge 審核頁。圖片區自動帶出他與來賓各三張全圖
 - [feedback_remove_unnecessary_verification.md](feedback_remove_unnecessary_verification.md) — **沒有必要的驗證就拿掉，不要在它上面加快取**（修修 2026-12-12：「之前已經講過很多次了」）。慢或卡的驗證先問「必要嗎」：上下游都驗過、中間只是人在看 → 拿掉貴的那部分，留便宜的身分比對；不要先做快取／移到背景／給他挑沿用方案
 - [reference_fluentcrm_newsletter_gmail_clip.md](reference_fluentcrm_newsletter_gmail_clip.md) — **電子報在 Gmail 結尾被截斷＝寄出的 HTML 超過約 102 KB，不是字數上限**（2026-12-11 實測：120.8 KB 被截、併段落到 93.7 KB 就完整）；FluentCRM 區塊編輯器每段固定多 0.8 KB，一般段落抓 60 段內、總量 100 KB 內；含量法（FluentSMTP 紀錄／不寄信重算）與修法（併段落，不刪字）
 - [feedback_launch_resolve_myself.md](feedback_launch_resolve_myself.md) — **需要 Resolve 而它沒在跑：自己 `Start-Process` 開，不要叫修修開、不要停下來等**（修修 2026-12-06 糾正；`resolve-project/SKILL.md` 的「沒開請修修開」已過時）；開完輪詢 scripting 連得上再跑，約 22 秒
@@ -283,7 +285,7 @@
 - [feedback_yaml_unquoted_numbers.md](feedback_yaml_unquoted_numbers.md) — yaml `- 168` 解析成 int；loader 凡 list 都要 coerce `str(k)` 再吞
 - [feedback_yaml_scalar_safety.md](feedback_yaml_scalar_safety.md) — 寫 frontmatter 時動態 scalar 必 quote + escape `"` `\\` + collapse `\n` `\r`；測試用 yaml.safe_load 真實 round-trip 而非子串斷言
 - [reference_mac_dev_env.md](reference_mac_dev_env.md) — Mac 開發機 bring-up：brew python@3.12 + .venv + pip install -e .
-- [reference_sqlite_python_pitfalls.md](reference_sqlite_python_pitfalls.md) — `check_same_thread=False` 不加 mutex、BEGIN IMMEDIATE 與 Python implicit txn 打架等 SQLite 陷阱
+- [reference_sqlite_python_pitfalls.md](reference_sqlite_python_pitfalls.md) — `check_same_thread=False` 不加 mutex、BEGIN IMMEDIATE 與 Python implicit txn 打架等 SQLite 陷阱；共用連線的 statement 快取讓純讀取也互踩（偶發 404／500、測試會抖）→ `cached_statements=0`
 - [feedback_multi_machine_parallel.md](feedback_multi_machine_parallel.md) — Mac ↔ 桌機並行用對方 open PR file list 做 conflict 分析，挑 zero-overlap 任務不 rebase
 - [feedback_dual_window_worktree.md](feedback_dual_window_worktree.md) — 同機雙視窗開發必用 `git worktree add`；純切 branch 會跨 branch 互相覆蓋未 commit 改動
 - [feedback_dual_review_complementarity.md](feedback_dual_review_complementarity.md) — ultrareview（behavioral bias）+ 本地 3-agent（data/config bias）互補；PR #77 實證 9 bug 零重疊
@@ -377,7 +379,7 @@
 - [成果交付資料夾](reference_agent_output_folder.md) — E:\data\AgentOutput\YYYYMMDD-<topic>\ 快照 + README 指回正式落點
 - [逐字稿維持逐字，不做 LLM 潤飾](project_transcript_prose_verbatim_only.md) — 修修 2026-07-28 否決 A/B 兩版潤飾；「只刪不加」可機械驗證但擋不住刪除造成的語意漂移
 - [subagent 的量測結論要自己驗過再採信](feedback_verify_agent_claims_against_data.md) — 現象通常真、歸因常錯；「我驗證通過」的自我宣告不能當數
-- [框架要攤開讓修修選](feedback_surface_the_frame_not_just_the_draft.md) — 多角度產出不可擅自定框架只讓他改字；出 4–6 個角度菜單（含「犧牲什麼」）讓他在具體選項上選
+- [框架要攤開讓修修選](feedback_surface_the_frame_not_just_the_draft.md) — 多角度產出不可擅自定框架只讓他改字；出 4–6 個角度菜單（含「犧牲什麼」）讓他在具體選項上選。先查他是不是已經回答過了：podcast FB 貼文的主軸看他的片頭講稿，不出菜單
 - [project_mistake_removal_v2_2026_07_30](project_mistake_removal_v2_2026_07_30.md) — 修修 paragraph 錄影協議（拍手→段首重唸）+ cleanup v2 現狀（branch 待新素材驗證）+ Resolve scripting 陷阱
 - [短影片線凍結](project_shortform_frozen.md) — 【已作廢】2026-08-04 的凍結決定，見下一條
 - [短影片線重啟](project_shortform_restarted.md) — 2026-08-30 重啟並收斂；唯一流程手冊 = shortform-cut skill
