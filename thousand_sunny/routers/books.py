@@ -33,7 +33,13 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.templating import Jinja2Templates
 
 from shared.annotation_store import (
@@ -231,6 +237,7 @@ _VERSIONED_ASSETS = (
     "book_reader.js",
     "books_library.js",
     "book_upload.js",
+    "robin_offline.js",
     # Linked from the web app manifest below, not from a template.
     "shosho/brand/robin-app-192.png",
     "shosho/brand/robin-app-512.png",
@@ -350,6 +357,95 @@ async def continue_reading(nakama_auth: str | None = Cookie(None)):
     if row is None:
         return RedirectResponse("/robin/books", status_code=302)
     return RedirectResponse(f"/robin/books/{quote(row[0], safe='')}", status_code=302)
+
+
+# ---------------------------------------------------------------------------
+# 離線閱讀（修修 2026-12-20，階段二）
+# ---------------------------------------------------------------------------
+#
+# 目標：開飛航模式，從桌面圖示打開一本在這台裝置上讀過的書，可以正常閱讀。
+#
+# 三塊：
+# - /robin/sw.js —— service worker（原始檔在 static/robin_sw.js）。它只能管自己所在
+#   路徑以下的頁面，所以從 /robin/ 送出來，不是 /static/。連線時一律先問伺服器，
+#   拿不到才用裝置上的副本，所以連線時的行為與沒有它時相同。
+# - static/robin_offline.js —— 頁面端：註冊 service worker；書打開後，照下面的離線
+#   清單把還沒存的檔案補齊，然後記下「這本書已存在這台裝置」。
+# - 離線清單（這裡）—— 一本書離線時需要的每一個網址。放在伺服器端是因為只有這裡
+#   知道模板連了哪些檔案、目前的版本戳記是多少；完整性由
+#   tests/thousand_sunny/test_robin_offline.py 用實際渲染的頁面比對。
+#
+# 這一階段不做離線劃線與筆記（階段三，會動到標註的寫入方式，先寫 ADR）。
+_SERVICE_WORKER = Path(__file__).resolve().parent.parent / "static" / "robin_sw.js"
+_FOLIATE_DIR = Path(__file__).resolve().parents[2] / "vendor" / "foliate-js"
+# foliate 最上層的 .js 幾乎都是用到才載入的閱讀模組；這三個是它自己的建置設定與
+# 示範頁，閱讀器不會載。PDF 引擎在 vendor/pdfjs/（13 MB），Robin 只收 EPUB，不列。
+_FOLIATE_NOT_FOR_READING = frozenset({"eslint.config.js", "rollup.config.js", "reader.js"})
+# 書架頁經由共用的導覽列（templates/_chassis_nav.html）連到、沒有版本戳記的檔案。
+_OFFLINE_UNVERSIONED = ("chassis_nav.js",)
+
+
+def _offline_shell_urls() -> list[str]:
+    """書架與閱讀頁共用、與哪一本書無關的檔案。"""
+    static_root = Path(__file__).resolve().parent.parent / "static"
+    v = _SHOSHO_ASSET_VERSION
+    urls = [f"/static/{rel}?v={v}" for rel in _VERSIONED_ASSETS if rel.endswith((".css", ".js"))]
+    urls += [f"/static/{rel}" for rel in _OFFLINE_UNVERSIONED]
+    # 字型只收 woff2：tokens.css 每個字重都先列 woff2，瀏覽器不會去抓後面的 woff。
+    fonts = sorted((static_root / "shosho" / "fonts").glob("*.woff2"))
+    urls += [f"/static/shosho/fonts/{p.name}" for p in fonts]
+    if _FOLIATE_DIR.is_dir():
+        urls += [
+            f"/vendor/foliate-js/{p.name}"
+            for p in sorted(_FOLIATE_DIR.glob("*.js"))
+            if p.name not in _FOLIATE_NOT_FOR_READING
+        ]
+        urls += [
+            f"/vendor/foliate-js/vendor/{p.name}"
+            for p in sorted((_FOLIATE_DIR / "vendor").glob("*.js"))
+        ]
+    return urls
+
+
+_OFFLINE_SHELL_URLS = _offline_shell_urls()
+
+
+@router.get("/sw.js", include_in_schema=False)
+async def robin_service_worker():
+    """不檢查登入：內容只有程式。登入過期時瀏覽器仍會在背景檢查更新，被導去登入頁
+    的回應不能當 service worker。no-cache 讓瀏覽器每次都向伺服器確認是不是新版。"""
+    return FileResponse(
+        _SERVICE_WORKER,
+        media_type="text/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.get("/api/books/{book_id}/offline-manifest")
+async def book_offline_manifest(book_id: str, _auth=Depends(require_auth_or_key)):
+    book = get_book(book_id)
+    if book is None:
+        raise HTTPException(404, detail=f"book not found: {book_id}")
+    b = quote(book_id, safe="")
+    return {
+        "book_id": book_id,
+        "title": book.title,
+        # 裝置上的副本是不是還新：程式換版看 asset_version，書重新上傳看
+        # book_version_hash。
+        "asset_version": _SHOSHO_ASSET_VERSION,
+        "book_version_hash": book.book_version_hash,
+        "urls": [
+            f"/robin/books/{b}",
+            "/robin/books",
+            f"/robin/api/books/{b}",
+            f"/robin/api/books/{b}/annotations",
+            f"/robin/api/books/{b}/progress",
+            f"/robin/api/books/{b}/file?lang=bilingual",
+            *_OFFLINE_SHELL_URLS,
+        ],
+        # 沒有也不影響閱讀的：書沒有封面時這個網址回 404。
+        "optional": [f"/robin/api/books/{b}/cover"],
+    }
 
 
 @router.get("/books", response_class=HTMLResponse)
@@ -608,7 +704,12 @@ async def book_file(
         raise HTTPException(400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(404, detail=str(exc)) from exc
-    return Response(content=blob, media_type="application/epub+zip")
+    # ETag 讓離線用的 service worker 判斷書檔有沒有變：沒變就不把整本書重寫進裝置。
+    return Response(
+        content=blob,
+        media_type="application/epub+zip",
+        headers={"ETag": f'"{hashlib.sha256(blob).hexdigest()}"'},
+    )
 
 
 @router.get("/api/books/{book_id}/annotations")
