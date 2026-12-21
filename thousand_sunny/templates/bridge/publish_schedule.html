@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+{# ── 發布排程（修修 2026-12-21）────────────────────────────────────────────────
+   單集或全部集數 × 條列或月曆。一則＝一樣內容發到一個平台；同一樣內容的平台共用一個時間
+   （ADR-055 D4）。資料：thousand_sunny/publish_schedule.py（唯讀，read 時即時算）。 #}
+{%- set ARROW -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>{%- endset -%}
+
+{%- macro post_row(p, show_ep, with_date=false) -%}
+<div class="ps-row">
+  <span class="ps-time">{% if p.at %}{% if with_date %}<small>{{ p.at.month }}/{{ p.at.day }}</small>{% endif %}{{ p.at.strftime('%H:%M') }}{% endif %}</span>
+  <div class="ps-what">
+    <div class="ps-k">{% if show_ep %}<span class="ps-epn">{{ p.episode_name }}</span> · {% endif %}{{ p.kicker }}</div>
+    <div class="ps-t{% if p.placeholder %} is-dim{% endif %}">{{ p.title }}</div>
+  </div>
+  <div class="ps-pl">
+    {%- for x in p.platforms %}<span>{{ x.name }}<em class="ps-tone--{{ x.tone }}">{{ x.text }}</em></span>{% endfor -%}
+  </div>
+  <div class="ps-nx ps-who--{{ p.who }}">
+    <b>{{ p.who_label }}</b>
+    {%- if p.action %}{% if p.href %}<a href="{{ p.href }}">{{ p.action }}{{ ARROW }}</a>{% else %}<span>{{ p.action }}</span>{% endif %}{% endif -%}
+  </div>
+</div>
+{%- endmacro -%}
+
+{%- macro day_group(g, show_ep) -%}
+<section class="ps-day">
+  <h3{% if g.day == today %} class="is-today"{% endif %}>{{ g.day.month }}/{{ g.day.day }}<small>週{{ weekdays[g.day.weekday()] }}</small></h3>
+  <div class="ps-rows">{% for p in g.posts %}{{ post_row(p, show_ep) }}{% endfor %}</div>
+</section>
+{%- endmacro -%}
+
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bridge · 發布排程{% if current %} · {{ current.name }}{% endif %}</title>
+<script src="/static/shosho/theme.js?v={{ asset_version }}"></script>
+<link rel="stylesheet" href="/static/shosho/tokens.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/publish-schedule.css?v={{ asset_version }}">
+</head>
+<body class="sho bridge-page bridge-page--scroll">
+{% from "_chassis_nav.html" import chassis_nav %}
+{{ chassis_nav(nav_active='publish') }}
+{% set show_ep = ep == 'all' %}
+
+<main class="ps-main">
+<div class="ps-screen">
+  {% from "_breadcrumb.html" import breadcrumb %}
+  {{ breadcrumb([
+    {"label": "PUBLISH · 發布審核", "href": "/bridge/publish", "is_current": false},
+    {"label": "SCHEDULE · 發布排程", "href": none, "is_current": true},
+  ]) }}
+
+  <div class="ps-bar">
+    <nav class="ps-eps" aria-label="集數">
+      <a class="ps-tab ps-tab--all" href="{{ url(ep_='all') }}"{% if ep == 'all' %} aria-current="page"{% endif %}>全部集數</a>
+      <span class="ps-sep" aria-hidden="true"></span>
+      {%- for e in episodes %}
+      <a class="ps-tab" href="{{ url(ep_=e.episode) }}"{% if ep == e.episode %} aria-current="page"{% endif %}>{{ e.name }}</a>
+      {%- endfor %}
+    </nav>
+    <nav class="ps-views" aria-label="呈現方式">
+      <a class="ps-vbtn" href="{{ url(view_='list') }}" aria-label="條列" title="條列"{% if view == 'list' %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.6"/></svg></a>
+      <a class="ps-vbtn" href="{{ url(view_='month') }}" aria-label="月曆" title="月曆"{% if view == 'month' %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="1.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></a>
+    </nav>
+  </div>
+
+  {% if no_root %}
+  <p class="ps-note">{{ no_root_error }}</p>
+  {% elif not episodes %}
+  <p class="ps-note">還沒有連到集數資料夾的 podcast 專案。</p>
+  {% else %}
+
+  <header class="ps-head">
+    <h1>{{ current.name if current else '全部集數' }}</h1>
+    <span class="ps-sub">{% if current %}{% if current.recorded %}{{ current.recorded.isoformat() }} 錄音{% endif %}{% else %}{{ episodes | length }} 集{% endif %}</span>
+  </header>
+
+  <div class="ps-meta">
+    <div>{{ counts.total }}<small>則</small><b>{{ '這集會發' if current else '總共會發' }}</b></div>
+    <div>{{ counts.scheduled }}<small>則</small><b>排好時間</b></div>
+    <div>{{ counts.unscheduled }}<small>則</small><b>還沒排</b></div>
+    <div>{{ counts.published }}<small>則</small><b>已發布</b></div>
+  </div>
+  <div class="ps-plats">
+    {%- for name, n in counts.by_group %}<span>{{ name }}<b>{{ n }}</b></span>{% endfor -%}
+  </div>
+
+  {% if due_warning %}
+  <p class="ps-health"><b>需處理</b>桌機的到點發布{{ worker_state }}：排好的 IG、FB 圖卡與貼文，時間到不會自己發</p>
+  {% endif %}
+  {% for e in selected if e.error %}
+  <p class="ps-health"><b>讀不到</b>{{ e.name }}：{{ e.error }}</p>
+  {% endfor %}
+
+  {% if view == 'month' %}
+  <div class="ps-mh">
+    <h2>{{ month_start.year }} 年 {{ month_start.month }} 月</h2>
+    <nav class="ps-arrows" aria-label="月份">
+      {% if previous_url %}<a href="{{ previous_url }}" aria-label="上個月">‹</a>{% endif %}
+      {% if next_url %}<a href="{{ next_url }}" aria-label="下個月">›</a>{% endif %}
+    </nav>
+  </div>
+  <div class="ps-mgrid">
+    {%- for w in weekdays %}<div class="ps-wdh">{{ w }}</div>{% endfor %}
+    {%- for week in weeks %}{% for cell in week %}
+    <div class="ps-cell{% if not cell.in_month %} is-out{% endif %}{% if cell.day == today %} is-today{% endif %}">
+      <div class="ps-dn">{{ cell.day.day }}</div>
+      {%- for p in cell.posts %}
+      {% if p.href %}<a class="ps-it" href="{{ p.href }}">{% else %}<div class="ps-it">{% endif %}
+        <span class="ps-tm">{{ p.at.strftime('%H:%M') }}</span>{% if show_ep %}<span class="ps-ep2">{{ p.episode_name }}</span>{% endif %}
+        <span class="ps-c">{{ p.short_title }}</span>
+        <span class="ps-p">{{ p.platform_shorts | join(' · ') }}</span>
+      {% if p.href %}</a>{% else %}</div>{% endif %}
+      {%- endfor %}
+      {%- if cell.posts %}<div class="ps-dots" aria-hidden="true">{% for p in cell.posts %}<i></i>{% endfor %}</div>{% endif %}
+    </div>
+    {%- endfor %}{% endfor %}
+  </div>
+  <div class="ps-agenda">
+    {% for g in month_days %}{{ day_group(g, show_ep) }}{% endfor %}
+  </div>
+
+  {% else %}
+  {% if overdue %}
+  <section class="ps-day">
+    <h3 class="is-late">過了時間<small>還沒發完</small></h3>
+    <div class="ps-rows">{% for p in overdue %}{{ post_row(p, show_ep, true) }}{% endfor %}</div>
+  </section>
+  {% endif %}
+  {% for g in upcoming %}{{ day_group(g, show_ep) }}{% endfor %}
+  {% endif %}
+
+  {% if backlog %}
+  <section class="ps-day ps-backlog">
+    <h3>還沒排<small>{{ backlog | length }} 組 · {{ backlog_counts.total }} 則</small></h3>
+    <div class="ps-rows">
+      {%- if current %}
+      {% for p in backlog %}{{ post_row(p, false) }}{% endfor %}
+      {%- else %}
+      {% for e, items, n in backlog_by_episode %}
+      <div class="ps-blrow">
+        <b>{{ e.name }}</b>
+        <span>{{ summary(items) }} · {{ n }} 則</span>
+        <a href="{{ url(ep_=e.episode) }}">看這集</a>
+      </div>
+      {% endfor %}
+      {%- endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% endif %}
+</div>
+</main>
+</body>
+</html>
