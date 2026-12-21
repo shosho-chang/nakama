@@ -145,6 +145,23 @@ def _fb_post_status(episode_dir: Path) -> str:
     return f"{PENDING} FB 貼文　草稿在審核頁，等他定稿"
 
 
+_WATCH_TEXT = {
+    "pending": "看成片 ⏳（等他看）",
+    "needs_changes": "看成片 ✏️（要改）",
+    "approved": "看成片 ✅（可以，等他按輸出）",
+}
+
+
+def _watched(episode_dir: Path) -> dict[str, dict[str, str]]:
+    """Bridge 看成片頁存的每一支狀態（long／short → cut_id → pending／needs_changes／approved）。"""
+    try:
+        from thousand_sunny.episode_deliverables import _default_finished
+
+        return _default_finished(episode_dir) or {}
+    except Exception:  # 讀不到就當還沒看——只少一行狀態，不擋派工清單
+        return {}
+
+
 def report(episode_dir: Path) -> int:
     hl = episode_dir / "highlights"
     episode_id = episode_dir.name
@@ -214,6 +231,7 @@ def report(episode_dir: Path) -> int:
     all_winners = [(FULL_CUT_ID, "long")]
     all_winners += [(c, "long") for c in _winners(hl, "long")]
     all_winners += [(c, "short") for c in _winners(hl, "short")]
+    watched = _watched(episode_dir) if len(all_winners) > 1 else {}
     if all_winners:
         print("\n## 每一支")
         for cut_id, fmt in all_winners:
@@ -229,18 +247,26 @@ def report(episode_dir: Path) -> int:
             cover = "封面 —"
             if need_cover:
                 cover = "封面 ✅" if packages == 3 else f"封面 {packages}/3"
+            # 精華（2026-12-21）：他在 Bridge 看成片頁說「可以」之後才做標題封面；
+            # 輸出是那一頁的「用 Resolve 輸出 N 支成品」——agent 不自己跑 publish_prep。
+            watch = None if cut_id == FULL_CUT_ID else watched.get(fmt, {}).get(cut_id)
             bits = [
                 "標題 ✅" if titles == want_titles else f"標題 {titles}/{want_titles}",
                 cover,
                 "匯出 ✅" if exported else "匯出 ⬜",
                 ("／".join(targets) if targets else "未登錄"),
             ]
+            if cut_id != FULL_CUT_ID and not exported:
+                bits.insert(0, _WATCH_TEXT.get(watch, "看成片 ⬜（還沒剪好）"))
             print(f"  {cut_id:14s} {'  '.join(bits)}")
             if not exported and cut_id == FULL_CUT_ID:
                 # 封存後第一件事，排在所有派工最前面（不等選段、不等 packaging）。
                 dispatch.insert(0, _full_export_hint(episode_dir))
             elif not exported:
-                dispatch.append(f"[序列] publish_prep.py <ep> --cut {cut_id}（Resolve，單執行緒）")
+                if watch == "needs_changes":
+                    dispatch.append(f"照他在看成片頁寫的意見改 {cut_id}")
+                if watch != "approved" and not titles:
+                    continue  # 還沒說「可以」：成片可能還會改，標題封面先不做
             if titles < want_titles:
                 dispatch.append(
                     f"【平行】title-brainstorm {cut_id}"

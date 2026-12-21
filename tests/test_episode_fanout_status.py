@@ -252,3 +252,51 @@ def test_reading_the_master_identity_does_not_reread_the_whole_video(tmp_path, m
 
     assert module._master(tmp_path) == (True, "0123456789ab")
     assert asked == [{"rehash_media": False}]
+
+
+class TestHighlightsWaitForTheWatchPage:
+    """2026-12-21：精華在 Bridge 看成片頁說「可以」之後才做標題封面；輸出是那一頁的
+    「用 Resolve 輸出 N 支成品」，派工清單不再叫 agent 自己跑精華的 publish_prep。"""
+
+    def _setup(self, module, root, monkeypatch, status):
+        hl = root / "highlights"
+        (hl / "candidates.json").write_text(
+            json.dumps({"candidates": [{"id": "punch-L01", "format": "long", "title": "x"}]}),
+            encoding="utf-8",
+        )
+        won = {"long": ["punch-L01"], "short": []}
+        monkeypatch.setattr(module, "_winners", lambda hl_dir, fmt: won[fmt])
+        monkeypatch.setattr(module, "_panel", lambda hl_dir, fmt: (True, "ok"))
+        watched = {"long": {"punch-L01": status}} if status else {}
+        monkeypatch.setattr(module, "_watched", lambda episode_dir: watched)
+
+    def _dispatch(self, out: str) -> list[str]:
+        return out.split("## 下一步", 1)[1].splitlines()
+
+    def test_not_yet_ok_gets_neither_render_nor_titles(self, episode, capsys, monkeypatch):
+        module, root = episode
+        self._setup(module, root, monkeypatch, "pending")
+        module.report(root)
+        out = capsys.readouterr().out
+        assert "看成片 ⏳（等他看）" in out
+        dispatch = "\n".join(self._dispatch(out))
+        assert "--cut punch-L01" not in dispatch
+        assert "title-brainstorm punch-L01" not in dispatch
+
+    def test_asked_for_changes_dispatches_the_fix(self, episode, capsys, monkeypatch):
+        module, root = episode
+        self._setup(module, root, monkeypatch, "needs_changes")
+        module.report(root)
+        dispatch = "\n".join(self._dispatch(capsys.readouterr().out))
+        assert "照他在看成片頁寫的意見改 punch-L01" in dispatch
+        assert "title-brainstorm punch-L01" not in dispatch
+
+    def test_ok_dispatches_titles_but_never_the_render(self, episode, capsys, monkeypatch):
+        module, root = episode
+        self._setup(module, root, monkeypatch, "approved")
+        module.report(root)
+        out = capsys.readouterr().out
+        assert "看成片 ✅（可以，等他按輸出）" in out
+        dispatch = "\n".join(self._dispatch(out))
+        assert "title-brainstorm punch-L01" in dispatch
+        assert "publish_prep.py <ep> --cut punch-L01" not in dispatch

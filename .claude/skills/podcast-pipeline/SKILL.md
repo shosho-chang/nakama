@@ -1188,7 +1188,8 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  [序列] run_cut_shortlist.py --format long ＋ --format short
  │        → Vault 選段報告（長短合併；修修讀的唯一一份，episode 資料夾不另存）
  ▼
-■ 停點 1：他挑（長短各幾支都行，順序＝rank）
+■ 停點 1：他在 Bridge 選段頁挑（/bridge/highlights/<ep>，長短各幾支都行，預設三支，順序＝rank）
+ │        按「確定」只記錄他挑了哪幾支，不排工作、不輸出
  │
  ▼
  [序列] 邊界打磨 → --materialize（Resolve，單執行緒）
@@ -1200,20 +1201,21 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  │     carousel 不在這一批：它等 FB 貼文定稿（見上面貼文那一條），跟選段、精華都沒有先後關係
  │  【序列上軌】每一支輪流進 Resolve
  ▼
-■ 停點 2：他在 Resolve timeline 上看六支，用自然語言講要改什麼
- │        （改動代價查各 skill 的「改動代價表」，不要憑印象整支重跑）
- ▼
-■ 他說第二次「定稿」＝ 出成品
+■ 停點 2：他在 Bridge 看成片（/bridge/highlights/<ep>/finished，長短各一個分頁）
+ │        每一支按「這支可以」，或寫意見按「送出修改」——兩顆都只記錄
+ │        要改的照意見改（改動代價查各 skill 的「改動代價表」，不要憑印象整支重跑）
  │
- ├─ [序列] publish_prep.py --cut <每一支精華>（Resolve render → 登錄 draft Release；完整版已在封存時出過）
- ├─【平行】長片 packaging：title-brainstorm ×3（短片不做封面）
- │  [序列] emit_packages ×3
- ├─ [序列] thumbnail-brainstorm ×3（封面）
+ ├─【平行】某一支「可以」了，就做它的 packaging：title-brainstorm（長片 5 條、短片 1 條）
+ │  [序列] emit_packages；長片再 [序列] thumbnail-brainstorm（封面 3 個包，短片不做封面）
  ▼
-■ 停點 3：packaging review（Bridge）
+■ 全部「可以」了，他在同一頁按「用 Resolve 輸出 N 支成品」並確認
+ │   Bridge 依序 render → 登錄 Release → 套上已選的標題封面 → 寫描述草稿
+ │   ⛔ 精華的 publish_prep 不要自己跑：那顆鈕就是他的核准；自己跑會跟 Bridge 搶 Resolve
+ ▼
+■ 停點 3：標題與封面（/bridge/packaging/<slug>）——輸出前就可以挑，按鈕只記錄
  ▼
  [序列] author_chapters.py --cut <每一支精華>（切章節；描述要帶時間戳。full 已在 seal 後做過）
- publish_description.py → /bridge/publish/<ep>/<cut> → 上傳（**要他明確核准**）
+ /bridge/publish/<ep>/<cut>：他按「上傳到 YouTube」並確認，才上傳
 ```
 
 ### 三條併發紅線（違反會靜默壞掉，不會報錯）
@@ -1230,8 +1232,8 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
 
 ### 停點只有三個，其餘一律不要問
 
-選段（停點 1）、timeline review（停點 2）、packaging review（停點 3），
-加上最後 YouTube 上傳要他明確核准。**其餘每一次「要不要繼續」都是在把決策成本丟回給他。**
+選段（停點 1）、看成片（停點 2）、標題與封面（停點 3），全部在 Bridge 上；
+加上「用 Resolve 輸出成品」與最後的上傳，是他在頁面上按、按了先確認的兩顆鈕。**其餘每一次「要不要繼續」都是在把決策成本丟回給他。**
 中途失敗就修，修不動才停下來報——見 §Stop and recovery policy。
 
 ⛔ **不要自己發明第四個停點。** 尤其不要把「做好了、先給他在對話裡看一眼」當成停點——
@@ -1363,17 +1365,20 @@ execution；它只處理鏡位、構圖與 derived Timeline。
 human gate。`verify` 必須在 renderer 前 fresh 重讀 canonical recipe；開始點不得早於或漂出 accepted cue，
 identity lineage 過期也 fail closed。林之晨 `value-L01` 的已核准 fixture 是 43.0–48.2 秒。
 
-在 `/bridge/highlights/<episode>/finished` 停下來。Approval 後的 full-resolution `publish_prep` 必須有
-pid/start/deadline/exit receipt；child crash／逾時轉 failed 並允許 retry，未完成不能跳 Packaging。
+在 `/bridge/highlights/<episode>/finished` 停下來。「這支可以」只記錄；全部可以了，他按「用 Resolve 輸出
+N 支成品」並確認，Bridge 才在背景依序跑 full-resolution `publish_prep`。每一支都有
+pid/start/deadline/exit receipt；child crash／逾時轉 failed、停在那一支，按鈕回來就能重試。
+**agent 不自己跑精華的 `publish_prep`**（2026-12-21：會開 Resolve 的事只由他按的那顆鈕觸發）。
 
 ## S10–S11 — packaging and publish
 
-Highlight shortlist 核准時，Bridge 只原子建立 video／Packaging 兩條 queued 工作並快速返回；不得在
-HTTP request 內同步跑 LLM。**Packaging 由當下對話中的 agent 執行**（修修 2026-11-14 裁決；ADR-070
-〈修修裁決（2026-11-14）〉）：照 S8F 派工圖，在他說第二次「定稿」之後依序完整執行
-`title-brainstorm`、`thumbnail-brainstorm`。`scripts/render_watcher.py` 不再認領 Packaging branch、也不在
-背景另開 agent——它只負責存配方後的出圖。`packages.json` 出現該 cut 後，Bridge packaging 頁自動從
-queued 轉 ready；三張 1280×720 PNG、schema 與 composition receipt 仍要通過 skill 自己的驗收。
+選段按「確定」時，Bridge 只記錄他挑了哪幾支（winners），不排任何工作、不在 HTTP request 內跑 LLM
+（2026-12-21 起不再建 queued 的 video／Packaging 工作——從來沒有程式去領）。**Packaging 由當下對話中的
+agent 執行**（修修 2026-11-14 裁決；ADR-070〈修修裁決（2026-11-14）〉）：照 S8F 派工圖，某一支在看成片頁
+「可以」了之後，依序完整執行 `title-brainstorm`、`thumbnail-brainstorm`（`episode_fanout_status.py` 會
+列出來）。`scripts/render_watcher.py` 不再認領 Packaging branch、也不在背景另開 agent——它只負責存配方
+後的出圖。`packages.json` 出現該 cut 後，Bridge 標題與封面頁那一支就可以挑；三張 1280×720 PNG、schema
+與 composition receipt 仍要通過 skill 自己的驗收。
 
 長 highlight 縮圖中央必須是圖像素材，不是文字；人物／標題不得侵入保護區。到
 `/bridge/packaging/<episode-slug>` 給使用者選。
