@@ -934,7 +934,7 @@ Resolve 讀 Master timeline，不改任何東西，但 Resolve 一次只能做�
 
 1. `scripts/run_transcript_prose.py "<episode>" --guest <來賓>` 產 `transcript_prose.md`（已經有就跳過）。
 2. `/social-brief`：讀片頭講稿定主軸、整理他在節目裡講的話，寫 `social_brief.md`。
-3. `/social-post`：寫稿、四道檢查、寫進 `repurpose/fb.md`。
+3. `/social-post`：寫稿、五道檢查、寫進 `repurpose/fb.md`。
 
 **全程不問他**：不問主軸、不問要不要看草稿。做到貼文出現在 `/bridge/social-post/<集數資料夾名>`
 為止，集數頁「FB 宣傳貼文」那一列會變成輪到他。他在那一頁讀完、改完按「定稿」，carousel 才開工
@@ -1162,7 +1162,7 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  │     逐字稿與短片線都要它；封存後就建，已經有就跳過
  │
  ├─【description 落檔就派·平行】FB 宣傳貼文 —— 一路跑到審核頁，中間不要停下來問
- │     run_transcript_prose → social-brief（主軸從片頭講稿取）→ social-post（四道檢查）
+ │     run_transcript_prose → social-brief（主軸從片頭講稿取）→ social-post（五道檢查）
  │     ⇒ 到 `/bridge/social-post/<集數資料夾名>` **為止**；主軸、要發哪幾張圖，他在那一頁看和選
  │     ■ 他在那一頁按「定稿」→ carousel（`skills/ig-cards/SKILL.md`，從 `repurpose/.final/fb.md` 做）
  │       定稿不是停點：他按了、說一句「貼文定稿了」，或下一次跑 episode_fanout_status 看到就派
