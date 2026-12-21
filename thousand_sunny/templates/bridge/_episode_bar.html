@@ -1,25 +1,13 @@
 {#
   templates/bridge/_episode_bar.html — 集數列（thousand_sunny/episode_bar.py）
 
-  每個審核頁頂端同一條：左邊回到這一集（專案頁），右邊是這一集還有什麼在等你——
-  「哪一樣東西＋要做什麼」，字跟專案頁產出清單的「下一步」同一份。你正在看的那一樣不列。
+  每個審核頁頂端同一條「← 這一集」，回這一集的專案頁。只有這一個連結：
+  修修 2026-12-21 把「等你」清單整個拿掉（「很雜亂」），這一集還有什麼要做看專案頁。
 #}
 {% macro episode_bar(bar) -%}
 {% if bar %}
 <nav class="eb" aria-label="這一集">
   {% if bar.home_href %}<a class="eb-home" href="{{ bar.home_href }}">← {{ bar.name }}</a>{% else %}<span class="eb-home">{{ bar.name }}</span>{% endif %}
-  {% if bar.todos %}
-  <div class="eb-todo">
-    <span class="eb-k" id="eb-k">等你</span>
-    <ul aria-labelledby="eb-k">
-      {%- for t in bar.todos %}
-      <li>{% if t.href %}<a href="{{ t.href }}"><b>{{ t.name }}</b>{{ t.action }}</a>{% else %}<span><b>{{ t.name }}</b>{{ t.action }}</span>{% endif %}</li>
-      {%- endfor %}
-    </ul>
-  </div>
-  {% else %}
-  <span class="eb-none">沒有等你的事</span>
-  {% endif %}
 </nav>
 {% endif %}
 {%- endmacro %}
