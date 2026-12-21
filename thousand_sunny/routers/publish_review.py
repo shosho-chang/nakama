@@ -36,6 +36,7 @@ from shared.log import get_logger
 from shared.publish_calendar import short_execution_readiness
 from shared.release_store import get_release, update_target
 from shared.tight_srt import latest_tight_srt, srt_to_vtt
+from thousand_sunny import acceptance
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
 from thousand_sunny.episode_bar import here_of
@@ -192,6 +193,7 @@ def _spawn_publish_worker(
     """Start the desktop dispatcher and keep its output in the existing progress log."""
     if platform and platforms:
         raise ValueError("choose platform or platforms, not both")
+    acceptance.refuse("上傳或發布")
     selected = tuple(platforms or ((platform,) if platform else ()))
     root = Path(__file__).resolve().parent.parent.parent
     script = root / "scripts" / "publish_dispatch.py"
@@ -289,7 +291,7 @@ def _upload_data_dir() -> Path:
 
 def _spawn_upload_worker(episode: str, cut_id: str, *worker_args: str) -> Path:
     """Start the desktop publisher with the same runtime data directory as Bridge."""
-
+    acceptance.refuse("上傳或發布")
     data_dir = _upload_data_dir()
     root = Path(__file__).resolve().parent.parent.parent
     script = root / "scripts" / "publish_upload.py"
@@ -512,6 +514,7 @@ def publish_approve_upload(
     nakama_auth: str | None = Cookie(None),
 ) -> RedirectResponse:
     _require_auth(nakama_auth)
+    acceptance.refuse("上傳或發布")
     return_url = _mutation_return_url(return_to, episode=episode, cut_id=cut_id)
     rel, t = _yt_target(episode, cut_id)
     if t["status"] in ("uploading", "uploaded", "published"):
@@ -573,6 +576,7 @@ def publish_retry_cc(
     """Retry only zh-TW CC for an existing video; never creates a video upload."""
 
     _require_auth(nakama_auth)
+    acceptance.refuse("上傳或發布")
     _, target = _yt_target(episode, cut_id)
     if not target.get("video_id"):
         raise HTTPException(status_code=409, detail="影片尚未上傳，不能只補 CC")
@@ -602,6 +606,7 @@ def publish_retry_target(
 ) -> RedirectResponse:
     """Retry exactly one failed target; successful siblings are never reopened."""
     _require_auth(nakama_auth)
+    acceptance.refuse("上傳或發布")
     rel, _ = _yt_target(episode, cut_id)
     if rel["format"] != "short" or platform not in _SHORT_PLATFORMS:
         raise HTTPException(status_code=404, detail="publish target 不存在")

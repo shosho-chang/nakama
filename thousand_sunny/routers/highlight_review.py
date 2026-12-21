@@ -40,6 +40,7 @@ from shared.highlight_shortlist import (
 )
 from shared.schemas.packaging import parse_packages
 from shared.tight_srt import srt_to_vtt
+from thousand_sunny import acceptance
 from thousand_sunny.adapters.finished_cut_review import (
     FinishedCutReviewAdapter,
     ReviewState,
@@ -1295,6 +1296,7 @@ def _find_packaging_episode(episode_id: str) -> str:
 
 def _start_publish_prep(episode_dir: Path, cut_id: str) -> None:
     """Start one full-resolution Resolve export without blocking the review UI."""
+    acceptance.refuse("用 Resolve 輸出影片")
     key = (str(episode_dir.resolve()), cut_id)
     running = _PUBLISH_PREP_PROCESSES.get(key)
     root = Path(__file__).resolve().parent.parent.parent

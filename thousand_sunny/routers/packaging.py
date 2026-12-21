@@ -62,6 +62,7 @@ from shared.schemas.packaging import (
     parse_approval_file,
     parse_packages,
 )
+from thousand_sunny import acceptance
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
 from thousand_sunny.episode_bar import here_of
@@ -1365,6 +1366,7 @@ def _require_editorial_master(episode: str) -> None:
 
 def _ensure_publish_prep(episode: str, cut_id: str) -> None:
     """Start or resume the full-resolution export for an approved package."""
+    acceptance.refuse("用 Resolve 輸出影片")
     root_value = os.environ.get("PODCAST_EPISODES_ROOT", "").strip()
     if not root_value:
         raise HTTPException(status_code=503, detail="PODCAST_EPISODES_ROOT 未設定")

@@ -110,6 +110,15 @@ body.sho .chassis-version.is-stale {
   font-weight: 700;
   letter-spacing: 0.04em;
 }
+/* 驗收站：跟「需重啟」同一個理由——要被看見，不能是灰字。重點色只上在字上。 */
+body.sho .chassis-version.is-acceptance {
+  color: var(--sho-accent);
+  font-family: var(--sho-font);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: default;
+}
 body.sho .chassis-nav {
   flex: 1;
   min-width: 0; /* 允許在 flex row 內收縮，否則 nowrap 子項會把 body 推寬 */

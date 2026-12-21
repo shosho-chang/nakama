@@ -64,6 +64,7 @@ from shared.schemas.podcast_carousel import (
     PodcastCarouselCopySpecV1,
     receipt_for,
 )
+from thousand_sunny import acceptance
 from thousand_sunny.auth import WEB_SECRET, check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
 from thousand_sunny.episode_bar import here_of
@@ -86,6 +87,8 @@ def _autorun_enabled() -> bool:
     **認領**走、再因為找不到 Chrome 而標成 `failed`——比原本的行為更糟，因為
     那張單本來還可以留在 `queued` 等真的執行者來接。fail closed。
     """
+    if acceptance.active():
+        return False
     return os.environ.get("NAKAMA_CAROUSEL_AUTORUN", "0").strip().lower() in {
         "1",
         "true",

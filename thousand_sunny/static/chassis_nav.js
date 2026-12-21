@@ -124,6 +124,14 @@
     })
     .then(function (build) {
       window.requestAnimationFrame(fitNav);
+      // 2026-12-21：驗收站上按 Approve 蓋掉了 G 槽的完整版。驗收站讀的是真資料，
+      // 長得跟正式站一模一樣，所以要在每一頁都看得出來「這裡按的東西不會真的做」。
+      if (build.acceptance) {
+        slot.classList.add("is-acceptance");
+        slot.textContent = "驗收站";
+        slot.title = "這是驗收站：不會真的用 Resolve 輸出影片，也不會上傳或發布。";
+        return;
+      }
       if (!build.known) {
         // 拿不到 commit（非 git 部署、git 不在 PATH）就別假裝知道版本。
         slot.textContent = "版本不明";
