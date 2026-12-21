@@ -38,6 +38,8 @@ from shared.release_store import get_release, update_target
 from shared.tight_srt import latest_tight_srt, srt_to_vtt
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
+from thousand_sunny.publish_schedule import TAIPEI as _TAIPEI
+from thousand_sunny.publish_schedule import planned_for_cut
 
 logger = get_logger("nakama.web.publish_review")
 
@@ -238,6 +240,22 @@ def _has_future_campaign_anchor(value: object, *, now: datetime | None = None) -
     return anchor.astimezone(timezone.utc) > current.astimezone(timezone.utc)
 
 
+def iso_to_taipei_local(value: str | None) -> str:
+    """DB 的 ISO 時間 → datetime-local 欄位的台北時間（``YYYY-MM-DDTHH:MM``）。
+
+    單支發布頁存的是 +08:00，發布排程存的是 UTC（Campaign Anchor）；直接切前 16 個字，
+    UTC 的時間會被當成台北時間，差 8 小時。"""
+    if not value:
+        return ""
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return ""
+    if moment.tzinfo is None:
+        return moment.strftime("%Y-%m-%dT%H:%M")
+    return moment.astimezone(_TAIPEI).strftime("%Y-%m-%dT%H:%M")
+
+
 def taipei_to_iso(dt_local: str) -> str:
     """datetime-local 輸入（無時區）→ +08:00 ISO。頁面明示台北時間，這裡補上
     時區——不是猜，是 UI 契約。"""
@@ -331,10 +349,16 @@ def publish_cut(
     thumb_exists = (
         bool(t.get("thumbnail_path")) and (get_vault_path() / t["thumbnail_path"]).exists()
     )
-    # 排程欄 prefill：DB 的 +08:00 ISO → datetime-local 格式
-    publish_local = ""
-    if t.get("publish_at"):
-        publish_local = t["publish_at"][:16]
+    # 排程欄 prefill：DB 的時間換成台北時間；還沒設、但發布排程上排了，就帶那個時間
+    publish_local = iso_to_taipei_local(t.get("publish_at"))
+    if not publish_local and t.get("status") in ("draft", "approved", "failed"):
+        planned = planned_for_cut(
+            episode,
+            "full-youtube" if cut_id == FULL_CUT_ID else f"{rel['format']}:{cut_id}",
+            vault=get_vault_path(),
+        )
+        if planned is not None:
+            publish_local = planned.strftime("%Y-%m-%dT%H:%M")
     cc_policy = "sidecar_required" if rel["format"] == "long" else "burned_only"
     # Short 成品的字幕已燒入畫面；不要掃 tight SRT，否則 UI 會誤導為另上 CC。
     # 標籤要說出「實際會上傳的那一份」。之前寫死 tight SRT，實際送的是 Release
@@ -638,7 +662,7 @@ def publish_status(
 
 # ⚠️ 這條路由必須留在本檔**最後**。`/{episode}` 只吃一段，會跟同前綴下所有
 # 單段固定路徑相撞——`/vault-thumb` 就在上面（FastAPI 照註冊順序比對，先中先贏）。
-# `/calendar` 不受影響是因為 publish_calendar 的 router 在 app.py 先 include。
+# `/schedule`、`/calendar`、`/time` 不受影響是因為 publish_schedule 的 router 在 app.py 先 include。
 # 新增 `/bridge/publish/<固定字串>` 的路由時，請加在這一條**之前**，
 # 並在 tests/test_publish_review_board.py 補一條「它仍然走自己的 handler」。
 @page_router.get("/{episode}", response_model=None)

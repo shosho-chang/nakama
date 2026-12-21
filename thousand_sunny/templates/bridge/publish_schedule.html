@@ -1,12 +1,28 @@
 <!DOCTYPE html>
 {# ── 發布排程（修修 2026-12-21）────────────────────────────────────────────────
    單集或全部集數 × 條列或月曆。一則＝一樣內容發到一個平台；同一樣內容的平台共用一個時間
-   （ADR-055 D4）。資料：thousand_sunny/publish_schedule.py（唯讀，read 時即時算）。 #}
+   （ADR-055 D4）。資料：thousand_sunny/publish_schedule.py（read 時即時算）。
+   排時間：點一列的時間格，存到 POST /bridge/publish/time（已上傳、已發布的只顯示）。 #}
 {%- set ARROW -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>{%- endset -%}
+{%- set CLOCK -%}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="12" r="7.5"/><path d="M11 8v4l2.5 2"/><path d="M19.5 3.5v5M17 6h5"/></svg>{%- endset -%}
+
+{%- macro when(p, with_date=false) -%}
+{%- set label -%}{% if p.at %}{% if with_date %}<small>{{ p.at.month }}/{{ p.at.day }}</small>{% endif %}{{ p.at.strftime('%H:%M') }}{% endif %}{%- endset -%}
+{%- if p.edit -%}
+<button type="button" class="ps-time ps-when{% if not p.at %} is-empty{% endif %}"
+        data-ep="{{ p.episode }}" data-key="{{ p.key }}" data-slot="{{ p.slot or '' }}"
+        data-kind="{{ p.edit.kind }}" data-id="{{ p.edit.id }}" data-token="{{ p.edit.token }}"
+        data-at="{{ p.at.strftime('%Y-%m-%dT%H:%M') if p.at else '' }}"
+        data-name="{{ p.episode_name }} · {{ p.kicker }}"
+        aria-label="{{ '改時間' if p.at else '排時間' }}：{{ p.episode_name }} {{ p.kicker }}">{% if p.at %}{{ label }}{% else %}{{ CLOCK }}{% endif %}</button>
+{%- else -%}
+<span class="ps-time">{{ label }}</span>
+{%- endif -%}
+{%- endmacro -%}
 
 {%- macro post_row(p, show_ep, with_date=false) -%}
 <div class="ps-row">
-  <span class="ps-time">{% if p.at %}{% if with_date %}<small>{{ p.at.month }}/{{ p.at.day }}</small>{% endif %}{{ p.at.strftime('%H:%M') }}{% endif %}</span>
+  {{ when(p, with_date) }}
   <div class="ps-what">
     <div class="ps-k">{% if show_ep %}<span class="ps-epn">{{ p.episode_name }}</span> · {% endif %}{{ p.kicker }}</div>
     {% if p.detail %}<a class="ps-t" href="{{ p.detail }}">{{ p.title }}</a>{% else %}<div class="ps-t{% if p.placeholder %} is-dim{% endif %}">{{ p.title }}</div>{% endif %}
@@ -65,14 +81,12 @@
   <p class="ps-health"><b>讀不到</b>{{ no_root_error }}只列得出資料庫裡的成品。</p>
   {% endif %}
   {% if not episodes %}
-  <p class="ps-note">還沒有任何一集：沒有專案連到集數資料夾，資料庫裡也沒有成品。</p>
+  <p class="ps-note">還沒有任何一集：沒有還在進行的專案連到集數。</p>
   {% else %}
 
   <header class="ps-head">
     <h1>{{ current.name if current else '全部集數' }}</h1>
     <span class="ps-sub">{% if current %}{% if current.recorded %}{{ current.recorded.isoformat() }} 錄音{% endif %}{% else %}{{ episodes | length }} 集{% endif %}</span>
-    {#- 排時間還在發布月曆；下一步把排時間搬進這一頁後拿掉 #}
-    <a class="ps-cal" href="{{ calendar_url }}">排時間{{ ARROW }}</a>
   </header>
 
   <div class="ps-meta">
@@ -152,5 +166,46 @@
   {% endif %}
 </div>
 </main>
+
+<dialog class="ps-dlg" id="ps-dlg" aria-labelledby="ps-dlg-t">
+  <form method="post" action="/bridge/publish/time">
+    <div class="ps-dlg-h">
+      <h2 id="ps-dlg-t"></h2>
+      <button type="button" class="ps-dlg-x" aria-label="關閉" data-close>×</button>
+    </div>
+    <input type="hidden" name="episode"><input type="hidden" name="key"><input type="hidden" name="slot">
+    <input type="hidden" name="kind"><input type="hidden" name="id"><input type="hidden" name="token">
+    <input type="hidden" name="back" value="{{ back }}">
+    <label class="ps-dlg-l" for="ps-dlg-at">台北時間</label>
+    <input class="sho-input" id="ps-dlg-at" type="datetime-local" name="at" required>
+    <div class="ps-dlg-f">
+      <button class="sho-btn" type="submit" name="op" value="set">儲存</button>
+      <button class="sho-btn sho-btn--ghost" type="submit" name="op" value="clear" formnovalidate data-clear>清除</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function () {
+  var dlg = document.getElementById('ps-dlg');
+  if (!dlg || typeof dlg.showModal !== 'function') return;
+  var form = dlg.querySelector('form');
+  var clear = dlg.querySelector('[data-clear]');
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.ps-when');
+    if (!b) return;
+    ['ep', 'key', 'slot', 'kind', 'id', 'token'].forEach(function (k) {
+      form.elements[k === 'ep' ? 'episode' : k].value = b.dataset[k] || '';
+    });
+    form.elements.at.value = b.dataset.at || '';
+    clear.hidden = !b.dataset.at;
+    document.getElementById('ps-dlg-t').textContent = b.dataset.name || '';
+    dlg.showModal();
+    form.elements.at.focus();
+  });
+  dlg.addEventListener('click', function (e) {
+    if (e.target === dlg || e.target.hasAttribute('data-close')) dlg.close();
+  });
+})();
+</script>
 </body>
 </html>

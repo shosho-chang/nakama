@@ -4,20 +4,22 @@
 發出去，以及它們會分別在什麼時間發到什麼平台上面嗎？」以及「在 Publish 頁面可以選擇
 某一個單集的 schedule，以及所有集數的 schedule，並且都可以挑選以條列式或者是月曆來呈現」。
 
-**唯讀投影**（ADR-068：read 時即時算，不存快照）。每一格都對到一個既有來源，不另存一份：
+**投影**（ADR-068：read 時即時算，不存快照）。每一格都對到一個既有來源，不另存一份：
 
 ==================  ====================================================================
 有哪些內容、平台     ``episode_deliverables.collect()``——專案頁「產出」區同一份
 時間                 ``shared.publish_calendar.build_publish_calendar()``：Release 的
                      Campaign Anchor（ADR-055 D4：一樣內容一個時間，各平台共用）、
                      IG 圖卡發布工作的 anchor 或實際發布時間；Spotify 與 FB 貼文沒有
-                     API，用你在 Bridge 按「已發布」時記下的時間
+                     API，用你在 Bridge 按「已發布」時記下的時間。這些都還沒有時，用
+                     ``shared.publish_plan`` 的預定時間（還沒做出來的內容也能先排）
 還沒選段的精華       照「三長三短」（podcast-pipeline S8F 的派工數）各先列 3 支
-哪些集數             ``episode_list()``：連到集數資料夾（``episode:``）、還沒封存的專案，
-                     加上資料庫裡有成品的集數。資料夾已經不在的舊集數只列它的成品
+哪些集數             ``episode_list()``：沒封存的專案連到的集數（修修 2026-12-21：
+                     「封存專案」就是這集做完了）。資料夾已經不在的只列資料庫裡的成品
 ==================  ====================================================================
 
-這一版只讀：排時間與到點發布是下一步，這裡不寫入任何東西。
+排時間寫在哪裡：有 Release 而且還沒上傳的，寫 Release 的 Campaign Anchor；有 IG 圖卡
+發布工作的，寫工作的 anchor；其他寫 ``shared.publish_plan``。已經上傳的只顯示。
 """
 
 from __future__ import annotations
@@ -94,6 +96,15 @@ class Platform:
 
 
 @dataclass(frozen=True)
+class Edit:
+    """這一列的時間寫到哪裡。"""
+
+    kind: str  # "release"（Release 的 Campaign Anchor）| "carousel"（圖卡發布工作）| "plan"
+    id: str  # cut_id／job_id／這一列的 key
+    token: str = ""  # release、carousel 的 compare-and-set token
+
+
+@dataclass(frozen=True)
 class Post:
     """一樣內容（一個 Release、一套圖卡、一篇貼文）。它的平台共用一個時間。"""
 
@@ -112,6 +123,8 @@ class Post:
     at: Optional[datetime] = None  # 台北時間
     basis: Optional[str] = None  # "scheduled" | "published"
     detail: Optional[str] = None  # 有成品（Release）的：它的單支發布頁
+    slot: Optional[str] = None  # 選了段的精華：選段前那一格（long-plan:<n>），沿用它的時間
+    edit: Optional[Edit] = None  # 可以排時間的才有；已上傳、已發布的沒有
 
     @property
     def done(self) -> bool:
@@ -174,9 +187,9 @@ def display_name(episode: str) -> str:
     return ed._DATE_PREFIX.sub("", episode).strip() or episode
 
 
-def linked_episodes(vault: Optional[Path], root: Optional[Path]) -> list[str]:
-    """有連到集數資料夾、還沒封存的專案；資料夾要真的存在。新的在前。"""
-    if vault is None or root is None or not root.is_dir():
+def project_episodes(vault: Optional[Path]) -> list[str]:
+    """沒封存的專案連到的集數（``episode:``）。新的在前。"""
+    if vault is None:
         return []
     from shared.project_index import list_projects
 
@@ -185,13 +198,14 @@ def linked_episodes(vault: Optional[Path], root: Optional[Path]) -> list[str]:
     except Exception:  # vault 讀不到就是沒有，不讓整頁掛掉
         logger.exception("讀專案清單失敗")
         return []
-    out: set[str] = set()
-    for entry in entries:
-        if entry.archived or not entry.episode:
-            continue
-        if ed.resolve_episode_dir(root, entry.episode) is not None:
-            out.add(entry.episode)
-    return sorted(out, reverse=True)
+    return sorted({e.episode for e in entries if e.episode and not e.archived}, reverse=True)
+
+
+def linked_episodes(vault: Optional[Path], root: Optional[Path]) -> list[str]:
+    """沒封存的專案連到的集數裡，資料夾真的存在的。新的在前。"""
+    if root is None or not root.is_dir():
+        return []
+    return [ep for ep in project_episodes(vault) if ed.resolve_episode_dir(root, ep) is not None]
 
 
 def _all_releases() -> list[dict[str, Any]]:
@@ -209,16 +223,20 @@ def episode_list(
     root: Optional[Path],
     releases: Optional[list[dict[str, Any]]] = None,
 ) -> list[str]:
-    """一份集數名單（修修 2026-12-21：「這幾個頁面應該是要審核、要整合的」）。
+    """一份集數名單：沒封存的專案連到的集數。新的在前。
 
-    連到專案的集數資料夾，加上資料庫裡有成品的集數——舊的發布審核清單是後者、排程是
-    前者，兩邊只重疊 4 集。新的在前。
+    修修 2026-12-21：上面那一排要有辦法消失——「封存專案」就是這集做完了。資料夾在、
+    或資料庫裡有它的成品，才列得出東西；沒有專案的舊集數不列。
     """
-    names = set(linked_episodes(vault, root))
     if releases is None:
         releases = _all_releases()
-    names.update(str(r["episode"]) for r in releases if r.get("episode"))
-    return sorted(names, reverse=True)
+    with_release = {str(r["episode"]) for r in releases if r.get("episode")}
+    has_root = root is not None and root.is_dir()
+    return [
+        ep
+        for ep in project_episodes(vault)
+        if ep in with_release or (has_root and ed.resolve_episode_dir(root, ep) is not None)
+    ]
 
 
 def _release_posts(
@@ -381,6 +399,7 @@ def _posts_of(ep: str, episode_dir: Path, items: list[ed.Deliverable]) -> list[d
                     "title": d.title,
                     "placeholder": False,
                     "short_title": f"{'長精華' if long else '短片'} {n}/{len(group)}",
+                    "slot": f"{'long' if long else 'short'}-plan:{n}",
                 }
             )
         elif d.key == "full-youtube":
@@ -454,26 +473,53 @@ def _calendar_times(items: tuple[Any, ...]) -> tuple[dict[tuple[str, str], Any],
     return releases, carousels
 
 
+def _item_of(
+    key: str, ep: str, releases: dict[tuple[str, str], Any], carousels: dict[str, Any]
+) -> Any:
+    if key == "full-youtube":
+        return releases.get((ep, FULL_CUT_ID))
+    if key.startswith(("long:", "short:")):
+        return releases.get((ep, key.split(":", 1)[1]))
+    if key == "carousel":
+        return carousels.get(ep)
+    return None
+
+
+def _planned(post: dict[str, Any], plans: dict[tuple[str, str], datetime]) -> Optional[datetime]:
+    for piece in (post["key"], post.get("slot")):
+        if piece and (post["episode"], piece) in plans:
+            return plans[(post["episode"], piece)].astimezone(TAIPEI)
+    return None
+
+
 def _time_of(
     post: dict[str, Any],
     marks: dict[str, str],
     releases: dict[tuple[str, str], Any],
     carousels: dict[str, Any],
-) -> tuple[Optional[datetime], Optional[str]]:
+    plans: Optional[dict[tuple[str, str], datetime]] = None,
+) -> tuple[Optional[datetime], Optional[str], Optional[Edit]]:
+    """這一列的時間、時間的性質（排程／實際發布），以及能不能排、排了寫到哪裡。"""
     key, ep = post["key"], post["episode"]
-    item = None
-    if key == "full-youtube":
-        item = releases.get((ep, FULL_CUT_ID))
-    elif key.startswith(("long:", "short:")):
-        item = releases.get((ep, key.split(":", 1)[1]))
-    elif key == "carousel":
-        item = carousels.get(ep)
-    elif key in ("podcast-audio", "fb-post"):
+    plans = plans or {}
+    if key in ("podcast-audio", "fb-post"):
         moment = ed._taipei(marks.get("spotify" if key == "podcast-audio" else "fb_post"))
-        return (moment, "published") if moment else (None, None)
-    if item is None or item.calendar_at is None:
-        return None, None
-    return item.calendar_at.astimezone(TAIPEI), item.date_basis
+        if moment:
+            return moment, "published", None
+    item = _item_of(key, ep, releases, carousels)
+    if item is not None:
+        at = item.calendar_at.astimezone(TAIPEI) if item.calendar_at else None
+        basis = item.date_basis if at else None
+        if not item.schedule_editable:  # 已經上傳或發布：時間交給平台了，這裡只顯示
+            return at, basis, None
+        edit = Edit(item.schedule_kind, item.schedule_id, item.expected_anchor_token)
+        if at is None and (planned := _planned(post, plans)) is not None:
+            return planned, "scheduled", edit
+        return at, basis, edit
+    if post.get("who") == ed.DONE:
+        return None, None, None
+    planned = _planned(post, plans)
+    return planned, ("scheduled" if planned else None), Edit("plan", key)
 
 
 def _with_release(
@@ -505,9 +551,10 @@ def build(
     release_lookup: Optional[Callable[[str, str], Optional[dict]]] = None,
     anchor_lookup: Optional[Callable[[str, str], Optional[datetime]]] = None,
     release_rows: Optional[list[dict[str, Any]]] = None,
+    plans: Optional[dict[tuple[str, str], datetime]] = None,
 ) -> tuple[EpisodeSchedule, ...]:
-    """每一集的發布排程。``episodes``／``calendar_items``／``*_lookup``／``release_rows``
-    給測試用。"""
+    """每一集的發布排程。``episodes``／``calendar_items``／``*_lookup``／``release_rows``／
+    ``plans`` 給測試用。"""
     # 讀不到集數資料夾（沒設 PODCAST_EPISODES_ROOT、G 槽沒接）時照樣列資料庫裡的成品——
     # 舊的發布審核清單只靠資料庫也看得到
     if root is not None and not root.is_dir():
@@ -522,6 +569,10 @@ def build(
 
         calendar_items = build_publish_calendar(root, now=now).items
     releases, carousels = _calendar_times(calendar_items)
+    if plans is None:
+        from shared.publish_plan import get_plans
+
+        plans = get_plans()
     lookup = release_lookup or ed._default_release
     out: list[EpisodeSchedule] = []
     for ep in episodes:
@@ -539,9 +590,11 @@ def build(
             )
             posts = []
             for raw in raws:
-                at, basis = _time_of(raw, {}, releases, carousels)
+                at, basis, edit = _time_of(raw, {}, releases, carousels, plans)
                 posts.append(
-                    _with_release(Post(**raw, at=at, basis=basis), releases, lookup, vault)
+                    _with_release(
+                        Post(**raw, at=at, basis=basis, edit=edit), releases, lookup, vault
+                    )
                 )
             out.append(EpisodeSchedule(ep, display_name(ep), recorded_date(ep), tuple(posts)))
             continue
@@ -589,12 +642,54 @@ def build(
             )
         posts = []
         for raw in raws:
-            at, basis = _time_of(raw, marks, releases, carousels)
-            posts.append(_with_release(Post(**raw, at=at, basis=basis), releases, lookup, vault))
+            at, basis, edit = _time_of(raw, marks, releases, carousels, plans)
+            posts.append(
+                _with_release(Post(**raw, at=at, basis=basis, edit=edit), releases, lookup, vault)
+            )
         out.append(
             EpisodeSchedule(ep, display_name(ep), recorded_date(ep), tuple(posts), result.error)
         )
     return tuple(out)
+
+
+def planned_for_cut(
+    episode: str,
+    key: str,
+    *,
+    root: Optional[Path] = None,
+    vault: Optional[Path] = None,
+    plans: Optional[dict[tuple[str, str], datetime]] = None,
+) -> Optional[datetime]:
+    """單支發布頁的「公開時間」還空著時，帶入排程頁排的時間（台北時間）。
+
+    ``key`` 是 ``full-youtube`` 或 ``long:<cut>``／``short:<cut>``。選段前排在「第 n 支」的
+    時間，選了段之後給第 n 支——順序跟排程頁、專案頁同一份（``collect()``）。
+    """
+    if plans is None:
+        from shared.publish_plan import get_plans
+
+        plans = get_plans(episode)
+    if (episode, key) in plans:
+        return plans[(episode, key)].astimezone(TAIPEI)
+    fmt = key.split(":", 1)[0]
+    if fmt not in ("long", "short") or not any(
+        ep == episode and piece.startswith(f"{fmt}-plan:") for ep, piece in plans
+    ):
+        return None
+    root = root if root is not None else ed.episodes_root()
+    episode_dir = ed.resolve_episode_dir(root, episode) if root is not None else None
+    if episode_dir is None:
+        return None
+    try:
+        items = ed.collect(episode_dir, vault=vault).items
+    except Exception:  # 帶不出來就是留空，讓修修自己填
+        logger.exception("整理 %s 的產出失敗", episode)
+        return None
+    cuts = [d.key for d in items if d.key.startswith(f"{fmt}:")]
+    if key not in cuts:
+        return None
+    slot = (episode, f"{fmt}-plan:{cuts.index(key) + 1}")
+    return plans[slot].astimezone(TAIPEI) if slot in plans else None
 
 
 # ── 給頁面用的整理 ───────────────────────────────────────────────────────────

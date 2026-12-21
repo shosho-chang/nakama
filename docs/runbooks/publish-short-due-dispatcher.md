@@ -44,14 +44,16 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\publish_due.py --watch --execute -
 
 Stop with `Ctrl+C`. The process handles `KeyboardInterrupt` and exits cleanly. This task does not install Task Scheduler entries, services, autostart, or a background daemon.
 
-## Confirm Calendar readiness
+## Confirm worker readiness
 
-The Bridge process and worker must read the same `DB_PATH`. Start/restart Bridge in the same PowerShell environment, sign in, then open `/bridge/publish/calendar`.
+The Bridge process and worker must read the same `DB_PATH`. Start/restart Bridge in the same PowerShell environment and sign in.
 
-1. Before the first live cycle, the Short Due Dispatcher readout is `尚未執行` (or `逾時` for an old heartbeat).
+The Publish Calendar page (`/bridge/publish/calendar`) was removed on 2026-12-21; that URL now redirects to the month view of the publish schedule at `/bridge/publish`, where times are also set. The worker heartbeat readout moved to `/bridge/franky` (job `usopp-short-due-dispatcher`).
+
+1. Before the first live cycle, `/bridge/franky` has no row for `usopp-short-due-dispatcher` (or a stale one).
 2. Run the isolated live one-shot or one foreground watch cycle.
-3. Refresh Calendar. The readout must become `在線`, with LAST RUN, LAST SUCCESS, and FAILURE STREAK visible.
-4. If a future Short has Instagram `approved` and health is not online, Calendar shows an actionable warning. The warning never edits the Campaign Anchor or Target.
+3. Refresh `/bridge/franky`. The row must show a fresh last run, last success, and failure count.
+4. If a future Short has Instagram `approved` and the worker is not online, `/bridge/publish` shows a 「需處理」 line. The warning never edits the Campaign Anchor or Target.
 
 ## Diagnose failed or stale uploading Targets
 

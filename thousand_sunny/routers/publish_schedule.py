@@ -1,26 +1,34 @@
 """發布排程頁：單集或全部集數，條列或月曆（修修 2026-12-21）。
 
 ``/bridge/publish`` 就是這一頁（PUBLISH 只留一個入口）；舊的 ``/bridge/publish/schedule``
-導回來。資料怎麼來見 ``thousand_sunny/publish_schedule.py``。這一版只讀：時間只顯示、
-不能改，排時間還在發布月曆，下一步搬進來。
+與發布月曆 ``/bridge/publish/calendar`` 導回來。資料怎麼來見
+``thousand_sunny/publish_schedule.py``。排時間在這一頁做（``POST /bridge/publish/time``）。
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode, urlsplit
 
-from fastapi import APIRouter, Cookie, HTTPException
+from fastapi import APIRouter, Cookie, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
 
+from scripts.podcast_carousel_publish_job import (
+    PublishJobTransitionError,
+    publish_job_path,
+    set_publish_job_campaign_anchor,
+)
 from shared.config import get_vault_path
 from shared.heartbeat import get_heartbeat
 from shared.publish_calendar import parse_month, shift_month, short_due_worker_health
+from shared.publish_plan import set_plan, valid_piece
+from shared.release_store import get_release, set_release_campaign_anchor
 from thousand_sunny import episode_deliverables as ed
 from thousand_sunny import publish_schedule as ps
 from thousand_sunny.auth import check_auth
@@ -31,7 +39,9 @@ _templates = Jinja2Templates(
     directory=str(Path(__file__).resolve().parent.parent / "templates" / "bridge")
 )
 
-_SHORT_DUE_WORKER_JOB = "usopp-short-due-dispatcher"  # 同 routers/publish_calendar.py
+_SHORT_DUE_WORKER_JOB = "usopp-short-due-dispatcher"  # 同 scripts/publish_due.py 的心跳
+_SLOT = re.compile(r"^(long|short)-plan:[1-9][0-9]?$")
+_EDIT_KINDS = ("plan", "release", "carousel")
 _WORKER_STATE = {"never_seen": "還沒啟動", "stale": "停了", "failing": "一直失敗"}
 _VIEWS = ("list", "month")
 
@@ -52,12 +62,47 @@ def schedule_url(ep: str, view: str, month: date) -> str:
     )
 
 
-def calendar_url(ep: str, month: date) -> str:
-    """排時間還在發布月曆（下一步搬進來後拿掉）。"""
-    params = {"month": month.strftime("%Y-%m")}
-    if ep != "all":
-        params["episode"] = ep
-    return "/bridge/publish/calendar?" + urlencode(params)
+def _safe_name(value: str, limit: int = 120) -> bool:
+    return (
+        bool(value)
+        and len(value) <= limit
+        and value not in {".", ".."}
+        and not any(c in value for c in ("/", "\\", ":", "\x00"))
+    )
+
+
+def _back_url(back: str, episode: str) -> str:
+    """存完回到原本那一頁（只認 /bridge/publish 本身，其他一律回這一集）。"""
+    fallback = "/bridge/publish?" + urlencode({"ep": episode})
+    decoded = unquote(back or "")
+    if not decoded or "\\" in decoded or any(ord(c) < 32 or ord(c) == 127 for c in decoded):
+        return fallback
+    parsed = urlsplit(decoded)
+    if parsed.scheme or parsed.netloc or parsed.fragment or parsed.path != "/bridge/publish":
+        return fallback
+    return back
+
+
+def _time_from_form(op: str, value: str) -> Optional[datetime]:
+    if op == "clear":
+        return None
+    if op != "set" or not value.strip():
+        raise HTTPException(status_code=400, detail="沒有選時間")
+    try:
+        local = datetime.fromisoformat(value.strip())
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="看不懂這個時間") from error
+    if local.tzinfo is not None:
+        raise HTTPException(status_code=400, detail="時間要用台北時間")
+    return local.replace(tzinfo=ps.TAIPEI).astimezone(UTC)
+
+
+def _release_cut(key: str) -> Optional[str]:
+    if key == "full-youtube":
+        return ed.FULL_CUT_ID
+    if key.startswith(("long:", "short:")):
+        return key.split(":", 1)[1]
+    return None
 
 
 def _shift(month: date, offset: int) -> Optional[date]:
@@ -72,6 +117,77 @@ def old_schedule_url(request: Request) -> RedirectResponse:
     """發布排程原本在這裡；現在 ``/bridge/publish`` 就是它。"""
     query = request.url.query
     return RedirectResponse("/bridge/publish" + (f"?{query}" if query else ""), status_code=303)
+
+
+@page_router.get("/calendar", response_model=None)
+def old_calendar_url(episode: str = "all", month: Optional[str] = None) -> RedirectResponse:
+    """舊的發布月曆（修修 2026-12-21：「完全不知道要做什麼」）拿掉了；月曆就是這一頁的
+    月曆檢視，排時間也在這一頁。舊連結導過來。"""
+    params = {"ep": episode if episode else "all", "view": "month"}
+    try:
+        params["month"] = parse_month(month).strftime("%Y-%m")
+    except ValueError:
+        pass
+    return RedirectResponse("/bridge/publish?" + urlencode(params), status_code=303)
+
+
+@page_router.post("/time", response_model=None)
+def set_time(
+    episode: str = Form(...),
+    key: str = Form(...),
+    kind: str = Form(...),
+    id: str = Form(""),
+    token: str = Form(""),
+    slot: str = Form(""),
+    at: str = Form(""),
+    op: str = Form("set"),
+    back: str = Form(""),
+    nakama_auth: Optional[str] = Cookie(None),
+) -> RedirectResponse:
+    """排一列的時間（一樣內容一個時間，各平台共用；ADR-055 D4）。
+
+    - ``release``：還沒上傳的成品，寫 Release 的 Campaign Anchor（compare-and-set）
+    - ``carousel``：IG 圖卡發布工作的 anchor
+    - ``plan``：還沒有成品紀錄的內容（短片還沒選段、圖卡、FB 貼文、MP3），寫預定時間
+    寫到成品上之後，選段前那一格與這一列原本的預定時間一併清掉，不留兩個時間。
+    """
+    if not check_auth(nakama_auth):
+        raise HTTPException(status_code=401, detail="要先登入")
+    if not _safe_name(episode) or not valid_piece(key) or kind not in _EDIT_KINDS:
+        raise HTTPException(status_code=400, detail="不認得這一列")
+    if slot and not _SLOT.fullmatch(slot):
+        raise HTTPException(status_code=400, detail="不認得這一列")
+    anchor = _time_from_form(op, at)
+    try:
+        if kind == "release":
+            if not _safe_name(id, 160):
+                raise HTTPException(status_code=400, detail="不認得這一支成品")
+            set_release_campaign_anchor(episode, id, anchor, expected_anchor_token=token)
+        elif kind == "carousel":
+            root = ed.episodes_root()
+            package = (root / episode / "ig-carousel") if root is not None else None
+            if not _safe_name(id, 160) or package is None or not package.is_dir():
+                raise HTTPException(status_code=404, detail="找不到這一集的圖卡")
+            try:
+                set_publish_job_campaign_anchor(
+                    publish_job_path(package, id),
+                    campaign_anchor_at=anchor,
+                    expected_anchor_token=token,
+                )
+            except (OSError, PublishJobTransitionError) as error:
+                raise HTTPException(status_code=409, detail=str(error)) from error
+        else:
+            cut = _release_cut(key)
+            if cut is not None and get_release(episode, cut) is not None:
+                # 頁面開著的時候成品登錄了：時間要寫到成品上，重新整理再排
+                raise HTTPException(status_code=409, detail="這一支已經有成品了，重新整理再排")
+            set_plan(episode, key, anchor)
+        for piece in {key, slot} - {""}:
+            if kind != "plan" or piece != key:
+                set_plan(episode, piece, None)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return RedirectResponse(_back_url(back, episode), status_code=303)
 
 
 @page_router.get("", response_class=HTMLResponse, response_model=None)
@@ -102,7 +218,7 @@ def publish_schedule_page(
     if ep != "all" and ep not in {e.episode for e in episodes}:
         raise HTTPException(
             status_code=404,
-            detail="找不到這一集：沒有專案連到這個集數資料夾，資料庫裡也沒有它的成品",
+            detail="找不到這一集：沒有還在進行的專案連到它（封存的專案不列）",
         )
 
     selected = [e for e in episodes if ep == "all" or e.episode == ep]
@@ -146,7 +262,7 @@ def publish_schedule_page(
             "previous_url": url(month_=previous_month) if previous_month else None,
             "next_url": url(month_=next_month) if next_month else None,
             "url": url,
-            "calendar_url": calendar_url(ep, month_start),
+            "back": str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""),
             "ebar": build_episode_bar(ep, "publish") if ep != "all" else None,
             "weekdays": "一二三四五六日",
             "due_warning": due_warning,

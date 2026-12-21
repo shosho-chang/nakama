@@ -175,7 +175,7 @@
           <button class="sho-btn" type="submit"
                   formaction="/bridge/publish/{{ rel.episode }}/{{ rel.cut_id }}/approve-upload"
                   {% if not t.title or not t.description %}disabled title="先儲存標題與描述"{% endif %}
-                  onclick="return confirm('確認儲存這版文案並上傳？\n\n上傳為 private{{ '，並排程 ' + t.publish_at + ' 自動公開' if t.publish_at else '（未排程，之後可再設）' }}。')">
+                  onclick="var w=document.getElementById('f-sched').value;return confirm('確認儲存這版文案並上傳？\n\n上傳為 private'+(w?'，並排程 '+w.replace('T',' ')+'（台北時間）自動公開':'（未排程，之後可再設）')+'。')">
             {% if rel.format == 'short' %}核准並投遞三平台{% else %}核准並上傳{% endif %}
           </button>
         </div>

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import importlib
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,6 +29,12 @@ def env(monkeypatch, tmp_path):
     vault = tmp_path / "vault"
     (vault / "thumbs").mkdir(parents=True)
     (vault / "thumbs" / "cover.png").write_bytes(b"png")
+    # 排程只列沒封存的專案連到的集數（修修 2026-12-21：封存專案＝這集做完了）
+    (vault / "Projects").mkdir()
+    for name, episode in (("【Pod】蘇予昕", EP_A), ("【Pod】林之晨", EP_B)):
+        (vault / "Projects" / f"{name}.md").write_text(
+            f"---\ntype: project\nstatus: active\nepisode: {episode}\n---\n", encoding="utf-8"
+        )
 
     exports = {}
     for episode, cuts in ((EP_A, ("punch-L03", "punch-L02", "ghost-L09")), (EP_B, ("punch-L04",))):
@@ -140,12 +147,12 @@ def test_single_segment_routes_are_not_swallowed_by_the_episode_route(env):
     """`/{episode}` 只吃一段，會跟同前綴下的固定單段路徑相撞。
 
     FastAPI 照註冊順序比對，所以 `/{episode}` 必須留在 publish_review 的最後；
-    `/calendar` 則是靠 app.py 先 include publish_calendar 擋在前面。這一條把兩件
-    事都鎖住——它們一旦被吃掉，症狀是月曆頁變成「找不到這一集」，很難聯想到路由。
+    `/calendar`（舊的發布月曆，導到月曆檢視）則是靠 app.py 先 include publish_schedule
+    擋在前面。一旦被吃掉，症狀是它被導到「?ep=calendar」，很難聯想到路由。
     """
-    calendar = env.get("/bridge/publish/calendar")
-    assert calendar.status_code == 200
-    assert "20991231" not in calendar.text
+    calendar = env.get("/bridge/publish/calendar", params={"month": "2026-09"})
+    assert calendar.status_code == 303
+    assert calendar.headers["location"] == "/bridge/publish?ep=all&view=month&month=2026-09"
 
     # /vault-thumb 沒帶參數會是 4xx，但必須是它自己的 handler 回的，不是 404 集數
     vault_thumb = env.get("/bridge/publish/vault-thumb")
@@ -160,6 +167,29 @@ def test_cut_page_still_opens_with_the_episode_bar(env):
     assert 'aria-current="step"><b>發布</b>' in r.text
     assert 'id="statusTag" data-status="draft"' in r.text
     assert "還沒上傳" in r.text
+
+
+def test_cut_page_shows_a_utc_publish_time_in_taipei_time(env):
+    """排程頁寫的是 UTC（Campaign Anchor）；單支發布頁要換成台北時間，不能直接切字串。"""
+    from shared import release_store
+
+    anchor = release_store.get_release_campaign_anchor(EP_A, "punch-L03")
+    release_store.set_release_campaign_anchor(
+        EP_A,
+        "punch-L03",
+        datetime(2026, 9, 8, 1, 0, tzinfo=timezone.utc),
+        expected_anchor_token=anchor.expected_token,
+    )
+    html = env.get(f"/bridge/publish/{EP_A}/punch-L03").text
+    assert 'name="publish_at_local"\n                 value="2026-09-08T09:00"' in html
+
+
+def test_cut_page_takes_the_time_planned_on_the_schedule(env):
+    from shared.publish_plan import set_plan
+
+    set_plan(EP_A, "long:punch-L02", datetime(2026, 9, 10, 12, 0, tzinfo=timezone.utc))
+    html = env.get(f"/bridge/publish/{EP_A}/punch-L02").text
+    assert 'value="2026-09-10T20:00"' in html
 
 
 def test_login_is_still_required(monkeypatch, tmp_path):

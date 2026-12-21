@@ -41,13 +41,25 @@ def _project(vault: Path, name: str, *, episode: str = "", status: str = "active
     (d / f"{name}.md").write_text("---\n" + "\n".join(fm) + "\n---\n", encoding="utf-8")
 
 
-def _item(episode: str, content_id: str, when: datetime | None, *, kind="long", basis="scheduled"):
+def _item(
+    episode: str,
+    content_id: str,
+    when: datetime | None,
+    *,
+    kind="long",
+    basis="scheduled",
+    editable=True,
+):
     return SimpleNamespace(
         episode=episode,
         content_id=content_id,
         content_type=kind,
         calendar_at=when,
         date_basis=basis if when else None,
+        schedule_kind="carousel" if kind == "carousel" else "release",
+        schedule_id=content_id,
+        schedule_editable=editable,
+        expected_anchor_token=f"tok-{content_id}",
     )
 
 
@@ -58,12 +70,19 @@ def root(tmp_path: Path) -> Path:
     return r
 
 
-def _build(root: Path, *items, episodes=(EP,)):
-    return ps.build(root, None, now=NOW, episodes=list(episodes), calendar_items=tuple(items))
+def _build(root: Path, *items, episodes=(EP,), plans=None):
+    return ps.build(
+        root,
+        None,
+        now=NOW,
+        episodes=list(episodes),
+        calendar_items=tuple(items),
+        plans=plans if plans is not None else {},
+    )
 
 
-def _posts(root: Path, *items) -> dict[str, ps.Post]:
-    (episode,) = _build(root, *items)
+def _posts(root: Path, *items, plans=None) -> dict[str, ps.Post]:
+    (episode,) = _build(root, *items, plans=plans)
     return {p.key: p for p in episode.posts}
 
 
@@ -164,6 +183,55 @@ class TestTimes:
         assert (counts.scheduled, counts.unscheduled) == (1, 17)
 
 
+class TestWhereTheTimeGoes:
+    """修修 2026-12-21：排時間搬進排程頁——每一列知道自己能不能排、排了寫到哪裡。"""
+
+    def test_upload_not_started_writes_the_release_anchor(self, root):
+        _episode(root)
+        post = _posts(root, _item(EP, FULL_CUT_ID, None))["full-youtube"]
+        assert post.edit == ps.Edit("release", FULL_CUT_ID, f"tok-{FULL_CUT_ID}")
+
+    def test_uploaded_only_shows_its_time(self, root):
+        _episode(root)
+        at = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+        post = _posts(root, _item(EP, FULL_CUT_ID, at, editable=False))["full-youtube"]
+        assert post.edit is None and post.at is not None
+
+    def test_pieces_without_a_record_take_a_planned_time(self, root):
+        _episode(root)
+        at = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+        posts = _posts(root, plans={(EP, "short-plan:1"): at, (EP, "fb-post"): at})
+        assert posts["short-plan:1"].at == datetime(2026, 12, 25, 20, 0, tzinfo=ps.TAIPEI)
+        assert posts["short-plan:1"].basis == "scheduled"
+        assert posts["short-plan:1"].edit == ps.Edit("plan", "short-plan:1")
+        assert posts["fb-post"].at is not None
+        assert posts["short-plan:2"].at is None and posts["short-plan:2"].edit is not None
+        assert ps.counts(list(posts.values())).scheduled == 4  # 短片三平台＋FB 貼文
+
+    def test_release_without_its_own_time_shows_the_planned_one(self, root):
+        _episode(root)
+        at = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+        post = _posts(root, _item(EP, FULL_CUT_ID, None), plans={(EP, "full-youtube"): at})[
+            "full-youtube"
+        ]
+        assert post.at == datetime(2026, 12, 23, 20, 0, tzinfo=ps.TAIPEI)
+        assert post.edit.kind == "release"  # 改時間時寫到成品上
+
+    def test_the_release_time_wins_over_a_planned_one(self, root):
+        _episode(root)
+        own = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+        plan = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
+        post = _posts(root, _item(EP, FULL_CUT_ID, own), plans={(EP, "full-youtube"): plan})[
+            "full-youtube"
+        ]
+        assert post.at.day == 23
+
+    def test_published_piece_cannot_be_rescheduled(self, root):
+        d = _episode(root)
+        ed.write_mark(d, "fb_post", True, now=datetime(2026, 12, 20, 2, 30, tzinfo=UTC))
+        assert _posts(root)["fb-post"].edit is None
+
+
 def _post(key: str, at: datetime | None, *, who=ed.YOU, labels=("IG Reels",), ep=EP) -> ps.Post:
     return ps.Post(
         episode=ep,
@@ -233,7 +301,7 @@ class TestViews:
 
 
 class TestWhichEpisodes:
-    def test_only_linked_unarchived_projects_whose_folder_exists(self, root, tmp_path):
+    def test_linked_means_unarchived_projects_whose_folder_exists(self, root, tmp_path):
         vault = tmp_path / "vault"
         _episode(root, EP)
         _episode(root, EP2)
@@ -250,13 +318,30 @@ class TestWhichEpisodes:
         assert ps.linked_episodes(None, root) == []
         assert ps.linked_episodes(tmp_path / "vault", None) == []
 
-    def test_episode_list_adds_episodes_that_only_have_uploads(self, root, tmp_path):
-        """一份名單：連到專案的集數，加上資料庫裡有成品的舊集數（資料夾在不在都算）。"""
+    def test_episode_list_is_unarchived_projects_only(self, root, tmp_path):
+        """修修 2026-12-21：上面那一排要有辦法消失——封存專案就是這集做完了。
+
+        資料夾不在、但資料庫裡有成品的（李惠貞）照樣列；沒有專案的舊集數不列，
+        就算資料庫裡有它的成品；專案封存了也不列。
+        """
         vault = tmp_path / "vault"
         _episode(root, EP)
         _project(vault, "【Pod】毛巾", episode=EP)
-        releases = [{"episode": "20260901 蘇予昕"}, {"episode": EP}, {"episode": "20260415 安吉"}]
-        assert ps.episode_list(vault, root, releases) == [EP, "20260901 蘇予昕", "20260415 安吉"]
+        _project(vault, "【Pod】李惠貞", episode="20261111 李惠貞")  # 資料夾不在
+        _project(vault, "【Pod】安吉", episode="20260415 安吉", status="archived")
+        _project(vault, "【Pod】Nelson", episode="20270114 Nelson")  # 沒資料夾也沒成品
+        releases = [
+            {"episode": "20261111 李惠貞"},
+            {"episode": "20260901 蘇予昕"},  # 沒有專案
+            {"episode": "20260415 安吉"},
+        ]
+        assert ps.episode_list(vault, root, releases) == [EP, "20261111 李惠貞"]
+
+    def test_without_the_episode_root_only_projects_with_uploads(self, tmp_path):
+        vault = tmp_path / "vault"
+        _project(vault, "【Pod】毛巾", episode=EP)
+        _project(vault, "【Pod】李惠貞", episode="20261111 李惠貞")
+        assert ps.episode_list(vault, None, [{"episode": "20261111 李惠貞"}]) == ["20261111 李惠貞"]
 
 
 OLD = "20260901 蘇予昕"
@@ -432,9 +517,195 @@ class TestPage:
     def test_all_episodes_has_no_episode_bar(self, client):
         assert 'class="eb"' not in client.get("/bridge/publish").text
 
-    def test_time_setting_link_goes_to_the_calendar_for_that_episode(self, client):
-        html = client.get("/bridge/publish", params={"ep": EP, "month": "2026-12"}).text
-        assert 'href="/bridge/publish/calendar?month=2026-12&amp;episode=20261128+' in html
+    def test_every_row_time_opens_the_time_dialog(self, client):
+        html = client.get("/bridge/publish", params={"ep": EP}).text
+        assert "/bridge/publish/calendar" not in html  # 舊的發布月曆拿掉了
+        assert html.count('class="ps-time ps-when is-empty"') == 10
+        assert 'data-key="short-plan:1"' in html and 'data-kind="plan"' in html
+        assert '<dialog class="ps-dlg" id="ps-dlg"' in html
+        assert 'action="/bridge/publish/time"' in html
+
+    def test_old_calendar_url_goes_to_the_month_view(self, client):
+        r = client.get(
+            "/bridge/publish/calendar",
+            params={"episode": EP, "month": "2026-12"},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        assert r.headers["location"] == (
+            "/bridge/publish?ep=20261128+%E6%AF%9B%E5%B7%BE&view=month&month=2026-12"
+        )
+
+    def test_planning_a_piece_shows_up_on_the_page(self, client):
+        back = "/bridge/publish?ep=20261128+%E6%AF%9B%E5%B7%BE&view=list"
+        r = client.post(
+            "/bridge/publish/time",
+            data={
+                "episode": EP,
+                "key": "short-plan:1",
+                "kind": "plan",
+                "at": "2026-12-25T20:00",
+                "op": "set",
+                "back": back,
+            },
+            follow_redirects=False,
+        )
+        assert r.status_code == 303 and r.headers["location"] == back
+        from shared.publish_plan import get_plans
+
+        assert get_plans(EP) == {(EP, "short-plan:1"): datetime(2026, 12, 25, 12, 0, tzinfo=UTC)}
+        html = client.get("/bridge/publish", params={"ep": EP}).text
+        assert 'data-at="2026-12-25T20:00"' in html
+        assert ">20:00</button>" in html
+
+        client.post(
+            "/bridge/publish/time",
+            data={"episode": EP, "key": "short-plan:1", "kind": "plan", "op": "clear"},
+        )
+        assert get_plans(EP) == {}
+
+    def test_choosing_the_cut_drops_the_slot_time(self, client):
+        from shared.publish_plan import get_plans, set_plan
+
+        set_plan(EP, "short-plan:1", datetime(2026, 12, 25, 12, 0, tzinfo=UTC))
+        client.post(
+            "/bridge/publish/time",
+            data={
+                "episode": EP,
+                "key": "short:punch-S01",
+                "slot": "short-plan:1",
+                "kind": "plan",
+                "at": "2026-12-26T09:00",
+                "op": "set",
+            },
+        )
+        assert get_plans(EP) == {(EP, "short:punch-S01"): datetime(2026, 12, 26, 1, 0, tzinfo=UTC)}
+
+    def test_release_time_goes_to_the_campaign_anchor_in_utc(self, client, monkeypatch):
+        import thousand_sunny.routers.publish_schedule as route_module
+        from shared.publish_plan import get_plans, set_plan
+
+        captured = []
+        monkeypatch.setattr(
+            route_module,
+            "set_release_campaign_anchor",
+            lambda ep, cut, at, *, expected_anchor_token: captured.append(
+                (ep, cut, at, expected_anchor_token)
+            ),
+        )
+        set_plan(EP, "full-youtube", datetime(2026, 12, 30, 12, 0, tzinfo=UTC))
+        r = client.post(
+            "/bridge/publish/time",
+            data={
+                "episode": EP,
+                "key": "full-youtube",
+                "kind": "release",
+                "id": FULL_CUT_ID,
+                "token": "release-anchor-v1:test",
+                "at": "2026-12-23T20:00",
+                "op": "set",
+            },
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        assert r.headers["location"] == "/bridge/publish?ep=20261128+%E6%AF%9B%E5%B7%BE"
+        assert captured == [
+            (EP, FULL_CUT_ID, datetime(2026, 12, 23, 12, 0, tzinfo=UTC), "release-anchor-v1:test")
+        ]
+        assert get_plans(EP) == {}  # 寫到成品上之後，預定時間不留第二份
+
+    def test_stale_or_locked_release_is_a_conflict(self, client, monkeypatch):
+        import thousand_sunny.routers.publish_schedule as route_module
+
+        def reject(*_args, **_kwargs):
+            raise ValueError("stale Campaign Anchor; reload before scheduling")
+
+        monkeypatch.setattr(route_module, "set_release_campaign_anchor", reject)
+        r = client.post(
+            "/bridge/publish/time",
+            data={
+                "episode": EP,
+                "key": "full-youtube",
+                "kind": "release",
+                "id": FULL_CUT_ID,
+                "token": "old",
+                "at": "2026-12-23T20:00",
+            },
+        )
+        assert r.status_code == 409
+
+    def test_carousel_job_time_goes_to_the_job(self, client, monkeypatch, root):
+        import thousand_sunny.routers.publish_schedule as route_module
+
+        (root / EP / "ig-carousel").mkdir()
+        captured = []
+        monkeypatch.setattr(
+            route_module,
+            "set_publish_job_campaign_anchor",
+            lambda path, *, campaign_anchor_at, expected_anchor_token: captured.append(
+                (path, campaign_anchor_at)
+            ),
+        )
+        job = f"pj-{'b' * 32}"
+        r = client.post(
+            "/bridge/publish/time",
+            data={
+                "episode": EP,
+                "key": "carousel",
+                "kind": "carousel",
+                "id": job,
+                "token": "carousel-anchor-v1:none",
+                "at": "2026-12-27T12:00",
+            },
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        assert captured == [
+            (
+                root / EP / "ig-carousel" / "publish_jobs" / f"{job}.json",
+                datetime(2026, 12, 27, 4, 0, tzinfo=UTC),
+            )
+        ]
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            {"episode": EP, "key": "fb-post", "kind": "plan", "at": "not-a-date"},
+            {"episode": EP, "key": "fb-post", "kind": "plan", "at": ""},
+            {"episode": "../x", "key": "fb-post", "kind": "plan", "op": "clear"},
+            {"episode": EP, "key": "../x", "kind": "plan", "op": "clear"},
+            {"episode": EP, "key": "fb-post", "kind": "nope", "op": "clear"},
+            {"episode": EP, "key": "fb-post", "kind": "plan", "slot": "x", "op": "clear"},
+        ],
+    )
+    def test_bad_input_is_refused(self, client, data):
+        assert client.post("/bridge/publish/time", data=data).status_code == 400
+
+    def test_back_only_returns_to_the_publish_page(self, client):
+        r = client.post(
+            "/bridge/publish/time",
+            data={
+                "episode": EP,
+                "key": "fb-post",
+                "kind": "plan",
+                "op": "clear",
+                "back": "https://evil.example/bridge/publish",
+            },
+            follow_redirects=False,
+        )
+        assert r.headers["location"] == "/bridge/publish?ep=20261128+%E6%AF%9B%E5%B7%BE"
+
+    def test_saving_a_time_needs_login(self, client, monkeypatch):
+        import thousand_sunny.routers.publish_schedule as route_module
+        from shared.publish_plan import get_plans
+
+        monkeypatch.setattr(route_module, "check_auth", lambda _cookie: False)
+        r = client.post(
+            "/bridge/publish/time",
+            data={"episode": EP, "key": "fb-post", "kind": "plan", "at": "2026-12-25T20:00"},
+        )
+        assert r.status_code == 401
+        assert get_plans(EP) == {}
 
     def test_without_episode_root_says_so(self, client, monkeypatch):
         monkeypatch.delenv("PODCAST_EPISODES_ROOT")

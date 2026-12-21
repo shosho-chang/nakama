@@ -365,7 +365,7 @@ def test_short_approval_returns_to_exact_calendar_view(env, monkeypatch):
     assert response.headers["location"] == return_to
 
 
-def test_calendar_get_and_campaign_anchor_submit_do_not_dispatch_before_explicit_approval(
+def test_schedule_page_and_setting_a_time_do_not_dispatch_before_explicit_approval(
     env, monkeypatch
 ):
     client, ep = env
@@ -384,23 +384,30 @@ def test_calendar_get_and_campaign_anchor_submit_do_not_dispatch_before_explicit
         lambda *_args, **kwargs: spawned.append(kwargs),
     )
 
-    page = client.get("/bridge/publish/calendar?month=2026-09&episode=all")
+    # 排時間在發布排程頁（修修 2026-12-21：舊的發布月曆拿掉了）：看頁面、排時間都不會投遞
+    page = client.get("/bridge/publish", params={"view": "month", "month": "2026-09"})
     assert page.status_code == 200
     assert spawned == []
 
     anchor = release_store.get_release_campaign_anchor(ep.name, "SS-explicit")
     scheduled = client.post(
-        f"/bridge/publish/calendar/release/{ep.name}/SS-explicit/schedule",
+        "/bridge/publish/time",
         data={
-            "operation": "set",
-            "campaign_anchor_local": "2026-09-08T09:00",
-            "expected_anchor_token": anchor.expected_token,
-            "month": "2026-09",
-            "return_episode": "all",
+            "episode": ep.name,
+            "key": "short:SS-explicit",
+            "kind": "release",
+            "id": "SS-explicit",
+            "token": anchor.expected_token,
+            "at": "2026-09-08T09:00",
+            "op": "set",
         },
+        follow_redirects=False,
     )
     assert scheduled.status_code == 303
     assert spawned == []
+    assert release_store.get_release_campaign_anchor(ep.name, "SS-explicit").expected_token != (
+        anchor.expected_token
+    )
 
     approved = client.post(f"/bridge/publish/{ep.name}/SS-explicit/approve-upload")
     assert approved.status_code == 303
@@ -442,10 +449,6 @@ def test_repeated_short_approval_waiting_for_worker_fails_closed(env, monkeypatc
     )
     assert item.execution_ready is False
     assert item.execution_reason == "已核准；等待 worker 認領或投遞啟動中。"
-
-    refreshed = client.get("/bridge/publish/calendar?month=2026-08&episode=all")
-    assert refreshed.status_code == 200
-    assert "已核准；等待 worker 認領或投遞啟動中。" in refreshed.text
 
 
 @pytest.mark.parametrize(
