@@ -116,6 +116,8 @@
   <span class="rpf-position" id="rpfPosition">第 — / — 章</span>
   <span class="rpf-sep">·</span>
   <span class="rpf-percent" id="rpfPercent">0%</span>
+  <span class="rpf-sep" id="rpfPendingSep" hidden>·</span>
+  <span class="rpf-pending" id="rpfPending" hidden title="這幾筆劃線或筆記存在這台裝置上，連上網路後會自動送出"></span>
 </div>
 
 <div id="ann-popup" class="ann-popup" hidden role="toolbar" aria-label="標註選單">
@@ -244,6 +246,7 @@
 <div id="ann-toast" role="status" aria-live="polite"></div>
 
 <script type="module" src="/static/robin_offline.js?v={{ asset_version }}"></script>
+<script type="module" src="/static/robin_annotation_queue.js?v={{ asset_version }}"></script>
 <script type="module" src="/static/book_reader.js?v={{ asset_version }}"></script>
 </body>
 </html>

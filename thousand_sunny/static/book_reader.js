@@ -258,7 +258,11 @@ const _chapterLabelByHref = new Map();
 let _chapterEntries = [];
 const _chapterIndexByHref = new Map();
 
-let currentSet = null;       // AnnotationSetV2 mirror
+let currentSet = null;       // 畫面上的那一份：serverSet ＋ 待送清單（見 showServerSet）
+// ADR-072：serverSet 是伺服器的最新一份（離線時是裝置上的副本）。新增不直接寫伺服器，
+// 先排進這台裝置上的待送清單（static/robin_annotation_queue.js），畫面上疊在 serverSet 上。
+let serverSet = null;
+const annQueue = window.robinAnnotationQueue || null;
 let bookVersionHash = document.body.dataset.bookVersionHash || '';
 let currentChapter = '';     // section.id or section.href, follows relocate
 let lastSelection = null;    // { cfi, text, range }
@@ -441,6 +445,12 @@ function emptyAnnotationSet() {
   };
 }
 
+function showServerSet(set) {
+  serverSet = set;
+  if (!Array.isArray(serverSet.items)) serverSet.items = [];
+  currentSet = annQueue ? annQueue.overlay(BOOK_ID, serverSet) : serverSet;
+}
+
 async function fetchBookMetadata() {
   try {
     const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`);
@@ -483,8 +493,10 @@ async function keepThisBookOffline() {
   }
 }
 
-// 網路回來了：把標註換成伺服器的現況（之後才能存），並把離線時沒存成的檔案補齊。
+// 網路回來了：先把離線時排著的劃線和筆記送出去（ADR-072 Fork C1），再把標註換成
+// 伺服器的現況（之後才能修改），並把離線時沒存成的檔案補齊。
 window.addEventListener('online', async () => {
+  await syncPending();
   if (!annotationsLoaded && (await fetchAnnotations())) renderAllExisting();
   keepThisBookOffline();
 });
@@ -494,11 +506,10 @@ async function fetchAnnotations() {
   try {
     const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}/annotations`);
     if (!r.ok) {
-      if (!currentSet) currentSet = emptyAnnotationSet();
+      if (!currentSet) showServerSet(emptyAnnotationSet());
       return false;
     }
-    currentSet = await r.json();
-    if (!currentSet.items) currentSet.items = [];
+    showServerSet(await r.json());
     // 離線（或訊號很差）時 service worker 會從裝置上的副本回答，並加上這個標頭
     // （static/robin_sw.js）。那一份只拿來顯示；它不是伺服器的現況，不能當作
     // 整份覆寫的底稿。
@@ -507,7 +518,7 @@ async function fetchAnnotations() {
     return annotationsLoaded;
   } catch (err) {
     console.warn('annotations fetch failed', err);
-    if (!currentSet) currentSet = emptyAnnotationSet();
+    if (!currentSet) showServerSet(emptyAnnotationSet());
     return false;
   }
 }
@@ -536,33 +547,23 @@ function renderConflictBanner() {
 }
 
 async function persistSet(nextSet) {
-  // Full-replace POST. Caller passes the new set; on success it becomes the
-  // canonical mirror. On failure, the prior snapshot is restored and the
-  // caller's UI side-effect is best-effort rolled back via the return value.
+  // Full-replace POST —— 現在只有「修改既有的標註」走這裡（新增走待送清單，見
+  // appendItem）；修改改走逐筆寫入是 ADR-072 切片三。成功時 nextSet 就是伺服器的
+  // 現況；失敗時還原成原本那一份，由呼叫端讓對話框保持開著。
   if (!annotationsLoaded) {
-    // 還沒拿到伺服器上的既有標註（見 annotationsLoaded）。先補載一次，把這次新增的
-    // 項目接在真正的集合後面；補載不到就不存，絕不拿空殼去覆寫。
-    const shell = currentSet;
-    const shown = shell ? shell.items : [];
-    const added = nextSet.items.filter(it => !shown.includes(it));
-    // 改既有的標註（改註解、換顏色）是對著畫面上那份舊資料做的，沒辦法像新增一樣
-    // 接到重新載入的集合後面 —— 硬接會多出一筆重複的。
-    const onlyAdds = shown.every(it => nextSet.items.includes(it));
+    // 還沒拿到伺服器上的既有標註（見 annotationsLoaded）。修改是對著畫面上那份
+    // 資料做的，不能拿去覆寫：先補載，補載到了請使用者對著最新的那份再改一次。
     if (!(await fetchAnnotations())) {
       showToast(authExpired
         ? '登入已過期，這一筆還沒有存進去'
         : annotationsFromDevice
-          ? '目前連不上網路，劃線和筆記要等連上才能存'
-          : '還沒載到這本書既有的標註，暫時不能儲存，請重新整理後再試');
+          ? '離線時還不能修改既有的標註，連上網路再改'
+          : '還沒載到這本書既有的標註，暫時不能修改，請重新整理後再試');
       return false;
     }
-    if (!onlyAdds) {
-      renderAllExisting();
-      showToast('已載入最新的標註，請再操作一次');
-      return false;
-    }
-    nextSet = { ...currentSet, items: [...currentSet.items, ...added], updated_at: nowIso() };
     renderAllExisting();
+    showToast('已載入最新的標註，請再操作一次');
+    return false;
   }
   const prior = currentSet;
   currentSet = nextSet;
@@ -582,6 +583,7 @@ async function persistSet(nextSet) {
       showToast(authExpired ? '登入已過期，這一筆還沒有存進去' : `儲存失敗 (HTTP ${r.status})`);
       return false;
     }
+    showServerSet(nextSet);
     if (window.robinOffline) window.robinOffline.rememberAnnotations(BOOK_ID, nextSet);
     return true;
   } catch (err) {
@@ -1019,14 +1021,65 @@ document.addEventListener('pointerdown', e => {
 
 // ── Action handlers (H / A / C) ─────────────────────────────────────────────
 
-function appendItemAndPersist(item) {
-  if (!currentSet) currentSet = emptyAnnotationSet();
-  const next = {
-    ...currentSet,
-    items: [...currentSet.items, item],
-    updated_at: nowIso(),
-  };
-  return persistSet(next);
+// ADR-072 D5：新增先排進這台裝置上的待送清單（同步寫入），畫面立即更新，再試著
+// 送出。回傳 true 表示已經存在這台裝置上 —— 對話框可以關了，現在連不上也不會丟。
+function appendItem(item) {
+  if (!annQueue) {
+    showToast('缺少存檔用的程式，這一筆沒有存下來，請重新整理後再試');
+    return false;
+  }
+  try {
+    annQueue.enqueueAdd(BOOK_ID, item);
+  } catch (err) {
+    console.error('annotation queue write failed', err);
+    showToast('這台裝置的空間不夠，這一筆沒有存下來');
+    return false;
+  }
+  showServerSet(serverSet || emptyAnnotationSet());
+  updatePendingIndicator();
+  syncPending();
+  return true;
+}
+
+// 「待同步 N 筆」（ADR-072 D6）：清單上還有東西就顯示在底部進度列，送完就消失。
+const rpfPending = document.getElementById('rpfPending');
+const rpfPendingSep = document.getElementById('rpfPendingSep');
+
+function updatePendingIndicator() {
+  if (!rpfPending) return;
+  const n = annQueue ? annQueue.count(BOOK_ID) : 0;
+  rpfPending.hidden = n === 0;
+  if (rpfPendingSep) rpfPendingSep.hidden = n === 0;
+  rpfPending.textContent = n ? `待同步 ${n} 筆` : '';
+}
+
+// 送出待送清單（ADR-072 Fork C1：開書、網路恢復、每次新增之後）。送到之後，伺服器
+// 回來的那一份就是新的 serverSet —— 別台裝置剛劃的線也一起出現。
+let rejectedNoticeShown = false;
+// 清單上有沒能立刻送出的（離線、登入過期）。這些補送成功時告訴使用者一聲；連線時
+// 每劃一條線就送一次，那種不必講。
+let backlog = false;
+
+async function syncPending() {
+  if (!annQueue) return;
+  const result = await annQueue.flush(BOOK_ID);
+  if (result.status === 'signed-out') markAuthExpired();
+  if (result.annotations) {
+    showServerSet(result.annotations);
+    annotationsFromDevice = false;
+    annotationsLoaded = true;
+    renderAllExisting();
+    renderConflictBanner();
+  }
+  updatePendingIndicator();
+  if (result.sent > 0 && backlog) {
+    showToast(`存在這台裝置上的 ${result.sent} 筆劃線與筆記已經送出`, 3500, 'info');
+  }
+  backlog = result.remaining > 0;
+  if (result.rejected > 0 && !rejectedNoticeShown) {
+    rejectedNoticeShown = true;
+    showToast(`有 ${result.rejected} 筆標註伺服器不收，先留在這台裝置上`, 6000);
+  }
 }
 
 async function actionHighlight() {
@@ -1046,7 +1099,10 @@ async function actionHighlight() {
   };
   hidePopup();
   try { view.addAnnotation({ value: item.cfi, color: ANN_HIGHLIGHT_COLOR }); } catch (_) { /* ignore */ }
-  await appendItemAndPersist(item);
+  // 沒存下來就把剛畫上去的螢光拿掉：畫面上看得到的，一定是存在某處的。
+  if (!appendItem(item)) {
+    try { view.deleteAnnotation({ value: item.cfi }); } catch (_) { /* ignore */ }
+  }
 }
 
 // 註解對話框開著的期間，它要附在哪一段文字上。開的當下就記下來，不在按「儲存」時
@@ -1092,7 +1148,15 @@ async function submitNote() {
   try { view.addAnnotation({ value: item.cfi, color: ANN_NOTE_COLOR }); } catch (_) { /* ignore */ }
   // Honest return: on a failed save the modal stays open so the typed note is
   // not silently discarded (2026-06-10 data-loss lesson).
-  return appendItemAndPersist(item);
+  const ok = appendItem(item);
+  if (!ok) {
+    try { view.deleteAnnotation({ value: item.cfi }); } catch (_) { /* ignore */ }
+  }
+  return ok;
+}
+
+function itemKeyOf(item) {
+  return annQueue ? annQueue.itemKey(item) : `${item.created_at}\u0000${item.cfi || item.cfi_anchor || item.chapter_ref || ''}`;
 }
 
 // η.1 — edit-in-place save. Replaces `editingItem` inside currentSet instead
@@ -1119,12 +1183,23 @@ async function submitNoteEdit(note) {
   } else {
     updated = { ...target, note, modified_at: ts };
   }
-  const next = {
-    ...currentSet,
-    items: currentSet.items.map(it => (it === target ? updated : it)),
-    updated_at: ts,
+  // 跟送出排在同一條隊伍裡（annQueue.run），並在輪到時才對著當下的 currentSet 組出
+  // 新的一份：送出回來會換掉 currentSet 裡的物件，所以用識別（created_at ＋ 錨點）
+  // 找那一筆，不用物件相等。
+  const save = () => {
+    const key = itemKeyOf(target);
+    if (!currentSet || !currentSet.items.some(it => itemKeyOf(it) === key)) {
+      showToast('找不到要修改的這一筆，請重新整理後再試');
+      return false;
+    }
+    const next = {
+      ...currentSet,
+      items: currentSet.items.map(it => (itemKeyOf(it) === key ? updated : it)),
+      updated_at: ts,
+    };
+    return persistSet(next);
   };
-  const ok = await persistSet(next);
+  const ok = await (annQueue ? annQueue.run(BOOK_ID, save) : save());
   if (!ok) return false;
   if (target.type === 'highlight') {
     try {
@@ -1188,7 +1263,7 @@ async function submitComment() {
     created_at: ts,
     modified_at: ts,
   };
-  const ok = await appendItemAndPersist(item);
+  const ok = appendItem(item);
   if (ok) rebuildCommentsSidebar();
   return ok;
 }
@@ -1427,6 +1502,7 @@ if (deleteBookBtn) {
       const r = await apiFetch(`/robin/api/books/${encodeURIComponent(BOOK_ID)}`, { method: 'DELETE' });
       if (!r.ok) throw new Error(await r.text());
       if (window.robinOffline) await window.robinOffline.forgetBook(BOOK_ID);
+      if (annQueue) annQueue.forget(BOOK_ID);
       window.location.href = '/robin/books';
     } catch (err) {
       alert('刪除失敗：' + err.message);
@@ -2206,6 +2282,11 @@ view.addEventListener('draw-annotation', e => {
         console.warn(`${broken} annotations failed to render (stale or invalid CFI)`);
       }
     }
+
+    // 待送清單：先把數字亮出來，再試著送出（離線時會留著，等 online 事件）。
+    backlog = annQueue ? annQueue.count(BOOK_ID) > 0 : false;
+    updatePendingIndicator();
+    syncPending();
 
     // 上次沒存完的註解／反思（見 stashOpenDraft）。
     restoreDraft();
