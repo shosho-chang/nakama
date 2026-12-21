@@ -1,11 +1,11 @@
-"""發布審核的兩層清單：集數 → 這一集的成品 → 單支發布頁。
+"""發布審核：集數 → 這一集的成品 → 單支發布頁。
 
-修修 2026-09-16：「在 Publish 那一邊，也是把所有的內容以 Project 來做分類，
-跟 Packaging 一樣的做法，點進去之後再顯示說裡面有哪些內容已經 Ready for Publish。
-然後再點進去，才是 publish 的畫面。」
+修修 2026-09-16：「在 Publish 那一邊，也是把所有的內容以 Project 來做分類……點進去之後
+再顯示說裡面有哪些內容已經 Ready for Publish。然後再點進去，才是 publish 的畫面。」
 
-原本 `/bridge/publish` 把所有集數的所有成品平鋪成一長串——一集三支長片＋三支短片
-就是六列，兩集就看不完。
+修修 2026-12-21：「這幾個頁面應該是要審核、要整合的才對啊」——`/bridge/publish` 現在就是
+發布排程：集數分頁取代原本的集數清單，單集那一頁取代「這一集有哪些成品」（還缺什麼照樣
+寫出來），舊的 `/bridge/publish/<集數>` 導過去。單支發布頁不變，是這一集的「發布」關卡。
 """
 
 from __future__ import annotations
@@ -45,14 +45,19 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setenv("DISABLE_ROBIN", "1")
     monkeypatch.setenv("VAULT_PATH", str(vault))
     monkeypatch.setenv("DB_PATH", str(tmp_path / "state.db"))
+    monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(tmp_path))
+    monkeypatch.setenv("NAKAMA_DOC_INDEX_DB_PATH", str(tmp_path / "doc_index.db"))
+    monkeypatch.setenv("NAKAMA_EPISODE_FOLDER_RECONCILE", "0")
 
     import thousand_sunny.app as app_module
     import thousand_sunny.auth as auth_module
     import thousand_sunny.routers.publish_review as pub_module
+    import thousand_sunny.routers.publish_schedule as schedule_module
     from shared import release_store
 
     importlib.reload(auth_module)
     importlib.reload(pub_module)
+    importlib.reload(schedule_module)
     importlib.reload(app_module)
     importlib.reload(release_store)
 
@@ -88,53 +93,47 @@ def env(monkeypatch, tmp_path):
     return client
 
 
-def test_root_lists_episodes_not_individual_cuts(env):
-    """第一層是集數，不是成品——成品標題不該出現在這一頁。"""
-    body = env.get("/bridge/publish").text
-
-    assert EP_A in body
-    assert EP_B in body
-    assert "退休不會解脫的幻覺" not in body
-    assert "/bridge/publish/20260901%20%E8%98%87%E4%BA%88%E6%98%95" in body
-
-
-def test_root_counts_only_the_ready_ones(env):
-    """「可以發布」是實際按得下去的那些，不是成品總數。
-
-    蘇予昕那一集有三支：一支齊備、一支缺描述、一支缺成品檔 → 只有 1 支待發。
-    """
-    body = env.get("/bridge/publish").text
-
-    assert "1 支待發" in body
+def test_root_is_the_schedule_with_a_tab_per_episode(env):
+    """第一層是集數：`/bridge/publish` 的集數分頁，資料庫裡有成品的集數都在。"""
+    r = env.get("/bridge/publish")
+    assert r.status_code == 200
+    body = r.text
+    assert "<h1>全部集數</h1>" in body
+    assert ">蘇予昕</a>" in body and ">林之晨</a>" in body
+    assert "ep=20260901+%E8%98%87%E4%BA%88%E6%98%95" in body
 
 
 def test_episode_page_says_what_each_cut_is_missing(env):
-    """第二層要說得出「為什麼這支還不能發」，不是只標一個 PENDING。"""
-    body = env.get(f"/bridge/publish/{EP_A}").text
+    """單集要說得出「為什麼這支還不能發」，不是只標一個 PENDING。"""
+    body = env.get("/bridge/publish", params={"ep": EP_A}).text
 
-    assert "可以發布" in body
     assert "退休不會解脫的幻覺" in body
-    # 缺描述的那支要指名缺什麼
-    assert "還缺：描述" in body
-    # 缺成品檔的那支同理
-    assert "還缺：成品檔" in body
+    assert "核准上傳" in body  # 齊備的那支
+    assert "還缺：描述" in body  # 缺描述的那支
+    assert "還缺：成品檔" in body  # 缺成品檔的那支
 
 
 def test_episode_page_links_into_the_single_cut_publish_screen(env):
-    body = env.get(f"/bridge/publish/{EP_A}").text
+    body = env.get("/bridge/publish", params={"ep": EP_A}).text
 
-    assert "/punch-L03" in body
+    assert "/bridge/publish/20260901%20%E8%98%87%E4%BA%88%E6%98%95/punch-L03" in body
 
 
 def test_episode_page_marks_already_published(env):
-    body = env.get(f"/bridge/publish/{EP_B}").text
+    body = env.get("/bridge/publish", params={"ep": EP_B}).text
 
-    assert "已上架" in body
-    assert "https://youtu.be/abc" in body
+    assert "已發布" in body
+    assert "已上架" not in body  # 用語統一：上傳了是「已上傳」，公開了才是「已發布」
+
+
+def test_old_episode_url_goes_to_the_single_episode_schedule(env):
+    r = env.get(f"/bridge/publish/{EP_A}")
+    assert r.status_code == 303
+    assert r.headers["location"] == "/bridge/publish?ep=20260901+%E8%98%87%E4%BA%88%E6%98%95"
 
 
 def test_unknown_episode_is_404_not_an_empty_page(env):
-    assert env.get("/bridge/publish/20991231%20nobody").status_code == 404
+    assert env.get("/bridge/publish", params={"ep": "20991231 nobody"}).status_code == 404
 
 
 def test_single_segment_routes_are_not_swallowed_by_the_episode_route(env):
@@ -153,9 +152,14 @@ def test_single_segment_routes_are_not_swallowed_by_the_episode_route(env):
     assert vault_thumb.status_code != 404 or "沒有登錄的成品" not in vault_thumb.text
 
 
-def test_cut_page_still_opens(env):
-    """第三層沒有改動——分層只是把入口拆開。"""
-    assert env.get(f"/bridge/publish/{EP_A}/punch-L03").status_code == 200
+def test_cut_page_still_opens_with_the_episode_bar(env):
+    """第三層是這一集的「發布」關卡：頂端的集數列可以回這一集、跳其他關卡。"""
+    r = env.get(f"/bridge/publish/{EP_A}/punch-L03")
+    assert r.status_code == 200
+    assert 'class="eb"' in r.text
+    assert 'aria-current="step"><b>發布</b>' in r.text
+    assert 'id="statusTag" data-status="draft"' in r.text
+    assert "還沒上傳" in r.text
 
 
 def test_login_is_still_required(monkeypatch, tmp_path):
@@ -176,3 +180,4 @@ def test_login_is_still_required(monkeypatch, tmp_path):
     client = TestClient(app_module.app, follow_redirects=False)
 
     assert client.get(f"/bridge/publish/{EP_A}").status_code == 302
+    assert client.get("/bridge/publish").status_code == 302

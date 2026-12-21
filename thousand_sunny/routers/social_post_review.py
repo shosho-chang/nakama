@@ -32,6 +32,7 @@ from shared.project_index import list_projects
 from thousand_sunny import episode_deliverables
 from thousand_sunny import social_post_review as spr
 from thousand_sunny.auth import check_auth
+from thousand_sunny.episode_bar import build as build_episode_bar
 
 logger = get_logger("nakama.web.social_post_review")
 
@@ -115,6 +116,7 @@ def _render(
         "episode": episode,
         "back_href": back_href,
         "back_label": back_label,
+        "ebar": build_episode_bar(episode, "post"),
         "error_msg": error_msg,
         "saved_msg": saved_msg,
         "row": None,

@@ -1,0 +1,23 @@
+{#
+  templates/bridge/_episode_bar.html — 集數列（thousand_sunny/episode_bar.py）
+
+  每個審核頁頂端同一條：左邊回到這一集（專案頁），右邊是這一集的關卡，
+  目前這一關底線標出來，每一關下面一行是狀態。還走不進去的關卡不給連結。
+#}
+{% macro episode_bar(bar) -%}
+{% if bar %}
+<nav class="eb" aria-label="這一集的關卡">
+  {% if bar.home_href %}<a class="eb-home" href="{{ bar.home_href }}">← {{ bar.name }}</a>{% else %}<span class="eb-home">{{ bar.name }}</span>{% endif %}
+  <ol class="eb-gates">
+    {%- for g in bar.gates %}
+    <li>
+      {%- if g.href and not g.current %}<a class="eb-gate eb--{{ g.tone or 'none' }}" href="{{ g.href }}">
+      {%- else %}<span class="eb-gate eb--{{ g.tone or 'none' }}{% if g.current %} is-current{% elif not g.href %} is-off{% endif %}"{% if g.current %} aria-current="step"{% endif %}>{% endif -%}
+        <b>{{ g.label }}</b><small>{{ g.text }}</small>
+      {%- if g.href and not g.current %}</a>{% else %}</span>{% endif -%}
+    </li>
+    {%- endfor %}
+  </ol>
+</nav>
+{% endif %}
+{%- endmacro %}

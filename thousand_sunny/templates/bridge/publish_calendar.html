@@ -94,7 +94,7 @@
 
 {% from "_breadcrumb.html" import breadcrumb %}
 {{ breadcrumb([
-  {"label": "PUBLISH · 發布審核", "href": "/bridge/publish", "is_current": false},
+  {"label": "PUBLISH · 發布排程", "href": "/bridge/publish", "is_current": false},
   {"label": "CALENDAR · 發布月曆", "href": none, "is_current": true},
 ]) }}
 
@@ -104,7 +104,7 @@
     <h1 class="page-title">發布月曆 <span class="zh">{{ month_label }}</span></h1>
   </div>
   <nav class="pc-view-nav" aria-label="發布檢視">
-    <a class="sho-btn--ghost" href="/bridge/publish">審核清單</a>
+    <a class="sho-btn--ghost" href="/bridge/publish{% if episode != 'all' %}?ep={{ episode | urlencode }}{% endif %}">發布排程</a>
     <a class="sho-btn" href="/bridge/publish/calendar?month={{ month_value }}&amp;episode={{ episode | urlencode }}" aria-current="page">發布月曆</a>
   </nav>
 </section>

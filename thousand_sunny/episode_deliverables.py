@@ -55,7 +55,7 @@ WHO_LABEL = {
     ME: "我在做",
     WAIT: "等待中",
     STUCK: "卡住",
-    DONE: "已上線",
+    DONE: "已發布",
     IDLE: "未開始",
 }
 # 篩選分頁：我在做與等待中都是「不是你、也還沒好」，合成一頁。
@@ -64,7 +64,7 @@ FILTERS = (
     ("you", "輪到你", (YOU,)),
     ("doing", "進行中", (ME, WAIT)),
     ("stuck", "卡住", (STUCK,)),
-    ("done", "已上線", (DONE,)),
+    ("done", "已發布", (DONE,)),
 )
 
 MARKS_PATH = Path("publish") / "manual-marks.v1.json"
@@ -380,7 +380,7 @@ def _youtube_text(target: Optional[dict], now: datetime) -> Target:
     status = str(target.get("status") or "draft")
     privacy = target.get("platform_privacy_status")
     if status == "published" or privacy == "public":
-        return Target("YouTube", "已公開", DONE)
+        return Target("YouTube", "已發布", DONE)
     if status in {"failed", "needs_restart"}:
         return Target("YouTube", "上傳失敗", STUCK)
     if status == "uploading":
@@ -660,7 +660,7 @@ def _short_target_text(status: str, platform: str, duration: float) -> Target:
     if platform == "facebook_reels" and duration > _FB_REELS_MAX_SEC:
         return Target(label, f"超過 {_FB_REELS_MAX_SEC} 秒・不發")
     return {
-        "published": Target(label, "已上線", DONE),
+        "published": Target(label, "已發布", DONE),
         "failed": Target(label, "失敗", STUCK),
         "needs_restart": Target(label, "要重來", STUCK),
         "uploading": Target(label, "上傳中", ME),
@@ -670,14 +670,22 @@ def _short_target_text(status: str, platform: str, duration: float) -> Target:
     }.get(status, Target(label, "—"))
 
 
-def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
-    ep = ctx.episode
-    cut_id = str(winner["id"])
-    release = ctx.release(ep, cut_id)
-    exported = is_exported(ctx.dir, cut_id) or release is not None
-    titled = bool((ctx.pkg.cuts.get(cut_id) or {}).get("titles"))
-    duration = float(release.get("duration_sec") or 0) if release else 0.0
-    by_platform = {t.get("platform"): t for t in (release or {}).get("targets") or []}
+@dataclass(frozen=True)
+class ShortRelease:
+    """一支短片 Release 在三個平台的狀態，與下一步。"""
+
+    targets: tuple[Target, ...]
+    published: bool
+    who: str
+    action: str
+
+
+def short_release_state(
+    release: dict, now: datetime, anchor: Callable[[], Optional[datetime]]
+) -> ShortRelease:
+    """``anchor`` 只在還沒發完時才讀（排了時間就是在等那個時間）。"""
+    duration = float(release.get("duration_sec") or 0)
+    by_platform = {t.get("platform"): t for t in release.get("targets") or []}
     statuses = {
         p: str((by_platform.get(p) or {}).get("status") or "draft") for p, _ in _SHORT_PLATFORMS
     }
@@ -686,7 +694,35 @@ def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
         for p, s in statuses.items()
         if s != "ineligible" and not (p == "facebook_reels" and duration > _FB_REELS_MAX_SEC)
     }
-    published = bool(release and eligible) and all(s == "published" for s in eligible.values())
+    published = bool(eligible) and all(s == "published" for s in eligible.values())
+    targets = tuple(_short_target_text(statuses[p], p, duration) for p, _ in _SHORT_PLATFORMS)
+    values = set(eligible.values())
+    if published:
+        who, action = DONE, ""
+    elif values & {"failed", "needs_restart"}:
+        who, action = STUCK, "發布失敗"
+    elif "draft" in values:
+        who, action = YOU, "核准發布"
+    else:
+        moment = anchor()
+        if moment is not None and moment > now:
+            who, action = WAIT, f"{_stamp(moment)} 發布"
+        else:
+            who, action = ME, "發布中"
+    return ShortRelease(targets, published, who, action)
+
+
+def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
+    ep = ctx.episode
+    cut_id = str(winner["id"])
+    release = ctx.release(ep, cut_id)
+    exported = is_exported(ctx.dir, cut_id) or release is not None
+    titled = bool((ctx.pkg.cuts.get(cut_id) or {}).get("titles"))
+    duration = float(release.get("duration_sec") or 0) if release else 0.0
+    state = (
+        short_release_state(release, ctx.now, lambda: ctx.anchor(ep, cut_id)) if release else None
+    )
+    published = state is not None and state.published
     stages = ("選段", "製作・看片", "標題", "發布")
     at = _at([True, exported, titled, published])
     href = _publish_href(ep, cut_id) if release else None
@@ -694,20 +730,10 @@ def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
         who, action = ME, "製作中"
     elif at == 2:
         who, action = ME, "想標題"
-    elif at == 3 and release is None:
+    elif at == 3 and state is None:
         who, action = ME, "匯出上傳檔"
     elif at == 3:
-        values = set(eligible.values())
-        anchor = ctx.anchor(ep, cut_id)
-        future = anchor is not None and anchor > ctx.now
-        if values & {"failed", "needs_restart"}:
-            who, action = STUCK, "發布失敗"
-        elif "draft" in values:
-            who, action = YOU, "核准發布"
-        elif future:
-            who, action = WAIT, f"{_stamp(anchor)} 發布"
-        else:
-            who, action = ME, "發布中"
+        who, action = state.who, state.action
     else:
         who, action = DONE, ""
     meta = cut_id + (f" · {int(duration // 60)}:{int(duration % 60):02d}" if duration else "")
@@ -724,10 +750,9 @@ def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
         action=action,
         href=href,
         meta=meta,
-        targets=tuple(
-            _short_target_text(statuses[p], p, duration) if release else Target(label, "—")
-            for p, label in _SHORT_PLATFORMS
-        ),
+        targets=state.targets
+        if state is not None
+        else tuple(Target(label, "—") for _, label in _SHORT_PLATFORMS),
     )
 
 
@@ -813,7 +838,7 @@ def _carousel(ctx: "_Ctx") -> Deliverable:
         if view is None:
             targets.append(Target(label, "手動" if platform == "youtube_community" else "—"))
         elif view.status == "published":
-            targets.append(Target(label, "已上線", DONE))
+            targets.append(Target(label, "已發布", DONE))
         elif view.status == "failed":
             targets.append(Target(label, "失敗", STUCK))
         else:

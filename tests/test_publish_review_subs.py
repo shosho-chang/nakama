@@ -279,7 +279,8 @@ def test_short_approval_persists_all_targets_and_74s_facebook_is_ineligible(env,
     assert page.status_code == 200
     assert "Instagram Reels" in page.text
     assert "Facebook Page Reels" in page.text
-    assert "INELIGIBLE" in page.text
+    assert 'data-target-status="ineligible"' in page.text
+    assert "不發" in page.text  # 狀態用中文（修修 2026-12-21 整合時統一用語）
     assert "NOT EXECUTABLE · missing META_GRAPH_API_VERSION" in page.text
 
 

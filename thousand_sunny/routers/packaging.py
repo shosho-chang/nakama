@@ -63,6 +63,7 @@ from shared.schemas.packaging import (
     parse_packages,
 )
 from thousand_sunny.auth import check_auth
+from thousand_sunny.episode_bar import build as build_episode_bar
 
 logger = get_logger("nakama.web.packaging")
 
@@ -2050,6 +2051,7 @@ def packaging_board(
     ctx["description_error"] = description_error
     ctx["description_started_at"] = description_started_at
     ctx["description_limit_sec"] = description_limit_sec
+    ctx["ebar"] = build_episode_bar(ctx["pkg"].episode, "packaging")
     return _templates.TemplateResponse(request, "packaging_board.html", ctx)
 
 

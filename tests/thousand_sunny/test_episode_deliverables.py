@@ -111,7 +111,7 @@ class TestFullEpisode:
         _release("full", youtube={"status": "uploaded", "platform_privacy_status": "public"})
         d = _collect(episode, vault)["full-youtube"]
         assert d.at == len(d.stages) and d.who == "done"
-        assert d.targets[0].text == "已公開"
+        assert d.targets[0].text == "已發布"
 
     def test_later_evidence_covers_a_missing_packaging_record(self, episode, vault):
         """舊集數沒有 approval.json，但影片早就上傳了——不能說它卡在標題封面。"""
@@ -207,7 +207,7 @@ class TestHighlights:
         assert (long.title, long.stages[long.at], long.who) == ("夫妻創業", "製作・看片", "me")
         s1 = items["short:punch-S1"]
         assert s1.title == "背對背砍怪" and s1.meta == "punch-S1 · 1:48"
-        assert [t.text for t in s1.targets] == ["已上線", "已上傳", "超過 60 秒・不發"]
+        assert [t.text for t in s1.targets] == ["已發布", "已上傳", "超過 60 秒・不發"]
         assert (s1.stages[s1.at], s1.who) == ("發布", "me")  # FB 不算，IG 還在發
         assert items["short:value-S2"].title == "value-S2"  # winners 沒寫標題就用 cut id
 
@@ -268,7 +268,7 @@ class TestCarousel:
         )
         d = _collect(episode, carousel_lookup=lambda _ep: item)["carousel"]
         assert d.who == "done" and d.at == len(d.stages)
-        assert [t.text for t in d.targets] == ["已上線", "已上線", "手動"]
+        assert [t.text for t in d.targets] == ["已發布", "已發布", "手動"]
 
     def test_approved_without_job_asks_you_to_create_one(self, episode):
         self._rendered(episode, "approved")

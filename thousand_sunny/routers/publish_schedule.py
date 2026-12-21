@@ -1,7 +1,8 @@
 """發布排程頁：單集或全部集數，條列或月曆（修修 2026-12-21）。
 
-資料怎麼來見 ``thousand_sunny/publish_schedule.py``。這一版只讀：時間只顯示、不能改，
-排時間與到點發布是下一步。
+``/bridge/publish`` 就是這一頁（PUBLISH 只留一個入口）；舊的 ``/bridge/publish/schedule``
+導回來。資料怎麼來見 ``thousand_sunny/publish_schedule.py``。這一版只讀：時間只顯示、
+不能改，排時間還在發布月曆，下一步搬進來。
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from shared.publish_calendar import parse_month, shift_month, short_due_worker_h
 from thousand_sunny import episode_deliverables as ed
 from thousand_sunny import publish_schedule as ps
 from thousand_sunny.auth import check_auth
+from thousand_sunny.episode_bar import build as build_episode_bar
 
 page_router = APIRouter(prefix="/bridge/publish", tags=["bridge-publish-schedule"])
 _templates = Jinja2Templates(
@@ -45,9 +47,17 @@ def _asset_version() -> str:
 
 
 def schedule_url(ep: str, view: str, month: date) -> str:
-    return "/bridge/publish/schedule?" + urlencode(
+    return "/bridge/publish?" + urlencode(
         {"ep": ep, "view": view, "month": month.strftime("%Y-%m")}
     )
+
+
+def calendar_url(ep: str, month: date) -> str:
+    """排時間還在發布月曆（下一步搬進來後拿掉）。"""
+    params = {"month": month.strftime("%Y-%m")}
+    if ep != "all":
+        params["episode"] = ep
+    return "/bridge/publish/calendar?" + urlencode(params)
 
 
 def _shift(month: date, offset: int) -> Optional[date]:
@@ -57,7 +67,14 @@ def _shift(month: date, offset: int) -> Optional[date]:
         return None
 
 
-@page_router.get("/schedule", response_class=HTMLResponse, response_model=None)
+@page_router.get("/schedule", response_model=None)
+def old_schedule_url(request: Request) -> RedirectResponse:
+    """發布排程原本在這裡；現在 ``/bridge/publish`` 就是它。"""
+    query = request.url.query
+    return RedirectResponse("/bridge/publish" + (f"?{query}" if query else ""), status_code=303)
+
+
+@page_router.get("", response_class=HTMLResponse, response_model=None)
 def publish_schedule_page(
     request: Request,
     ep: str = "all",
@@ -81,9 +98,12 @@ def publish_schedule_page(
     today = now.astimezone(ps.TAIPEI).date()
     root = ed.episodes_root()
     no_root = root is None or not root.is_dir()
-    episodes = () if no_root else ps.build(root, get_vault_path(), now=now)
+    episodes = ps.build(None if no_root else root, get_vault_path(), now=now)
     if ep != "all" and ep not in {e.episode for e in episodes}:
-        raise HTTPException(status_code=404, detail="找不到這一集（要先在專案頁連好集數資料夾）")
+        raise HTTPException(
+            status_code=404,
+            detail="找不到這一集：沒有專案連到這個集數資料夾，資料庫裡也沒有它的成品",
+        )
 
     selected = [e for e in episodes if ep == "all" or e.episode == ep]
     posts = [p for e in selected for p in e.posts]
@@ -126,6 +146,8 @@ def publish_schedule_page(
             "previous_url": url(month_=previous_month) if previous_month else None,
             "next_url": url(month_=next_month) if next_month else None,
             "url": url,
+            "calendar_url": calendar_url(ep, month_start),
+            "ebar": build_episode_bar(ep, "publish") if ep != "all" else None,
             "weekdays": "一二三四五六日",
             "due_warning": due_warning,
             "worker_state": _WORKER_STATE.get(worker.state, worker.state),

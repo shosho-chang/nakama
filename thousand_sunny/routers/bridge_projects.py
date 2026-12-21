@@ -69,6 +69,7 @@ from shared.weekly_writer import (
 )
 from thousand_sunny import episode_deliverables
 from thousand_sunny.auth import check_auth
+from thousand_sunny.episode_bar import build as build_episode_bar
 
 logger = get_logger("nakama.web.bridge_projects")
 
@@ -494,6 +495,11 @@ async def project_detail(
         request,
         "projects/detail.html",
         {
+            "ebar": (
+                build_episode_bar(entry.episode, None, vault=vault, items=deliverables.items)
+                if entry.episode and deliverables is not None
+                else None
+            ),
             "p": view,
             "episode": entry.episode,
             "show_deliverables": show_deliverables,

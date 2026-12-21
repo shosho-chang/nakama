@@ -13,7 +13,8 @@
                      IG 圖卡發布工作的 anchor 或實際發布時間；Spotify 與 FB 貼文沒有
                      API，用你在 Bridge 按「已發布」時記下的時間
 還沒選段的精華       照「三長三短」（podcast-pipeline S8F 的派工數）各先列 3 支
-哪些集數             有連到集數資料夾（``episode:``）、還沒封存的專案，資料夾要真的存在
+哪些集數             ``episode_list()``：連到集數資料夾（``episode:``）、還沒封存的專案，
+                     加上資料庫裡有成品的集數。資料夾已經不在的舊集數只列它的成品
 ==================  ====================================================================
 
 這一版只讀：排時間與到點發布是下一步，這裡不寫入任何東西。
@@ -23,7 +24,7 @@ from __future__ import annotations
 
 import calendar as _calendar
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -110,6 +111,7 @@ class Post:
     href: Optional[str] = None
     at: Optional[datetime] = None  # 台北時間
     basis: Optional[str] = None  # "scheduled" | "published"
+    detail: Optional[str] = None  # 有成品（Release）的：它的單支發布頁
 
     @property
     def done(self) -> bool:
@@ -190,6 +192,132 @@ def linked_episodes(vault: Optional[Path], root: Optional[Path]) -> list[str]:
         if ed.resolve_episode_dir(root, entry.episode) is not None:
             out.add(entry.episode)
     return sorted(out, reverse=True)
+
+
+def _all_releases() -> list[dict[str, Any]]:
+    from shared.release_store import list_releases
+
+    try:
+        return list_releases()
+    except Exception:  # 資料庫讀不到就只列專案的集數，不讓整頁掛掉
+        logger.exception("讀成品清單失敗")
+        return []
+
+
+def episode_list(
+    vault: Optional[Path],
+    root: Optional[Path],
+    releases: Optional[list[dict[str, Any]]] = None,
+) -> list[str]:
+    """一份集數名單（修修 2026-12-21：「這幾個頁面應該是要審核、要整合的」）。
+
+    連到專案的集數資料夾，加上資料庫裡有成品的集數——舊的發布審核清單是後者、排程是
+    前者，兩邊只重疊 4 集。新的在前。
+    """
+    names = set(linked_episodes(vault, root))
+    if releases is None:
+        releases = _all_releases()
+    names.update(str(r["episode"]) for r in releases if r.get("episode"))
+    return sorted(names, reverse=True)
+
+
+def _release_posts(
+    ep: str,
+    releases: list[dict[str, Any]],
+    *,
+    now: datetime,
+    release_lookup: Callable[[str, str], Optional[dict]],
+    anchor_lookup: Callable[[str, str], Optional[datetime]],
+    numbered: bool = True,
+) -> list[dict[str, Any]]:
+    """資料夾已經不在的舊集數：只剩資料庫裡的成品，一支一則。
+
+    ``numbered=False``：資料夾還在、但產出清單沒列到的成品（不在選段結果裡），
+    只是補上，不編「第幾支／共幾支」。
+    """
+    full = [r for r in releases if r.get("cut_id") == FULL_CUT_ID]
+    longs = [r for r in releases if r.get("format") == "long" and r.get("cut_id") != FULL_CUT_ID]
+    shorts = [r for r in releases if r.get("format") == "short"]
+    out: list[dict[str, Any]] = []
+    for kind, group in (("full", full), ("long", longs), ("short", shorts)):
+        for n, summary in enumerate(group, start=1):
+            cut_id = str(summary["cut_id"])
+            release = release_lookup(ep, cut_id)
+            if release is None:
+                continue
+            youtube = ed._youtube_target(release)
+            title = str((youtube or {}).get("title") or release.get("work_title") or cut_id)
+            if kind == "short":
+                state = ed.short_release_state(
+                    release, now, lambda cut=cut_id: anchor_lookup(ep, cut)
+                )
+                targets, who, action = state.targets, state.who, state.action
+            else:
+                targets = (ed._youtube_text(youtube, now),)
+                _, _, who, action = ed._youtube_stage(youtube, now)
+            if kind == "full":
+                kicker = short = "完整節目"
+                key = "full-youtube"
+            else:
+                name = "長精華" if kind == "long" else "直式短片"
+                short = "長精華" if kind == "long" else "短片"
+                if numbered:
+                    kicker = f"{name} · {n}/{len(group)}"
+                    short = f"{short} {n}/{len(group)}"
+                else:
+                    kicker = f"{name} · {cut_id}"
+                key = f"{kind}:{cut_id}"
+            out.append(
+                {
+                    "episode": ep,
+                    "episode_name": display_name(ep),
+                    "platforms": tuple(Platform(t.label, t.text, t.tone) for t in targets),
+                    "who": who,
+                    "who_label": ed.WHO_LABEL[who],
+                    "action": action,
+                    "href": ed._publish_href(ep, cut_id),
+                    "key": key,
+                    "kicker": kicker,
+                    "title": title,
+                    "placeholder": False,
+                    "short_title": short,
+                }
+            )
+    return out
+
+
+_APPROVE = ("核准上傳", "核准發布")
+
+
+def missing_for_upload(release: dict[str, Any], vault: Optional[Path]) -> list[str]:
+    """這支成品還缺什麼才能核准上傳（原本「一集之內有哪些成品」那一頁的「還缺：…」，
+    修修 2026-09-16 要的：「為什麼這支還不能發」）。
+
+    跟單支發布頁的按鈕同一組條件：成品檔要在、標題與描述要填；長片另外要封面
+    （短片沒有封面是正常的）。
+    """
+    youtube = ed._youtube_target(release) or {}
+    missing: list[str] = []
+    file_path = release.get("file_path")
+    if not file_path or not Path(str(file_path)).exists():
+        missing.append("成品檔")
+    if not youtube.get("title"):
+        missing.append("標題")
+    if not youtube.get("description"):
+        missing.append("描述")
+    if release.get("format") == "long":
+        thumb = youtube.get("thumbnail_path")
+        if not thumb or vault is None or not (vault / str(thumb)).exists():
+            missing.append("封面")
+    return missing
+
+
+def _release_cut(key: str) -> Optional[str]:
+    if key == "full-youtube":
+        return FULL_CUT_ID
+    if key.startswith(("long:", "short:")):
+        return key.split(":", 1)[1]
+    return None
 
 
 def _fb_first_line(episode_dir: Path) -> str:
@@ -348,6 +476,25 @@ def _time_of(
     return item.calendar_at.astimezone(TAIPEI), item.date_basis
 
 
+def _with_release(
+    post: Post,
+    releases: dict[tuple[str, str], Any],
+    lookup: Callable[[str, str], Optional[dict]],
+    vault: Optional[Path],
+) -> Post:
+    """有成品的那幾則：標題連到單支發布頁；還不能核准的，下一步寫出還缺什麼。"""
+    cut_id = _release_cut(post.key)
+    if cut_id is None or (post.episode, cut_id) not in releases:
+        return post
+    changes: dict[str, Any] = {"detail": ed._publish_href(post.episode, cut_id)}
+    if post.who == ed.YOU and post.action in _APPROVE:
+        release = lookup(post.episode, cut_id)
+        missing = missing_for_upload(release, vault) if release else []
+        if missing:
+            changes["action"] = "還缺：" + "、".join(missing)
+    return replace(post, **changes)
+
+
 def build(
     root: Optional[Path],
     vault: Optional[Path],
@@ -357,22 +504,46 @@ def build(
     calendar_items: Optional[tuple[Any, ...]] = None,
     release_lookup: Optional[Callable[[str, str], Optional[dict]]] = None,
     anchor_lookup: Optional[Callable[[str, str], Optional[datetime]]] = None,
+    release_rows: Optional[list[dict[str, Any]]] = None,
 ) -> tuple[EpisodeSchedule, ...]:
-    """每一集的發布排程。``episodes``／``calendar_items``／``*_lookup`` 給測試用。"""
-    if root is None or not root.is_dir():
-        return ()
+    """每一集的發布排程。``episodes``／``calendar_items``／``*_lookup``／``release_rows``
+    給測試用。"""
+    # 讀不到集數資料夾（沒設 PODCAST_EPISODES_ROOT、G 槽沒接）時照樣列資料庫裡的成品——
+    # 舊的發布審核清單只靠資料庫也看得到
+    if root is not None and not root.is_dir():
+        root = None
     now = (now or datetime.now(UTC)).astimezone(TAIPEI)
+    if release_rows is None:
+        release_rows = _all_releases()
     if episodes is None:
-        episodes = linked_episodes(vault, root)
+        episodes = episode_list(vault, root, release_rows)
     if calendar_items is None:
         from shared.publish_calendar import build_publish_calendar
 
         calendar_items = build_publish_calendar(root, now=now).items
     releases, carousels = _calendar_times(calendar_items)
+    lookup = release_lookup or ed._default_release
     out: list[EpisodeSchedule] = []
     for ep in episodes:
-        episode_dir = ed.resolve_episode_dir(root, ep)
+        episode_dir = ed.resolve_episode_dir(root, ep) if root is not None else None
         if episode_dir is None:
+            rows = [r for r in release_rows if r.get("episode") == ep]
+            if not rows:
+                continue
+            raws = _release_posts(
+                ep,
+                rows,
+                now=now,
+                release_lookup=lookup,
+                anchor_lookup=anchor_lookup or ed._default_anchor,
+            )
+            posts = []
+            for raw in raws:
+                at, basis = _time_of(raw, {}, releases, carousels)
+                posts.append(
+                    _with_release(Post(**raw, at=at, basis=basis), releases, lookup, vault)
+                )
+            out.append(EpisodeSchedule(ep, display_name(ep), recorded_date(ep), tuple(posts)))
             continue
         try:
             result = ed.collect(
@@ -392,10 +563,34 @@ def build(
             )
             continue
         marks = ed.read_marks(episode_dir)
+        raws = _posts_of(ep, episode_dir, result.items)
+        # 資料庫裡有、產出清單卻沒列到的成品（不在選段結果裡）也要列——舊的發布審核清單
+        # 列得到它們，合併成一頁之後不能少
+        listed = {raw["key"] for raw in raws}
+        extra = [
+            r
+            for r in release_rows
+            if r.get("episode") == ep
+            and (
+                "full-youtube"
+                if r.get("cut_id") == FULL_CUT_ID
+                else f"{r.get('format')}:{r.get('cut_id')}"
+            )
+            not in listed
+        ]
+        if extra:
+            raws += _release_posts(
+                ep,
+                extra,
+                now=now,
+                release_lookup=lookup,
+                anchor_lookup=anchor_lookup or ed._default_anchor,
+                numbered=False,
+            )
         posts = []
-        for raw in _posts_of(ep, episode_dir, result.items):
+        for raw in raws:
             at, basis = _time_of(raw, marks, releases, carousels)
-            posts.append(Post(**raw, at=at, basis=basis))
+            posts.append(_with_release(Post(**raw, at=at, basis=basis), releases, lookup, vault))
         out.append(
             EpisodeSchedule(ep, display_name(ep), recorded_date(ep), tuple(posts), result.error)
         )

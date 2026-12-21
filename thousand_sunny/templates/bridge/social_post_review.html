@@ -20,11 +20,14 @@
 <body class="sho bridge-page bridge-page--scroll">
   {% from "_chassis_nav.html" import chassis_nav %}
   {{ chassis_nav(nav_active='projects') }}
+  {% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
 
   <main class="pjd-main">
   <section class="pjd-screen spr" data-spr{{ ' data-spr-unsaved' if unsaved is not none }}>
 
+    {% if not ebar %}
     <p class="pjd-crumb sho-mono"><a class="sho-lk" href="{{ back_href }}">← {{ back_label }}</a></p>
+    {% endif %}
 
     {% if error_msg %}<div class="pjd-toast" role="alert">⚠ {{ error_msg }}</div>{% endif %}
     {% if saved_msg %}<div class="pjd-toast pjd-toast--ok" role="status">✓ {{ saved_msg }}</div>{% endif %}

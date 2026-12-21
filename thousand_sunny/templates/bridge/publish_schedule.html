@@ -9,7 +9,7 @@
   <span class="ps-time">{% if p.at %}{% if with_date %}<small>{{ p.at.month }}/{{ p.at.day }}</small>{% endif %}{{ p.at.strftime('%H:%M') }}{% endif %}</span>
   <div class="ps-what">
     <div class="ps-k">{% if show_ep %}<span class="ps-epn">{{ p.episode_name }}</span> · {% endif %}{{ p.kicker }}</div>
-    <div class="ps-t{% if p.placeholder %} is-dim{% endif %}">{{ p.title }}</div>
+    {% if p.detail %}<a class="ps-t" href="{{ p.detail }}">{{ p.title }}</a>{% else %}<div class="ps-t{% if p.placeholder %} is-dim{% endif %}">{{ p.title }}</div>{% endif %}
   </div>
   <div class="ps-pl">
     {%- for x in p.platforms %}<span>{{ x.name }}<em class="ps-tone--{{ x.tone }}">{{ x.text }}</em></span>{% endfor -%}
@@ -42,16 +42,11 @@
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
 {{ chassis_nav(nav_active='publish') }}
+{% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
 {% set show_ep = ep == 'all' %}
 
 <main class="ps-main">
 <div class="ps-screen">
-  {% from "_breadcrumb.html" import breadcrumb %}
-  {{ breadcrumb([
-    {"label": "PUBLISH · 發布審核", "href": "/bridge/publish", "is_current": false},
-    {"label": "SCHEDULE · 發布排程", "href": none, "is_current": true},
-  ]) }}
-
   <div class="ps-bar">
     <nav class="ps-eps" aria-label="集數">
       <a class="ps-tab ps-tab--all" href="{{ url(ep_='all') }}"{% if ep == 'all' %} aria-current="page"{% endif %}>全部集數</a>
@@ -67,14 +62,17 @@
   </div>
 
   {% if no_root %}
-  <p class="ps-note">{{ no_root_error }}</p>
-  {% elif not episodes %}
-  <p class="ps-note">還沒有連到集數資料夾的 podcast 專案。</p>
+  <p class="ps-health"><b>讀不到</b>{{ no_root_error }}只列得出資料庫裡的成品。</p>
+  {% endif %}
+  {% if not episodes %}
+  <p class="ps-note">還沒有任何一集：沒有專案連到集數資料夾，資料庫裡也沒有成品。</p>
   {% else %}
 
   <header class="ps-head">
     <h1>{{ current.name if current else '全部集數' }}</h1>
     <span class="ps-sub">{% if current %}{% if current.recorded %}{{ current.recorded.isoformat() }} 錄音{% endif %}{% else %}{{ episodes | length }} 集{% endif %}</span>
+    {#- 排時間還在發布月曆；下一步把排時間搬進這一頁後拿掉 #}
+    <a class="ps-cal" href="{{ calendar_url }}">排時間{{ ARROW }}</a>
   </header>
 
   <div class="ps-meta">

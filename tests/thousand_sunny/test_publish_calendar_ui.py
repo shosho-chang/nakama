@@ -4,17 +4,20 @@ ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = (ROOT / "thousand_sunny/templates/bridge/publish_calendar.html").read_text(
     encoding="utf-8"
 )
-LIST_TEMPLATE = (ROOT / "thousand_sunny/templates/bridge/publish_list.html").read_text(
+SCHEDULE_TEMPLATE = (ROOT / "thousand_sunny/templates/bridge/publish_schedule.html").read_text(
     encoding="utf-8"
 )
+SCHEDULE_ROUTER = (ROOT / "thousand_sunny/routers/publish_schedule.py").read_text(encoding="utf-8")
 CSS = (ROOT / "thousand_sunny/static/shosho/publish-calendar.css").read_text(encoding="utf-8")
 ROUTER = (ROOT / "thousand_sunny/routers/publish_calendar.py").read_text(encoding="utf-8")
 DOMAIN = (ROOT / "shared/publish_calendar.py").read_text(encoding="utf-8")
 
 
 def test_publish_surfaces_have_bidirectional_calendar_navigation_and_active_state() -> None:
-    assert 'href="/bridge/publish/calendar"' in LIST_TEMPLATE
-    assert 'href="/bridge/publish" aria-current="page"' in LIST_TEMPLATE
+    # 發布排程（/bridge/publish）→ 月曆排時間；月曆 → 回發布排程
+    assert 'href="{{ calendar_url }}"' in SCHEDULE_TEMPLATE
+    assert '"/bridge/publish/calendar?"' in SCHEDULE_ROUTER
+    assert ">發布排程</a>" in TEMPLATE
     assert 'aria-label="發布檢視"' in TEMPLATE
     assert 'aria-current="page">發布月曆' in TEMPLATE
 
