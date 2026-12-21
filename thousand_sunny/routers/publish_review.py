@@ -38,6 +38,7 @@ from shared.release_store import get_release, update_target
 from shared.tight_srt import latest_tight_srt, srt_to_vtt
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
+from thousand_sunny.episode_bar import here_of
 from thousand_sunny.publish_schedule import TAIPEI as _TAIPEI
 from thousand_sunny.publish_schedule import planned_for_cut
 
@@ -375,11 +376,7 @@ def publish_cut(
         request,
         "publish_cut.html",
         {
-            "ebar": build_episode_bar(
-                episode,
-                "publish",
-                anchor="full-youtube" if cut_id == FULL_CUT_ID else f"{rel['format']}:{cut_id}",
-            ),
+            "ebar": build_episode_bar(episode, here_of(request)),
             "rel": rel,
             "t": t,
             "subs_name": subs.name if subs else None,
