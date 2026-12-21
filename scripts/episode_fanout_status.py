@@ -23,6 +23,8 @@ sys.stdout.reconfigure(encoding="utf-8")
 from shared.config import get_db_path  # noqa: E402
 from shared.export_paths import FULL_CUT_ID, export_media_path, is_exported  # noqa: E402
 from shared.highlight_shortlist import winners_path  # noqa: E402
+from thousand_sunny import social_post_review as spr  # noqa: E402
+from thousand_sunny.episode_deliverables import post_final  # noqa: E402
 
 OK, PENDING, BAD = "✅", "⬜", "❌"
 
@@ -99,6 +101,50 @@ def _full_export_hint(episode_dir: Path) -> str:
     )
 
 
+FB_POST_DISPATCH = (
+    "【平行】FB 宣傳貼文（social-brief → social-post；主軸從片頭講稿取，不問他，做到審核頁）"
+)
+
+
+def _fb_post(episode_dir: Path) -> str | None:
+    """FB 宣傳貼文還沒寫出來就回要派的那一行；草稿已經在審核頁上就回 None。
+
+    這條線封存後就能跑，跟 miners、packaging 都沒有先後關係，而且全程不需要他
+    （修修 2026-12-19）。所以只看草稿在不在，不看他定稿、發布了沒有——那是他在審核頁上的事。
+    """
+    return None if (episode_dir / "repurpose" / "fb.md").is_file() else FB_POST_DISPATCH
+
+
+CAROUSEL_DISPATCH = (
+    "【平行】carousel 文案（skills/ig-cards：從定稿的 FB 貼文 repurpose/.final/fb.md 做，"
+    "三個盲審 lens 到收斂）"
+)
+
+
+def _carousel(episode_dir: Path) -> tuple[str, str | None]:
+    """（狀態那一行, 要派的那一行或 None）。
+
+    Carousel 從他定稿的 FB 貼文做（修修 2026-12-20：「Carousel 就等我看過貼文再做」），
+    所以貼文沒定稿就不派——派了會建在他還沒看過的文字上，他一改就整套重來。
+    """
+    carousel = _load(episode_dir / "ig-carousel" / "current.json")
+    if carousel:
+        return f"{OK} carousel　{carousel.get('revision')}", None
+    if post_final(episode_dir):
+        return f"{PENDING} carousel　還沒做（貼文已定稿）", CAROUSEL_DISPATCH
+    return f"{PENDING} carousel　等貼文定稿（他在審核頁按定稿之後才做）", None
+
+
+def _fb_post_status(episode_dir: Path) -> str:
+    if not (episode_dir / "repurpose" / "fb.md").is_file():
+        return f"{PENDING} FB 貼文　還沒寫"
+    if post_final(episode_dir):
+        return f"{OK} FB 貼文　已定稿"
+    if spr.final_state(episode_dir) == spr.CHANGED:
+        return f"{PENDING} FB 貼文　定稿後改過，等他再按一次定稿"
+    return f"{PENDING} FB 貼文　草稿在審核頁，等他定稿"
+
+
 def report(episode_dir: Path) -> int:
     hl = episode_dir / "highlights"
     episode_id = episode_dir.name
@@ -121,6 +167,8 @@ def report(episode_dir: Path) -> int:
         if not is_exported(episode_dir, FULL_CUT_ID):
             print(_full_export_hint(episode_dir))
         print("【平行】完整版 packaging：title-brainstorm → thumbnail-brainstorm")
+        if fb_post := _fb_post(episode_dir):
+            print(fb_post)
         return 0
     print(f"{OK} 候選開採　" + "、".join(f"{k} {v} 支" for k, v in sorted(counts.items())))
 
@@ -201,12 +249,14 @@ def report(episode_dir: Path) -> int:
             if need_cover and titles == want_titles and packages < 3:
                 dispatch.append(f"[序列] thumbnail-brainstorm {cut_id}（封面 3 個包）")
 
-    carousel = _load(episode_dir / "ig-carousel" / "current.json")
+    status, carousel = _carousel(episode_dir)
+    print(f"\n{status}")
     if carousel:
-        print(f"\n{OK} carousel　{carousel.get('revision')}")
-    else:
-        print(f"\n{PENDING} carousel　還沒做")
-        dispatch.append("【平行】carousel 文案（skills/ig-cards，三個盲審 lens 到收斂）")
+        dispatch.append(carousel)
+
+    print(_fb_post_status(episode_dir))
+    if fb_post := _fb_post(episode_dir):
+        dispatch.append(fb_post)
 
     print("\n## 下一步")
     if dispatch:

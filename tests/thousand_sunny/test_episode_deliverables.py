@@ -15,6 +15,7 @@ import pytest
 
 from shared import release_store
 from thousand_sunny import episode_deliverables as ed
+from thousand_sunny import social_post_review as spr
 
 NOW = datetime(2026, 12, 5, 4, 0, tzinfo=UTC)  # 12/05 12:00 台北
 EP = "20261128 毛巾"
@@ -246,6 +247,16 @@ class TestCarousel:
         assert (d.at, d.who, d.note) == (0, "idle", "缺 transcript_prose.md")
         assert d.href is None
 
+    def test_copy_waits_for_the_final_post(self, episode):
+        """修修 2026-12-20：「Carousel 就等我看過貼文再做」——文案從定稿的 FB 貼文做。"""
+        _write(episode / "transcript_prose.md")
+        _write(episode / "repurpose" / "fb.md", "貼文")
+        d = _collect(episode)["carousel"]
+        assert (d.stages[d.at], d.who, d.action) == ("文案", "wait", "等貼文定稿")
+        spr.finalize(episode)
+        d = _collect(episode)["carousel"]
+        assert (d.stages[d.at], d.who, d.action) == ("文案", "idle", "")
+
     def test_rendered_waits_for_your_review(self, episode):
         self._rendered(episode, None)
         d = _collect(episode)["carousel"]
@@ -283,8 +294,35 @@ class TestFbPost:
         _write(episode / "social_brief.md")
         _write(episode / "repurpose" / "fb.md")
         d = _collect(episode)["fb-post"]
-        assert (d.stages[d.at], d.who, d.mark) == ("發布", "you", "fb_post")
+        assert (d.stages[d.at], d.who, d.action, d.mark) == (
+            "定稿",
+            "you",
+            "看草稿、定稿",
+            "fb_post",
+        )
         assert d.href == "/bridge/social-post/20261128%20%E6%AF%9B%E5%B7%BE" and d.note == ""
+
+    def test_final_moves_it_to_publishing_until_the_text_changes(self, episode):
+        _write(episode / "transcript_prose.md")
+        _write(episode / "social_brief.md")
+        _write(episode / "repurpose" / "fb.md", "第一版")
+        spr.finalize(episode)
+        d = _collect(episode)["fb-post"]
+        assert (d.stages[d.at], d.who, d.action) == ("發布", "you", "發布")
+        assert ed.post_final(episode)
+        _write(episode / "repurpose" / "fb.md", "定稿後又改了一個字")
+        d = _collect(episode)["fb-post"]
+        assert (d.stages[d.at], d.note) == ("定稿", "定稿後改過")
+        assert not ed.post_final(episode)
+
+    def test_publishing_also_finalizes(self, episode):
+        _write(episode / "repurpose" / "fb.md", "發出去的那一版")
+        ed.write_mark(episode, "fb_post", True, now=NOW)
+        assert (episode / spr.FINAL_PATH).read_text(encoding="utf-8") == "發出去的那一版"
+        assert ed.post_final(episode)
+        # 取消標記不刪定稿：定稿是他看過的那一版，跟有沒有發出去無關
+        ed.write_mark(episode, "fb_post", False)
+        assert ed.post_final(episode)
 
     def test_review_page_is_linked_once_there_is_something_to_read(self, episode):
         # 只有逐字稿：審核頁是空的，不給連結

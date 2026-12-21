@@ -185,20 +185,18 @@ phases:
         - Renee
       - t: 長＋短 shortlist → Vault 選段報告
         s: run_cut_shortlist.py
-    - dashed: true
-      join: false
+    - join: false
       weight: 0.85
       items:
       - t: 人讀逐字稿（圖卡也只吃這份）
         s: run_transcript_prose.py
         lane: 社群文字線
-      - t: 社群企劃三輪討論
+      - t: 社群企劃：主軸取自片頭講稿
         s: /social-brief
-        k: hum
-      - t: FB 宣傳貼文 → fb.md
+      - t: FB 宣傳貼文 → 審核頁
         s: /social-post
-        st: 沒接進派工：盤點清單沒有這條線
-        sc: m
+        st: 12/19 接進派工；新流程還沒有集數跑過
+        sc: w
   - t: 停點 1：挑選段（長短各幾支都行）
     s: run_cut_shortlist.py --pick
     k: gate
@@ -355,7 +353,7 @@ phases:
         s: /bridge/social-post
         k: hum
         lane: FB 宣傳貼文
-        st: 審核頁有、只有毛巾一集走到這裡（還沒發布）；發布手貼
+        st: 審核頁有、只有毛巾一集走到這裡（還沒發布）；要發的圖在同一頁選（12/12 加，還沒有集數用過）；發布手貼
         sc: w
 progress:
 - key: live
@@ -426,7 +424,7 @@ progress:
     evidence: 只有呂冠緯（r008）、李海碩（r004）兩集做過、文案已收斂，但沒有核准紀錄、沒有 publish job；10 月後的集數沒做。
   - stage: S8
     name: 社群文字線：/social-brief、/social-post
-    evidence: 7/29 之後停用到 12 月。12/06 加了 Bridge 審核頁（/bridge/social-post/<集數>：讀草稿、改、看修改紀錄、複製、標記已發布）；12/11–12 毛巾一集第一次從逐字稿走到審核頁，貼文改回修修第一人稱、兩份手冊重寫成一套方法，草稿還沒發布。只走過這一集；派工清單 episode_fanout_status.py 沒有這條線。
+    evidence: 7/29 之後停用到 12 月。12/06 加了 Bridge 審核頁（/bridge/social-post/<集數>：讀草稿、改、看修改紀錄、複製、標記已發布）與貼文封面調整頁（/bridge/social-cover/<集數>：拖曳、縮放、改內容後桌機出 1080×1080）；12/12 審核頁加圖片區（podcast 封面、方形封面、合照上傳、從成片截圖；選要發哪幾張、排順序、打包下載），還沒有集數真的用過；12/11–12 毛巾一集第一次從逐字稿走到審核頁，貼文改回修修第一人稱、兩份手冊重寫成一套方法，草稿還沒發布。只走過這一集，封面調整頁還沒有集數真的用過。12/19 改成零介入：主軸從修修的片頭講稿取、封存後自動派（派工清單 episode_fanout_status.py 已列這條線）、圖片區自動帶出修修與來賓各三張原始機位的全圖；新流程還沒有集數跑過。
   - stage: S10
     name: 章節＋描述
     evidence: 完整版從 11/27 楊智鈞才開始有章節＋描述（楊智鈞、毛巾兩集）；更早的完整版 Release 都沒有描述。

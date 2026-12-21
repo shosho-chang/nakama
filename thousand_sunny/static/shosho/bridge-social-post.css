@@ -136,3 +136,211 @@ body.sho .spr-modal .modal-body input[type="text"]:focus-visible { outline: none
   body.sho .spr-diff { padding: 16px 0 16px 20px; }
   body.sho .spr-sec-b td:first-child { min-width: 7rem; }
 }
+
+/* ══ 圖片區（修修 2026-12-12）════════════════════════════════════════════════════
+   上排要發的（數字＝發文順序），下排沒選的；兩排用髮絲線隔開，圖不包卡片。
+   圖一律同高（--h），寬度照比例（JS 給 --ar＝寬÷高），橫的封面跟直的合照排在一起才不會參差。 */
+body.sho .spr-imgs { --h: 132px; margin: 40px 0 0; }
+body.sho .spr-imgs-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap;
+  padding-bottom: 12px;
+}
+body.sho .spr-imgs-head > .sho-kicker { margin: 0; }
+body.sho .spr-imgs-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+body.sho .spr-imgs-acts .sho-btn { text-decoration: none; }
+body.sho .spr-imgs-acts .sho-btn:disabled,
+body.sho .spr-imgs-acts .sho-btn[aria-disabled="true"] {
+  background: transparent; border-color: var(--sho-line); color: var(--sho-muted); cursor: default;
+}
+body.sho .spr-imgs-msg { margin: 0 0 12px; font-size: 12.5px; line-height: 1.6; color: var(--sho-warning); }
+
+body.sho .spr-imgs-row {
+  display: flex; flex-wrap: wrap; gap: 18px 16px; align-items: flex-start;
+  margin: 0; padding: 16px 0; list-style: none; border-top: 1px solid var(--sho-line);
+}
+body.sho .spr-imgs-row--off { border-bottom: 1px solid var(--sho-line); }
+body.sho .spr-imgs-none { align-self: center; min-height: 44px; display: flex; align-items: center; font-size: 13px; color: var(--sho-muted); }
+
+body.sho .spr-img { position: relative; width: calc(var(--h) * var(--ar, 1)); display: grid; gap: 6px; }
+body.sho .spr-img-pic {
+  display: block; height: var(--h); overflow: hidden; cursor: zoom-in;
+  border: 1px solid var(--sho-line); background: var(--sho-bg-2);
+}
+body.sho .spr-img-pic img {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+  transition: opacity var(--sho-t-fast) var(--sho-ease);
+}
+body.sho .spr-img-pic:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+body.sho .spr-imgs-row--off .spr-img-pic img { opacity: 0.6; }
+body.sho .spr-imgs-row--off .spr-img:hover .spr-img-pic img,
+body.sho .spr-imgs-row--off .spr-img:focus-within .spr-img-pic img { opacity: 1; }
+
+/* 右上角的圈：空心＝沒選，橘底數字＝發文順序 */
+body.sho .spr-img-pick {
+  position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; padding: 0;
+  display: grid; place-items: center; cursor: pointer; border-radius: 50%;
+  border: 1.5px solid var(--sho-line-2); background: color-mix(in oklch, var(--sho-bg) 88%, transparent);
+  font-family: var(--sho-font-mono); font-size: 11px; font-weight: 700; line-height: 1;
+  font-variant-numeric: tabular-nums; color: var(--sho-on-accent);
+}
+body.sho .spr-img-pick:hover { border-color: var(--sho-accent); }
+body.sho .spr-img-pick[aria-pressed="true"] { background: var(--sho-accent); border-color: var(--sho-accent); }
+body.sho .spr-img-pick:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+
+/* 圖下緣的小工具：前移、後移、移除。滑鼠在圖上或鍵盤走到才出現；沒有滑鼠的裝置一直在 */
+body.sho .spr-img-tools { position: absolute; left: 6px; top: calc(var(--h) - 28px); display: flex; gap: 4px; }
+body.sho .spr-tool {
+  position: relative; width: 22px; height: 22px; padding: 0; cursor: pointer;
+  border: 1px solid var(--sho-line-2); border-radius: var(--sho-r-1);
+  background: var(--sho-bg); color: var(--sho-text-2);
+}
+body.sho .spr-tool:hover { border-color: var(--sho-accent); color: var(--sho-accent); }
+body.sho .spr-tool:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+body.sho .spr-tool::before, body.sho .spr-tool--del::after { content: ""; position: absolute; }
+body.sho .spr-tool--prev::before, body.sho .spr-tool--next::before {
+  top: 7px; width: 6px; height: 6px; border-top: 1.5px solid currentColor; border-left: 1.5px solid currentColor;
+}
+body.sho .spr-tool--prev::before { left: 8px; transform: rotate(-45deg); }
+body.sho .spr-tool--next::before { left: 5px; transform: rotate(135deg); }
+body.sho .spr-tool--del::before, body.sho .spr-tool--del::after {
+  left: 5px; top: 9.5px; width: 10px; border-top: 1.5px solid currentColor; transform: rotate(45deg);
+}
+body.sho .spr-tool--del::after { transform: rotate(-45deg); }
+body.sho .spr-tool--del:hover { border-color: var(--sho-error); color: var(--sho-error); }
+@media (hover: hover) {
+  body.sho .spr-img-tools { opacity: 0; transition: opacity var(--sho-t-fast) var(--sho-ease); }
+  body.sho .spr-img:hover .spr-img-tools, body.sho .spr-img:focus-within .spr-img-tools { opacity: 1; }
+}
+
+body.sho .spr-img-cap {
+  margin: 0; display: flex; gap: 6px; align-items: baseline; min-width: 0;
+  font-size: 12px; line-height: 1.4; color: var(--sho-text);
+}
+body.sho .spr-img-cap b { font-weight: 600; white-space: nowrap; }
+body.sho .spr-img-cap span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--sho-font-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--sho-muted);
+}
+body.sho .spr-imgs-row--off .spr-img-cap b { color: var(--sho-text-2); }
+
+/* 虛線格：加圖（＋）、還沒出圖的方形封面 */
+body.sho .spr-img-slot {
+  display: grid; place-items: center; width: var(--h); height: var(--h); padding: 0; cursor: pointer;
+  border: 1px dashed var(--sho-line-2); background: none; text-decoration: none;
+  font: inherit; font-size: 12px; color: var(--sho-muted);
+  transition: border-color var(--sho-t-fast) var(--sho-ease), color var(--sho-t-fast) var(--sho-ease);
+}
+body.sho .spr-img-slot:hover { border-color: var(--sho-accent); color: var(--sho-accent); }
+body.sho .spr-img-slot:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+body.sho .spr-img-slot:disabled { cursor: default; border-color: var(--sho-line); color: var(--sho-muted); }
+body.sho .spr-img--add .spr-img-slot:empty::before { content: "+"; font-size: 24px; font-weight: 300; line-height: 1; }
+body.sho .spr-imgs.is-drop .spr-img--add .spr-img-slot {
+  border-color: var(--sho-accent); color: var(--sho-accent); background: var(--sho-accent-soft);
+}
+
+/* 拖曳換位：被拖的那張變淡，落點用一條橘線標出來 */
+body.sho .spr-img[draggable="true"] { cursor: grab; }
+body.sho .spr-img.is-drag { opacity: 0.35; }
+body.sho .spr-img.is-before::before, body.sho .spr-img.is-after::after {
+  content: ""; position: absolute; top: 0; width: 2px; height: var(--h); background: var(--sho-accent);
+}
+body.sho .spr-img.is-before::before { left: -9px; }
+body.sho .spr-img.is-after::after { right: -9px; }
+
+/* ── 視窗：看大圖、從成片截圖 ── */
+body.sho dialog.spr-dlg {
+  padding: 0; max-width: 96vw; max-height: 94dvh; overflow: hidden;
+  border: 1px solid var(--sho-line); border-radius: var(--sho-r-2);
+  background: var(--sho-bg); color: var(--sho-text);
+}
+body.sho dialog.spr-dlg[open] { display: flex; flex-direction: column; }
+body.sho dialog.spr-dlg::backdrop { background: color-mix(in oklch, var(--sho-ink) 55%, transparent); }
+body.sho .spr-dlg-head {
+  display: flex; align-items: center; gap: 20px; padding: 10px 12px 10px 18px;
+  border-bottom: 1px solid var(--sho-line); flex: none;
+}
+body.sho .spr-dlg-t {
+  margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--sho-font-mono); font-size: 11px; letter-spacing: 0.08em; color: var(--sho-text-2);
+}
+body.sho .spr-dlg-head .pjd-dl-tabs { margin: 0; border-bottom: 0; }
+body.sho .spr-dlg-head .sho-lk { font-size: 12.5px; }
+body.sho .spr-x {
+  position: relative; flex: none; width: 28px; height: 28px; padding: 0; cursor: pointer;
+  border: 1px solid var(--sho-line); border-radius: 50%; background: none; color: var(--sho-text-2);
+}
+body.sho .spr-x::before, body.sho .spr-x::after {
+  content: ""; position: absolute; left: 7px; top: 12.5px; width: 12px;
+  border-top: 1.5px solid currentColor; transform: rotate(45deg);
+}
+body.sho .spr-x::after { transform: rotate(-45deg); }
+body.sho .spr-x:hover { border-color: var(--sho-accent); color: var(--sho-accent); }
+body.sho .spr-x:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+
+body.sho .spr-view-stage {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center;
+  min-height: 0; background: var(--sho-bg-2);
+}
+body.sho .spr-view-stage img {
+  grid-column: 2; display: block; margin: 0 auto; max-width: 100%; max-height: calc(94dvh - 52px);
+}
+body.sho .spr-nav {
+  position: relative; align-self: stretch; padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--sho-muted);
+}
+body.sho .spr-nav--next { grid-column: 3; }
+body.sho .spr-nav::before {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 10px; height: 10px; margin: -5px 0 0 -3px;
+  border-top: 1.5px solid currentColor; border-left: 1.5px solid currentColor; transform: rotate(-45deg);
+}
+body.sho .spr-nav--next::before { margin-left: -8px; transform: rotate(135deg); }
+body.sho .spr-nav:hover { color: var(--sho-accent); }
+body.sho .spr-nav:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+
+body.sho dialog.spr-shot { width: min(1240px, 96vw); }
+body.sho .spr-shot-body { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; min-height: 0; }
+body.sho .spr-shot-main { min-width: 0; padding: 16px 18px; overflow-y: auto; }
+body.sho .spr-shot-main video {
+  display: block; width: 100%; aspect-ratio: 16 / 9; max-height: calc(94dvh - 200px); background: var(--sho-bg-3);
+}
+body.sho .spr-shot-bar { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+body.sho .spr-shot-bar .sho-btn:disabled {
+  background: transparent; border-color: var(--sho-line); color: var(--sho-muted); cursor: default;
+}
+body.sho .spr-shot-tc {
+  margin: 0 auto 0 8px; font-family: var(--sho-font-mono); font-size: 13px;
+  font-variant-numeric: tabular-nums; color: var(--sho-text-2);
+}
+body.sho .spr-shot-main .spr-imgs-msg { margin: 10px 0 0; }
+body.sho .spr-shot-got { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
+body.sho .spr-shot-got:not(:empty) { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--sho-line); }
+body.sho .spr-shot-got li { display: grid; gap: 3px; width: 104px; }
+body.sho .spr-shot-got img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid var(--sho-line); }
+body.sho .spr-shot-got span {
+  font-family: var(--sho-font-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--sho-muted);
+}
+body.sho .spr-shot-ch { margin: 0; padding: 0; list-style: none; overflow-y: auto; border-left: 1px solid var(--sho-line); }
+body.sho .spr-shot-ch button {
+  display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); gap: 8px; align-items: baseline;
+  width: 100%; padding: 9px 16px; border: 0; border-bottom: 1px solid var(--sho-line);
+  background: none; cursor: pointer; text-align: left; font: inherit; font-size: 12.5px; line-height: 1.5;
+  color: var(--sho-text-2);
+}
+body.sho .spr-shot-ch button span {
+  font-family: var(--sho-font-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--sho-muted);
+}
+body.sho .spr-shot-ch button b { font-weight: 400; text-wrap: pretty; }
+body.sho .spr-shot-ch button:hover b { color: var(--sho-ink); }
+body.sho .spr-shot-ch button[aria-current="true"] b { font-weight: 600; color: var(--sho-ink); }
+body.sho .spr-shot-ch button[aria-current="true"] span { color: var(--sho-accent); }
+body.sho .spr-shot-ch button:focus-visible { outline: 2px solid var(--sho-accent); outline-offset: -2px; }
+
+@media (max-width: 820px) {
+  body.sho .spr-imgs { --h: 104px; }
+  body.sho .spr-shot-body { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  body.sho .spr-shot-main { overflow-y: visible; padding: 12px 14px; }
+  body.sho .spr-shot-ch { border-left: 0; border-top: 1px solid var(--sho-line); overflow-y: visible; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.sho .spr-imgs * { transition: none !important; }
+}

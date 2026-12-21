@@ -64,6 +64,7 @@ from thousand_sunny.routers import (  # noqa: E402
     publish_review,
     publish_schedule,
     repurpose,
+    social_cover,
     social_post_review,
     video_plan,
     writing_assist,
@@ -160,6 +161,7 @@ app.include_router(highlight_review.page_router)
 app.include_router(video_plan.page_router)
 app.include_router(carousel_review.page_router)
 app.include_router(social_post_review.page_router)
+app.include_router(social_cover.page_router)
 # /bridge/publish/schedule、/calendar、/time 要排在 publish_review 的 /bridge/publish/{episode} 前面
 app.include_router(publish_schedule.page_router)
 app.include_router(publish_review.page_router)

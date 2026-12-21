@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 {# ── FB 宣傳貼文審核頁（修修 2026-12-06）──────────────────────────────────────
-   一集的 FB 宣傳貼文：讀草稿、直接改、看自己改了哪裡、複製去貼、標記已發布。
+   一集的 FB 宣傳貼文：讀草稿、直接改、看自己改了哪裡、定稿、複製去貼、標記已發布。
+   定稿那一版（repurpose/.final/fb.md）是 IG 圖卡的上游（修修 2026-12-20）。
    左欄是貼文本身，右欄是狀態與動作（往下捲時跟著走），下面是寫之前對過的方向。
    元件沿用 Project 頁的產出列（.pjd-who／.pjd-dl-trk／.pjd-dl-tab）與 Bridge 共用的
    .sho-btn、dialog.action-modal；這頁自己的樣式在 bridge-social-post.css（.spr-*）。
@@ -65,11 +66,18 @@
           <div data-spr-missing-row{{ ' hidden' if not draft.missing }}><dt>待補</dt><dd class="spr-warn" data-spr-missing>{{ draft.missing | join('・') }}</dd></div>
         </dl>
 
+        {% set can_final = not published and final_state != 'final' %}
         <div class="spr-acts">
           {% if not published %}
             <button class="sho-btn" type="submit" form="spr-save" data-spr-save{{ ' hidden' if unsaved is none }}>儲存</button>
           {% endif %}
-          <button class="sho-btn{{ ' sho-btn--ghost' if unsaved is not none }}" type="button" data-spr-copy>複製全文</button>
+          {% if can_final %}
+            <form method="post" action="/bridge/social-post/{{ episode | urlencode }}/finalize">
+              <input type="hidden" name="base_sha" value="{{ draft.sha }}">
+              <button class="sho-btn" type="submit" data-spr-final{{ ' hidden' if unsaved is not none }}>定稿</button>
+            </form>
+          {% endif %}
+          <button class="sho-btn{{ ' sho-btn--ghost' if unsaved is not none or can_final }}" type="button" data-spr-copy>複製全文</button>
           {% if published %}
             <form method="post" action="/bridge/social-post/{{ episode | urlencode }}/mark">
               <input type="hidden" name="done" value="0">
@@ -125,9 +133,66 @@
       </div>
     </div>
 
+    {# ── 圖片：要發哪幾張、照什麼順序（內容由 bridge-social-post-images.js 畫） ── #}
+    {% if images_boot %}
+    <section class="spr-imgs" aria-label="圖片" data-spi>
+      <div class="spr-imgs-head">
+        <p class="sho-kicker"><span class="sho-kicker-n">[ 001 ]</span> 圖片 <span class="pjd-dl-ep" data-spi-count></span></p>
+        <div class="spr-imgs-acts">
+          <button class="sho-btn sho-btn--ghost" type="button" data-spi-add>加圖</button>
+          <button class="sho-btn sho-btn--ghost" type="button" data-spi-shot hidden>截圖</button>
+          <a class="sho-btn" data-spi-zip>下載</a>
+        </div>
+      </div>
+      <p class="spr-imgs-msg" role="alert" data-spi-msg hidden></p>
+      <ol class="spr-imgs-row spr-imgs-row--on" aria-label="要發的圖" data-spi-on></ol>
+      <ul class="spr-imgs-row spr-imgs-row--off" aria-label="沒選的圖" data-spi-off></ul>
+      <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-spi-file>
+      <script type="application/json" data-spi-boot>{{ images_boot | safe }}</script>
+
+      <dialog class="spr-dlg spr-view" aria-label="看圖" data-spi-view>
+        <div class="spr-dlg-head">
+          <span class="spr-dlg-t" data-spi-view-title></span>
+          <a class="sho-lk" data-spi-view-save>下載</a>
+          <button class="spr-x" type="button" aria-label="關閉" data-spi-close></button>
+        </div>
+        <div class="spr-view-stage">
+          <button class="spr-nav spr-nav--prev" type="button" aria-label="上一張" data-spi-view-prev></button>
+          <img alt="" data-spi-view-img>
+          <button class="spr-nav spr-nav--next" type="button" aria-label="下一張" data-spi-view-next></button>
+        </div>
+      </dialog>
+
+      <dialog class="spr-dlg spr-shot" aria-label="從成片截圖" data-spi-shotdlg>
+        <div class="spr-dlg-head">
+          <span class="spr-dlg-t">從成片截圖</span>
+          <div class="pjd-dl-tabs" role="group" aria-label="字幕" data-spi-srcs>
+            <button type="button" class="pjd-dl-tab" data-spi-src="clean" aria-pressed="true">沒有字幕</button>
+            <button type="button" class="pjd-dl-tab" data-spi-src="subs" aria-pressed="false">有字幕</button>
+          </div>
+          <button class="spr-x" type="button" aria-label="關閉" data-spi-close></button>
+        </div>
+        <div class="spr-shot-body">
+          <div class="spr-shot-main">
+            <video controls preload="none" playsinline data-spi-video></video>
+            <div class="spr-shot-bar">
+              <button class="sho-btn sho-btn--ghost" type="button" aria-label="退一格" data-spi-step="-1">‹ 一格</button>
+              <button class="sho-btn sho-btn--ghost" type="button" aria-label="進一格" data-spi-step="1">一格 ›</button>
+              <span class="spr-shot-tc" data-spi-tc>0:00</span>
+              <button class="sho-btn" type="button" data-spi-grab disabled>截這一格</button>
+            </div>
+            <p class="spr-imgs-msg" role="alert" data-spi-shotmsg hidden></p>
+            <ul class="spr-shot-got" aria-label="這次截的圖" data-spi-got></ul>
+          </div>
+          <ol class="spr-shot-ch" aria-label="章節" data-spi-ch></ol>
+        </div>
+      </dialog>
+    </section>
+    {% endif %}
+
     {# ── 方向：寫之前對過的 brief ── #}
     <section class="spr-brief" aria-label="方向">
-      <p class="sho-kicker"><span class="sho-kicker-n">[ 001 ]</span> 方向
+      <p class="sho-kicker"><span class="sho-kicker-n">[ {{ '002' if images_boot else '001' }} ]</span> 方向
         {%- if brief and brief.date %} <span class="pjd-dl-ep">{{ brief.date }}</span>{% endif %}</p>
       {% if brief %}
         {% for s in brief.sections %}
@@ -171,6 +236,7 @@
   </section>
   </main>
 
+<script src="/static/shosho/bridge-social-post-images.js?v={{ asset_version | default('') }}"></script>
 <script>
 (function () {
   var ZWSP = '​';
@@ -197,6 +263,7 @@
     var saved = root.hasAttribute('data-spr-unsaved') ? null : text.value;
     var save = q('[data-spr-save]');
     var copy = q('[data-spr-copy]');
+    var fin = q('[data-spr-final]');
 
     function fit() { text.style.height = 'auto'; text.style.height = text.scrollHeight + 2 + 'px'; }
     function count() {
@@ -211,8 +278,9 @@
       if (row && cell) { row.hidden = !miss.length; cell.textContent = miss.join('・'); }
       var dirty = v !== saved;
       if (save) save.hidden = !dirty;
-      // 有沒存的修改時，主要動作讓給「儲存」
-      if (copy) copy.classList.toggle('sho-btn--ghost', dirty);
+      // 定稿的是存好的那一版：有沒存的修改時先存，主要動作讓給「儲存」；還沒定稿時讓給「定稿」
+      if (fin) fin.hidden = dirty;
+      if (copy) copy.classList.toggle('sho-btn--ghost', dirty || !!fin);
     }
     text.addEventListener('input', function () { fit(); count(); });
     window.addEventListener('resize', fit);

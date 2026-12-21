@@ -72,10 +72,12 @@ def test_first_person_post_passes_the_person_check():
     assert not any("第一人稱" in m or "／千字" in m for _lv, m in results)
 
 
-def test_sparse_i_warns():
+def test_sparse_i_is_not_flagged():
+    """修修 2026-12-20：貼文裡的「我」只有開頭的關係與他問的問題，比他的真貼文少是對的。
+    所以只擋「全篇沒有我」，不再對密度發 WARN。"""
     once = FIRST_PERSON.replace("我覺得", "覺得").replace("比我", "比")
-    text = _post([once] + _filler(23, THIRD_PERSON))
-    assert any("／千字" in m for m in _messages(text, "WARN"))
+    results = lint.check(_post([once] + _filler(23, THIRD_PERSON)), platform="fb", source=None)
+    assert not any("第一人稱" in m or "／千字" in m for _lv, m in results)
 
 
 def test_dialogue_replay_warns():
@@ -117,3 +119,66 @@ def test_long_quote_may_come_from_any_source(tmp_path):
 
     assert quote_fails(str(transcript))
     assert not quote_fails([str(transcript), str(narration)])
+
+
+# --- 小標（▍）-------------------------------------------------------------
+
+
+def _with_headings(body: list[str], headings: dict[int, str]) -> str:
+    """在 body 的第 i 段前面插一個小標。"""
+    out: list[str] = []
+    for i, para in enumerate(body):
+        if i in headings:
+            out.append(headings[i])
+        out.append(para)
+    return _post(out)
+
+
+def test_headings_do_not_count_as_paragraphs():
+    body = _filler(lint.PARAS_MAX, "我在訪談裡問了他這個問題，聽完之後我覺得很有收穫。")
+    text = _with_headings(body, {3: "▍他原本的路", 9: "▍我想問他的事", 15: "▍這集還聊了什麼"})
+    assert not any("段落數" in m for m in _messages(text, "FAIL"))
+    assert any("段落數" in m for m in _messages(_post(body + body[:1]), "FAIL"))
+
+
+def test_clean_headings_pass():
+    text = _with_headings(
+        _filler(24, FIRST_PERSON), {4: "▍從研華副理到全家搬回台南", 10: "▍我想問他的事"}
+    )
+    assert not any("小標" in m or "▍" in m for m in _messages(text, "FAIL"))
+
+
+def test_heading_longer_than_one_claim_fails():
+    text = _with_headings(
+        _filler(24, FIRST_PERSON), {4: "▍他是怎麼從一個上班族一步一步走到現在這個樣子的整個過程"}
+    )
+    assert any("小標超過" in m for m in _messages(text, "FAIL"))
+
+
+def test_heading_must_be_followed_by_body():
+    stacked = _post(
+        _filler(12, FIRST_PERSON) + ["▍第一個小標", "▍第二個小標"] + _filler(12, FIRST_PERSON)
+    )
+    assert any("底下沒有內文" in m for m in _messages(stacked, "FAIL"))
+    last = _post(_filler(24, FIRST_PERSON) + ["▍結尾的小標"])
+    assert any("底下沒有內文" in m for m in _messages(last, "FAIL"))
+
+
+def test_heading_takes_no_trailing_punctuation_or_leading_space():
+    period = _with_headings(_filler(24, FIRST_PERSON), {4: "▍我想問他的事。"})
+    assert any("結尾不加標點" in m for m in _messages(period, "FAIL"))
+    spaced = _with_headings(_filler(24, FIRST_PERSON), {4: "▍ 我想問他的事"})
+    assert any("不空格" in m for m in _messages(spaced, "FAIL"))
+
+
+def test_too_many_headings_fail():
+    heads = {i: f"▍第{i}個小標" for i in range(1, 2 * (lint.HEADINGS_MAX + 1), 2)}
+    assert any(
+        "小標" in m and "超過" in m
+        for m in _messages(_with_headings(_filler(24, FIRST_PERSON), heads), "FAIL")
+    )
+
+
+def test_heading_mark_is_not_used_inside_body():
+    text = _post(_filler(23, FIRST_PERSON) + ["我覺得這一段▍很重要，所以我多講了一次。"])
+    assert any("只放在小標" in m for m in _messages(text, "FAIL"))

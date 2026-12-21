@@ -40,6 +40,7 @@ from zoneinfo import ZoneInfo
 
 from shared.export_paths import FULL_CUT_ID, export_audio_path, is_exported
 from shared.log import get_logger
+from thousand_sunny import social_post_review as spr
 
 logger = get_logger("nakama.web.episode_deliverables")
 
@@ -280,10 +281,19 @@ def write_mark(
     now: Optional[datetime] = None,
     url: Optional[str] = None,
 ) -> None:
-    """``url`` 只在標記時有意義：給了就記下，沒給就保留原本的；取消標記時一併拿掉。"""
+    """``url`` 只在標記時有意義：給了就記下，沒給就保留原本的；取消標記時一併拿掉。
+
+    FB 貼文標記已發布時，順手把現在的草稿存成定稿：發出去的就是定稿（修修 2026-12-20），
+    Carousel 讀的是定稿那一版。審核頁與專案頁的標記都走這裡，所以只寫一次。
+    """
     if key not in MARK_KEYS:
         raise ValueError(f"unknown mark: {key!r}")
     link = clean_link(url or "")
+    if key == "fb_post" and done:
+        try:
+            spr.finalize(episode_dir)
+        except spr.SaveError:
+            pass  # 沒有草稿就沒有東西可定稿；標記照記
     marks = read_marks(episode_dir)
     links = _marks_section(episode_dir, "links")
     if done:
@@ -815,7 +825,8 @@ def _carousel(ctx: "_Ctx") -> Deliverable:
         who, action = IDLE, ""
         note = "缺 transcript_prose.md"
     elif at == 1:
-        who, action = IDLE, ""
+        # 文案從他定稿的 FB 貼文做（skills/ig-cards）：貼文還沒定稿就先等
+        who, action = (IDLE, "") if post_final(ctx.dir, ctx.marks) else (WAIT, "等貼文定稿")
     elif at == 2:
         who, action = ME, "渲染中"
     elif at == 3:
@@ -860,6 +871,17 @@ def _carousel(ctx: "_Ctx") -> Deliverable:
     )
 
 
+def post_final(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> bool:
+    """FB 貼文定稿了沒：他在審核頁按了定稿、之後沒再改，或已經標記發布。
+
+    IG Carousel 等的就是這個（修修 2026-12-20：「Carousel 就等我看過貼文再做」）。
+    總覽的圖卡那一格與 ``scripts/episode_fanout_status.py`` 都問這裡。
+    """
+    episode_dir = Path(episode_dir)
+    marks = read_marks(episode_dir) if marks is None else marks
+    return "fb_post" in marks or spr.final_state(episode_dir) == spr.FINAL
+
+
 def fb_post(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> Deliverable:
     """FB 宣傳貼文這一列。審核頁（routers/social_post_review.py）也直接用它，
     所以只看集數資料夾裡的檔，不碰 DB、不掃 packaging。"""
@@ -869,15 +891,20 @@ def fb_post(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> Delive
     brief = (episode_dir / "social_brief.md").is_file()
     draft = (episode_dir / "repurpose" / "fb.md").is_file()
     marked = "fb_post" in marks
-    stages = ("逐字稿", "對方向", "草稿", "發布")
-    at = _at([prose, brief, draft, marked])
+    state = spr.final_state(episode_dir)
+    stages = ("逐字稿", "企劃", "草稿", "定稿", "發布")
+    at = _at([prose, brief, draft, marked or state == spr.FINAL, marked])
     note = ""
     if at == 0:
         who, action, note = IDLE, "", "缺 transcript_prose.md"
     elif at in (1, 2):
         who, action = IDLE, ""
     elif at == 3:
-        who, action = YOU, "看草稿、發布"
+        who, action = YOU, "看草稿、定稿"
+        if state == spr.CHANGED:
+            note = "定稿後改過"
+    elif at == 4:
+        who, action = YOU, "發布"
     else:
         who, action = DONE, ""
     fb = (

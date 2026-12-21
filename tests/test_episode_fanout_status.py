@@ -55,6 +55,60 @@ def test_full_cut_is_dispatchable_before_the_miners_run(episode, capsys):
     assert "--cut full" in out
 
 
+def test_fb_post_is_dispatched_right_after_sealing_until_the_draft_exists(episode, capsys):
+    """FB 宣傳貼文封存後就能跑，不等 miners，也不需要他先講什麼（修修 2026-12-19）。"""
+    module, root = episode
+
+    module.report(root)
+    assert "FB 宣傳貼文" in capsys.readouterr().out
+
+    (root / "repurpose").mkdir()
+    (root / "repurpose" / "fb.md").write_text("EP??｜來賓：標題\n", encoding="utf-8")
+    module.report(root)
+    assert "FB 宣傳貼文" not in capsys.readouterr().out
+
+
+def test_fb_post_is_listed_with_the_rest_once_the_miners_have_run(episode, capsys, monkeypatch):
+    module, root = episode
+    monkeypatch.setattr(module, "_candidates", lambda hl: {"long": 3, "short": 3})
+
+    module.report(root)
+    out = capsys.readouterr().out
+    assert "FB 貼文　還沒寫" in out
+    assert out.index("## 下一步") < out.index("FB 宣傳貼文")
+
+    (root / "repurpose").mkdir()
+    (root / "repurpose" / "fb.md").write_text("EP??｜來賓：標題\n", encoding="utf-8")
+    module.report(root)
+    out = capsys.readouterr().out
+    assert "FB 貼文　草稿在審核頁，等他定稿" in out and "FB 宣傳貼文" not in out
+
+
+def test_carousel_waits_for_the_final_post(episode, capsys, monkeypatch):
+    """修修 2026-12-20：「Carousel 就等我看過貼文再做」。貼文定稿之前不派 carousel。"""
+    from thousand_sunny import social_post_review as spr
+
+    module, root = episode
+    monkeypatch.setattr(module, "_candidates", lambda hl: {"long": 3, "short": 3})
+    (root / "repurpose").mkdir()
+    (root / "repurpose" / "fb.md").write_text("EP??｜來賓：標題\n", encoding="utf-8")
+
+    module.report(root)
+    out = capsys.readouterr().out
+    assert "carousel　等貼文定稿" in out and "carousel 文案" not in out
+
+    spr.finalize(root)
+    module.report(root)
+    out = capsys.readouterr().out
+    assert "FB 貼文　已定稿" in out
+    assert out.index("## 下一步") < out.index("carousel 文案") and ".final/fb.md" in out
+
+    (root / "repurpose" / "fb.md").write_text("EP??｜來賓：改過的標題\n", encoding="utf-8")
+    module.report(root)
+    out = capsys.readouterr().out
+    assert "定稿後改過" in out and "carousel 文案" not in out
+
+
 def test_full_upload_render_comes_before_packaging(episode, capsys):
     """上傳檔＋上傳字幕封存後立刻出，不等 packaging（修修 2026-10-26）。"""
     module, root = episode
