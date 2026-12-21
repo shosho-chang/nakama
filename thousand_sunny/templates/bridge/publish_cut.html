@@ -97,6 +97,9 @@
   .pcu-when { margin: 0; font-size: 15px; color: var(--sho-ink); }
   .pcu-when-n { margin-left: 10px; font-size: 12.5px; color: var(--sho-muted); }
   .pcu-when-b { margin-top: 10px; }
+  a.pcu-when-b { display: inline-flex; text-decoration: none; }
+  .pcu-when-ok { font-weight: 700; color: var(--sho-success); }
+  .pcu-check { margin: 12px 0 0; }
   .pcu-go { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
   .pcu-dlg { max-width: 420px; width: calc(100% - 32px); border: 1px solid var(--sho-line-2);
     border-radius: var(--sho-r-2); background: var(--sho-bg); color: var(--sho-text); padding: 24px; }
@@ -151,7 +154,8 @@
       </section>
 
       <section class="pcu-sec">
-        <h2 class="pcu-h">封面</h2>
+        <h2 class="pcu-h">封面
+          {%- if packaging_href and rel.format == 'long' %}<a class="pcu-edit" href="{{ packaging_href }}">改 →</a>{% endif %}</h2>
         {% if thumb_exists %}
         <img class="pcu-thumb" src="/bridge/publish/thumb/{{ rel.episode }}/{{ rel.cut_id }}" alt="封面">
         <div class="pcu-cap">{{ t.thumbnail_path }}</div>
@@ -166,7 +170,7 @@
            公開時間跟排程頁同一個視窗；這裡只顯示，唯一會做事的是上傳鈕。 --#}
       <section class="pcu-sec" aria-labelledby="pcu-copy-h">
         <h2 class="pcu-h" id="pcu-copy-h">標題與描述
-          {%- if packaging_href and not locked %}<a class="pcu-edit" href="{{ packaging_href }}">改 →</a>{% endif %}</h2>
+          {%- if packaging_href %}<a class="pcu-edit" href="{{ packaging_href }}">改 →</a>{% endif %}</h2>
         {% if t.title %}<p class="pcu-title">{{ t.title }}</p>
         {% else %}<p class="pcu-missing">還沒選標題</p>{% endif %}
         {% if t.description %}<div class="pcu-desc-ro">{{ t.description }}</div>
@@ -176,10 +180,16 @@
       <section class="pcu-sec" aria-labelledby="pcu-when-h">
         <h2 class="pcu-h" id="pcu-when-h">公開時間</h2>
         <p class="pcu-when">
-          {%- if publish_local %}<span class="sho-mono">{{ publish_local | replace('T', ' ') }}</span>
+          {%- if locked and public_now %}<span class="pcu-when-ok">已公開</span>
+          {%- elif locked and platform_publish_local %}<span class="sho-mono">{{ platform_publish_local | replace('T', ' ') }}</span><span class="pcu-when-n">YouTube 上排好的</span>
+          {%- elif publish_local %}<span class="sho-mono">{{ publish_local | replace('T', ' ') }}</span>
             {%- if time_from_plan %}<span class="pcu-when-n">排程頁排的，上傳時套用</span>{% endif %}
+          {%- elif locked %}還沒公開<span class="pcu-when-n">影片目前是{{ PRIVACY.get(t.platform_privacy_status, '私人') }}</span>
           {%- else %}還沒排<span class="pcu-when-n">上傳後先設成私人</span>{% endif -%}
         </p>
+        {% if locked and not public_now and studio_url %}
+        <a class="sho-btn sho-btn--ghost pcu-when-b" href="{{ studio_url }}" target="_blank" rel="noopener noreferrer">到 YouTube Studio 設公開</a>
+        {% endif %}
         {% if not locked %}
         <button class="sho-btn sho-btn--ghost pcu-when-b" type="button" data-open="pcu-time">
           {%- if publish_local %}改時間{% else %}排時間{% endif %}</button>
@@ -241,9 +251,14 @@
           <div class="pcu-meta-wide"><b>影片檔</b>{% if t.url %}<a href="{{ t.url }}" target="_blank" rel="noopener noreferrer">{{ t.url }}</a>{% else %}已上傳{% endif %}</div>
           <div><b>處理</b>{{ SYNC.get(t.video_processing_status, t.video_processing_status) if t.video_processing_status else '尚未同步' }}</div>
           <div><b>字幕 zh-TW</b>{{ SYNC.get(t.caption_status, t.caption_status) if t.caption_status else '尚未同步' }}</div>
-          <div><b>公開狀態</b>{{ PRIVACY.get(t.platform_privacy_status, t.platform_privacy_status or '尚未同步') }}{% if t.platform_publish_at %} · {{ t.platform_publish_at }}{% endif %}</div>
-          {% if t.last_reconciled_at %}{% set rc = t.last_reconciled_at | string %}<div><b>最後確認</b>{{ rc[:16] | replace('T', ' ') }}{% if rc.endswith('+00:00') %} UTC{% endif %}</div>{% endif %}
+          <div><b>公開狀態</b>{{ PRIVACY.get(t.platform_privacy_status, t.platform_privacy_status or '尚未同步') }}{% if platform_publish_local %} · {{ platform_publish_local | replace('T', ' ') }}{% endif %}</div>
+          {% if checked_local %}<div><b>最後確認</b>{{ checked_local | replace('T', ' ') }}</div>{% endif%}
         </div>
+        {% if t.video_id %}
+        <form class="pcu-check" method="post" action="/bridge/publish/{{ rel.episode | urlencode }}/{{ rel.cut_id | urlencode }}/check">
+          <button class="sho-btn sho-btn--ghost" type="submit">現在確認</button>
+        </form>
+        {% endif %}
         {% if t.error %}<p class="pcu-err"><b>錯誤</b>{{ t.error }}</p>{% endif %}
         {% if t.reconciliation_error %}<p class="pcu-err"><b>確認失敗</b>{{ t.reconciliation_error }}</p>{% endif %}
         {% if t.video_id and t.caption_status != 'serving' %}
@@ -321,8 +336,8 @@
   <form method="post" action="/bridge/publish/{{ rel.episode }}/{{ rel.cut_id }}/approve-upload">
     <h2 id="pcu-upload-t">{% if rel.format == 'short' %}上傳到各平台？{% else %}上傳到 YouTube？{% endif %}</h2>
     <p>{% if rel.format == 'short' %}會照「三個平台」那一區上傳這支短片{% else %}會把這支上傳到 YouTube，先設成私人{% endif %}
-      {%- if publish_local %}，{{ publish_local | replace('T', ' ') }}（台北時間）自動公開{% else %}，之後再排公開時間{% endif %}。
-      上傳之後標題、描述就鎖定了。</p>
+      {%- if publish_local %}，{{ publish_local | replace('T', ' ') }}（台北時間）自動公開{% else %}，之後到 YouTube Studio 設公開{% endif %}。
+      上傳之後描述就鎖定了；標題和封面還能在「標題與封面」換到 YouTube。</p>
     <div class="pcu-dlg-f">
       <button class="sho-btn sho-btn--ghost" type="button" data-close>取消</button>
       <button class="sho-btn" type="submit">開始上傳</button>

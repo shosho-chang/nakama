@@ -1398,6 +1398,13 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\youtube_publish_reconcile.py --epi
 
 只有平台狀態與 zh-TW caption serving 都經 reconciliation 回寫，發布才閉環。
 
+上傳之後公開了沒，Bridge 自己問 YouTube（2026-12-22 修修：「我 YouTube 早就已經設公開，
+為什麼這邊還是顯示還沒排？」）：Bridge 開著時每 30 分鐘一次問所有「已上傳、還沒公開」的
+影片（一批一次 `videos.list`，只讀；`thousand_sunny/youtube_status.py`），工作台與發布頁
+另有「現在確認」。修修在 Studio 設公開、排時間都不用回來標記。上傳後要換標題或封面：
+在標題與封面頁選好、按「用這組標題和封面」記下，再按「把新⋯換到 YouTube」（先確認），
+描述與公開設定不動。agent 不自己按這顆。
+
 ## Explicit legacy forensic only
 
 ADR-056 Full Subtitle V2 的 checkpoint migration、526 correction packets、ordinary 10%／30% sampling、

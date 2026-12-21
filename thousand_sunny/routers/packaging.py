@@ -62,7 +62,7 @@ from shared.schemas.packaging import (
     parse_approval_file,
     parse_packages,
 )
-from thousand_sunny import acceptance
+from thousand_sunny import acceptance, youtube_status
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
 from thousand_sunny.episode_bar import here_of
@@ -1498,14 +1498,24 @@ def _apply_packaging_to_release(
     release: dict,
     title_rank: int | None = None,
 ) -> None:
-    cut = next((row for row in pkg.cuts if row.cut_id == cut_id), None)
-    if cut is None:
-        raise HTTPException(status_code=404, detail=f"cut not found: {cut_id}")
     target = next((row for row in release["targets"] if row["platform"] == "youtube"), None)
     if target is None:
         raise HTTPException(status_code=409, detail="youtube release target 不存在")
     if target["status"] in {"uploading", "uploaded", "published"}:
         raise HTTPException(status_code=409, detail="影片已進入上傳流程，不能更換 Packaging")
+    update_target(target["id"], **_packaging_fields(pkg, cut_id, primary_package, title_rank))
+
+
+def _packaging_fields(
+    pkg: PackagesFileV1,
+    cut_id: str,
+    primary_package: int,
+    title_rank: int | None = None,
+) -> dict:
+    """修修選的那一組，落到 release target 上是哪個標題、哪張封面（只算，不寫）。"""
+    cut = next((row for row in pkg.cuts if row.cut_id == cut_id), None)
+    if cut is None:
+        raise HTTPException(status_code=404, detail=f"cut not found: {cut_id}")
     title_by_rank = {row.rank: row.text for row in cut.titles}
     selected_package = None
     if cut.format == "long":
@@ -1527,7 +1537,50 @@ def _apply_packaging_to_release(
     fields = {"title": title_by_rank[title_rank]}
     if selected_package is not None:
         fields["thumbnail_path"] = selected_package.thumbnail_png
-    update_target(target["id"], **fields)
+    return fields
+
+
+_PRIVACY_TEXT = {"private": "私人", "unlisted": "不公開", "public": "公開"}
+
+
+def _youtube_view(pkg: PackagesFileV1, view: dict) -> dict | None:
+    """這一支已經在 YouTube 上了嗎？在的話，YouTube 上的標題封面跟修修現在選的一不一樣。
+
+    只讀。上傳之後再按「用這組標題和封面」只會記下來；要換到 YouTube 是另一顆鈕
+    （`packaging_push_youtube`），按了先確認。
+    """
+    cut_id = view["cut"].cut_id
+    release = get_release(pkg.episode, cut_id)
+    target = next(
+        (row for row in (release or {}).get("targets") or [] if row.get("platform") == "youtube"),
+        None,
+    )
+    if not target or not target.get("video_id"):
+        return None
+    if target.get("status") not in {"uploaded", "published"}:
+        return None
+    public = (
+        target.get("status") == "published" or target.get("platform_privacy_status") == "public"
+    )
+    info = {
+        "public": public,
+        "privacy": _PRIVACY_TEXT.get(target.get("platform_privacy_status") or "", "私人"),
+        "studio_url": youtube_status.studio_url(str(target["video_id"])),
+        "new_title": None,
+        "new_cover": None,
+    }
+    approval = view.get("approval")
+    if approval is None or not approval.approved:
+        return info
+    try:
+        fields = _packaging_fields(pkg, cut_id, approval.primary_package, approval.title_rank)
+    except HTTPException:
+        return info
+    if fields.get("title") and fields["title"] != target.get("title"):
+        info["new_title"] = fields["title"]
+    if fields.get("thumbnail_path") and fields["thumbnail_path"] != target.get("thumbnail_path"):
+        info["new_cover"] = fields["thumbnail_path"]
+    return info
 
 
 def _package_title_rank(package, recipe) -> int:
@@ -2006,6 +2059,7 @@ def packaging_board(
     for view in ctx["cuts"]:
         view["export"] = _export_view(ctx["pkg"].episode, view["cut"].cut_id)
         view["chosen_title_rank"] = _chosen_title_rank(view)
+        view["youtube"] = _youtube_view(ctx["pkg"], view)
     ctx["asset_version"] = _SHOSHO_ASSET_VERSION
     # 剛存完配方那支：組封面區保持展開（<details> 會因重載收起）
     ctx["composed_cut"] = composed
@@ -2260,6 +2314,48 @@ def packaging_approve(
             _ensure_description_handoff(pkg.episode, cut_id, release)
     return RedirectResponse(
         f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut_id, safe='')}&saved=1",
+        status_code=303,
+    )
+
+
+@page_router.post("/{episode_slug}/youtube")
+def packaging_push_youtube(
+    episode_slug: str,
+    cut_id: str = Form(...),
+    nakama_auth: str | None = Cookie(None),
+):
+    """影片已經上傳之後，把修修新選的標題／封面換到 YouTube 上那支影片。
+
+    唯一會改 YouTube 上影片的按鈕；描述、標籤、公開設定都不動。按了先確認（頁面上的視窗）。
+    """
+    if not check_auth(nakama_auth):
+        return RedirectResponse("/login?next=/bridge/packaging", status_code=302)
+    acceptance.refuse("改 YouTube 上的影片")
+    ctx = _board_context(episode_slug)
+    view = next((row for row in ctx["cuts"] if row["cut"].cut_id == cut_id), None)
+    if view is None:
+        raise HTTPException(status_code=404, detail=f"cut not found: {cut_id}")
+    approval = view.get("approval")
+    if approval is None or not approval.approved:
+        raise HTTPException(status_code=409, detail="先選好標題和封面")
+    info = _youtube_view(ctx["pkg"], view)
+    if info is None:
+        raise HTTPException(status_code=409, detail="這一支還沒傳到 YouTube")
+    if info["new_title"] or info["new_cover"]:
+        target = _youtube_target(get_release(ctx["pkg"].episode, cut_id))
+        try:
+            youtube_status.push_title_and_cover(
+                target,
+                title=info["new_title"],
+                thumbnail_ref=info["new_cover"],
+                vault=get_vault_path(),
+            )
+        except Exception as exc:  # noqa: BLE001 — 憑證、配額、檔案太大都要讓他看得到
+            raise HTTPException(
+                status_code=502, detail=f"YouTube 沒有接受：{str(exc)[:300]}"
+            ) from exc
+    return RedirectResponse(
+        f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut_id, safe='')}",
         status_code=303,
     )
 

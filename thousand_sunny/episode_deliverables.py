@@ -41,6 +41,7 @@ from zoneinfo import ZoneInfo
 from shared.export_paths import FULL_CUT_ID, export_audio_path, is_exported
 from shared.log import get_logger
 from thousand_sunny import social_post_review as spr
+from thousand_sunny.youtube_status import studio_url
 
 logger = get_logger("nakama.web.episode_deliverables")
 
@@ -120,6 +121,8 @@ class Deliverable:
     mark: Optional[str] = None  # MARK_KEYS 的 key：列上給一顆手動標記按鈕
     marked: bool = False
     export: bool = False  # 列上給「用 Resolve 輸出完整版」按鈕（按了先確認）
+    action_href: Optional[str] = None  # 下一步在別的網站做（YouTube Studio）：action 本身是連結
+    check: Optional[str] = None  # cut_id：列上給「現在確認」——去 YouTube 問公開了沒
 
     @property
     def who_label(self) -> str:
@@ -437,6 +440,19 @@ def _youtube_stage(target: Optional[dict], now: datetime) -> tuple[bool, bool, s
     return False, False, YOU, "核准上傳"
 
 
+def _youtube_extras(target: Optional[dict], cut_id: str, public: bool, now: datetime) -> dict:
+    """已上傳、還沒公開：設公開那一步直接開 Studio，並給「現在確認」。
+
+    公開了沒是 Bridge 自己問 YouTube（每 30 分鐘一次，見 `youtube_status`），不是修修標記；
+    剛在 Studio 設完不想等，就按「現在確認」。"""
+    if not target or not target.get("video_id") or public or target.get("status") != "uploaded":
+        return {}
+    extras = {"check": cut_id}
+    if _schedule_of(target, now) is None:
+        extras["action_href"] = studio_url(str(target["video_id"]))
+    return extras
+
+
 def _publish_href(episode: str, cut_id: str) -> str:
     return f"/bridge/publish/{_ep(episode)}/{quote(cut_id, safe='')}"
 
@@ -525,6 +541,7 @@ def _full_youtube(ctx: "_Ctx") -> Deliverable:
         targets=(_youtube_text(target, ctx.now),),
         thumb_url=_thumb_href(ep, FULL_CUT_ID, target),
         export=export,
+        **(_youtube_extras(target, FULL_CUT_ID, public, ctx.now) if at >= 5 else {}),
     )
 
 
@@ -697,6 +714,7 @@ def _long_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
         meta=cut_id,
         targets=(_youtube_text(target, ctx.now),),
         thumb_url=_thumb_href(ep, cut_id, target),
+        **(_youtube_extras(target, cut_id, public, ctx.now) if at >= 5 else {}),
     )
 
 

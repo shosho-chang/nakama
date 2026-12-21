@@ -41,7 +41,7 @@ from shared.release_store import (
     update_target,
 )
 from shared.tight_srt import latest_tight_srt, srt_to_vtt
-from thousand_sunny import acceptance
+from thousand_sunny import acceptance, youtube_status
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
 from thousand_sunny.episode_bar import here_of
@@ -418,6 +418,12 @@ def publish_cut(
             "time_key": time_key,
             "anchor_token": _anchor_token(episode, cut_id),
             "packaging_href": _packaging_href(episode, cut_id),
+            # 上傳之後的真相來自 YouTube（定時檢查或「現在確認」寫回的）。
+            "public_now": t.get("status") == "published"
+            or t.get("platform_privacy_status") == "public",
+            "platform_publish_local": iso_to_taipei_local(t.get("platform_publish_at")),
+            "checked_local": iso_to_taipei_local(t.get("last_reconciled_at")),
+            "studio_url": youtube_status.studio_url(t["video_id"]) if t.get("video_id") else None,
             "here": f"/bridge/publish/{quote(episode)}/{quote(cut_id)}",
             "file_exists": Path(rel["file_path"]).exists(),
             "duration_min": round(rel["duration_sec"] / 60, 1),
@@ -574,6 +580,44 @@ def publish_approve_upload(
     log_path = _spawn_upload_worker(episode, cut_id, "--run", "--cut", cut_id)
     logger.info("publish approve+upload: %s/%s（log: %s）", episode, cut_id, log_path)
     return RedirectResponse(return_url, status_code=303)
+
+
+def _check_back_url(back: str, *, episode: str, cut_id: str) -> str:
+    """「現在確認」按完回到哪：這一支的發布頁，或這一集的工作台（專案頁）。"""
+    fallback = f"/bridge/publish/{quote(episode, safe='')}/{quote(cut_id, safe='')}"
+    decoded = unquote(back or "")
+    if not decoded or "\\" in decoded or any(ord(c) < 32 or ord(c) == 127 for c in decoded):
+        return fallback
+    parsed = urlsplit(decoded)
+    if parsed.scheme or parsed.netloc or parsed.query:
+        return fallback
+    parts = parsed.path.split("/")
+    if (
+        len(parts) == 4
+        and parts[:3] == ["", "bridge", "projects"]
+        and parts[3]
+        and parts[3] not in {".", ".."}
+    ):
+        return back
+    return fallback
+
+
+@page_router.post("/{episode}/{cut_id}/check")
+def publish_check_youtube(
+    episode: str,
+    cut_id: str,
+    back: str = Form(""),
+    nakama_auth: str | None = Cookie(None),
+) -> RedirectResponse:
+    """「現在確認」：去 YouTube 問這一支公開了沒、字幕生效了沒，寫回紀錄。只讀 YouTube，
+    不改影片——驗收站也照常能按。問不到（憑證、網路）時原因會寫在發布頁「確認失敗」。"""
+
+    _require_auth(nakama_auth)
+    _, target = _yt_target(episode, cut_id)
+    if not target.get("video_id"):
+        raise HTTPException(status_code=409, detail="這一支還沒傳到 YouTube")
+    youtube_status.check_one(episode, cut_id)
+    return RedirectResponse(_check_back_url(back, episode=episode, cut_id=cut_id), status_code=303)
 
 
 @page_router.post("/{episode}/{cut_id}/retry-cc")

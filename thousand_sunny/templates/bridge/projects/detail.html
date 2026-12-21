@@ -68,6 +68,7 @@
     {%- elif name == 'cards' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/></svg>
     {%- elif name == 'text' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 11h14M5 16h9"/></svg>
     {%- elif name == 'arrow' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    {%- elif name == 'out' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5"/></svg>
     {%- endif -%}
   {%- endmacro %}
 
@@ -91,7 +92,8 @@
       </span>
       <span class="pjd-dl-nx">
         <span class="pjd-who pjd-tone--{{ d.who }}">{{ d.who_label }}</span>
-        {% if d.action %}<span class="pjd-dl-act">{{ d.action }}{% if d.href %}{{ icon('arrow') }}{% endif %}</span>{% endif %}
+        {% if d.action and d.action_href %}<a class="pjd-dl-act pjd-dl-act--out" href="{{ d.action_href }}" target="_blank" rel="noopener noreferrer">{{ d.action }}{{ icon('out') }}</a>
+        {% elif d.action %}<span class="pjd-dl-act">{{ d.action }}{% if d.href %}{{ icon('arrow') }}{% endif %}</span>{% endif %}
         {% if d.note %}<span class="pjd-dl-note">{{ d.note }}</span>{% endif %}
         {% if d.mark %}
           <form class="pjd-dl-mark" method="post" action="/bridge/projects/{{ p.name | urlencode }}/mark">
@@ -104,6 +106,12 @@
         {% endif %}
         {% if d.export %}
           <button class="sho-btn pjd-dl-export" type="button" data-open-dialog="export-full-dialog">用 Resolve 輸出完整版</button>
+        {% endif %}
+        {% if d.check and episode %}
+          <form class="pjd-dl-mark" method="post" action="/bridge/publish/{{ episode | urlencode }}/{{ d.check | urlencode }}/check">
+            <input type="hidden" name="back" value="/bridge/projects/{{ p.name | urlencode }}#dl-{{ d.key }}">
+            <button class="sho-btn sho-btn--ghost" type="submit">現在確認</button>
+          </form>
         {% endif %}
       </span>
     </div>

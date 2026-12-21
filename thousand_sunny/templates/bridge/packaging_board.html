@@ -17,6 +17,31 @@
 {#-- 2026-12-21 新版：這頁只記錄修修挑的標題與封面，打開它、按下去都不會輸出影片
      （理由見 packaging.py 的 packaging_board）。頂端亮 PROJECTS：這是某一集的其中
      一關，回這一集在左上角。 --#}
+{#-- 影片已經在 YouTube 上：修修換了標題或封面，「用這組標題和封面」只記下來；要換到
+     YouTube 上那支影片是這一顆，按了先確認。描述、公開設定不動。 --#}
+{% macro yt_sync(view, cut) %}
+  {% set yt = view.youtube %}
+  {% if yt and (yt.new_title or yt.new_cover) %}
+  {% set what = '標題和封面' if (yt.new_title and yt.new_cover) else ('標題' if yt.new_title else '封面') %}
+  <div class="pkg-dock pkg-yt-sync">
+    <span class="pkg-yt-stale" role="status">YouTube 上還是原本的{{ what }}</span>
+    <button class="sho-btn" type="button" data-open-dialog="yt-push-{{ cut.cut_id }}">把新{{ what }}換到 YouTube</button>
+  </div>
+  <dialog class="pkg-dlg" id="yt-push-{{ cut.cut_id }}" aria-labelledby="yt-push-h-{{ cut.cut_id }}">
+    <form method="post" action="/bridge/packaging/{{ episode_slug }}/youtube">
+      <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
+      <h2 id="yt-push-h-{{ cut.cut_id }}">換掉 YouTube 上的{{ what }}？</h2>
+      {% if yt.new_title %}<p class="pkg-dlg-title">{{ yt.new_title }}</p>{% endif %}
+      <p>這支影片{{ '已經公開，觀眾會馬上看到新的' ~ what if yt.public else '還沒公開' }}。描述和公開設定不會動。</p>
+      <div class="pkg-dlg-acts">
+        <button class="sho-btn sho-btn--ghost" type="button" data-close-dialog>取消</button>
+        <button class="sho-btn" type="submit">換到 YouTube</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
+{% endmacro %}
+
 <main class="page-main page-main--stack pkg-page">
   <h1 class="pkg-h1">標題與封面</h1>
   {% if cut_tabs %}
@@ -44,6 +69,14 @@
         {%- elif ex.state == 'failed' %}<b>上次輸出失敗</b>・{{ ex.error }}
         {%- else %}<b>還沒輸出</b>{% endif %}
       </p>
+      {% set yt = view.youtube %}
+      {% if yt %}
+      <p class="pkg-export pkg-yt" role="status">
+        <span class="pkg-export-key">YouTube</span>
+        {%- if yt.public %}<b class="pkg-yt-ok">已公開</b>{% else %}<b>已上傳・{{ yt.privacy }}</b>{% endif %}
+        <a class="pkg-yt-studio" href="{{ yt.studio_url }}" target="_blank" rel="noopener noreferrer">在 YouTube Studio 打開</a>
+      </p>
+      {% endif %}
 
       {% if cut.brand_flags %}
       <div class="pkg-brand-flags" role="alert">
@@ -682,6 +715,7 @@
           </span>
           <button class="sho-btn" type="submit" form="pkg-approve-{{ cut.cut_id }}">用這組標題和封面</button>
         </div>
+        {{ yt_sync(view, cut) }}
 
       {% else %}{# short cut #}
       {#-- 短片只有一條標題、沒有封面（修修 2026-09-10 裁定）。 --#}
@@ -703,6 +737,7 @@
           <button class="sho-btn" type="submit">用這個標題</button>
         </div>
       </form>
+      {{ yt_sync(view, cut) }}
       {% endif %}
 
     </div>
@@ -761,6 +796,20 @@
   .pkg-dock { display: flex; justify-content: flex-end; align-items: center; gap: var(--sho-s-4);
     padding-top: var(--sho-s-3); border-top: 1px solid var(--sho-line); }
   .pkg-decided { font-size: 13px; color: var(--sho-success); }
+  .pkg-yt { border-top: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sho-s-3); }
+  .pkg-yt .pkg-export-key { margin-right: 0; }
+  b.pkg-yt-ok { color: var(--sho-success); }
+  .pkg-yt-studio { font-size: 13px; color: var(--sho-text-2); text-decoration: underline;
+    text-decoration-color: var(--sho-line-2); text-underline-offset: 3px; }
+  .pkg-yt-studio:hover { color: var(--sho-accent); text-decoration-color: var(--sho-accent); }
+  .pkg-yt-stale { font-size: 13px; color: var(--sho-warning); }
+  .pkg-dlg { max-width: 440px; width: calc(100% - 32px); border: 1px solid var(--sho-line-2);
+    border-radius: var(--sho-r-2); background: var(--sho-bg); color: var(--sho-text); padding: 24px; }
+  .pkg-dlg::backdrop { background: oklch(0 0 0 / 0.4); }
+  .pkg-dlg h2 { margin: 0; font-size: 17px; color: var(--sho-ink); }
+  .pkg-dlg p { margin: 10px 0 0; font-size: 14px; line-height: 1.7; color: var(--sho-text-2); }
+  .pkg-dlg p.pkg-dlg-title { font-weight: 700; color: var(--sho-ink); }
+  .pkg-dlg-acts { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
   @media (max-width: 640px) {
     .pkg-covers { grid-template-columns: minmax(0, 1fr); }
     .pkg-h1 { font-size: 22px; }
@@ -1189,6 +1238,20 @@
     .pkg-render-progress-track::after { animation: none !important; left: 31%; }
   }
 </style>
+<script>
+  document.querySelectorAll('[data-open-dialog]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var d = document.getElementById(b.getAttribute('data-open-dialog'));
+      if (d && d.showModal) d.showModal();
+    });
+  });
+  document.querySelectorAll('[data-close-dialog]').forEach(function (b) {
+    b.addEventListener('click', function () { b.closest('dialog').close(); });
+  });
+  document.querySelectorAll('dialog.pkg-dlg').forEach(function (d) {
+    d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
+  });
+</script>
 <script>
   document.addEventListener("click", (e) => {
     const btn = e.target.closest(".pkg-fill");

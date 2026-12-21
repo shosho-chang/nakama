@@ -565,3 +565,39 @@ class TestWatchFinishedCuts:
         self._winners(episode)
         d = self._long(episode, vault, None)
         assert (d.stages[d.at], d.who, d.action) == ("剪輯", "me", "剪成片")
+
+
+class TestYouTubeNextStep:
+    """修修 2026-12-22：YouTube 沒有「標記已公開」的鈕——Bridge 自己問 YouTube。
+    設公開那一步直接開 Studio；剛設完不想等定時檢查，按「現在確認」。"""
+
+    def _full(self, episode, vault, **youtube):
+        _approve_packaging(vault, "full")
+        _release("full", youtube={"status": "uploaded", "video_id": "bwTXdVCqgCE", **youtube})
+        return _collect(episode, vault)["full-youtube"]
+
+    def test_private_without_schedule_opens_studio_and_offers_a_check(self, episode, vault):
+        d = self._full(episode, vault, platform_privacy_status="private")
+        assert (d.who, d.action) == ("you", "到 YouTube Studio 設公開")
+        assert d.action_href == "https://studio.youtube.com/video/bwTXdVCqgCE/edit"
+        assert d.check == "full"
+        assert d.href == "/bridge/publish/20261128%20%E6%AF%9B%E5%B7%BE/full"  # 整列還是進發布頁
+
+    def test_scheduled_waits_but_can_still_be_checked(self, episode, vault):
+        d = self._full(
+            episode,
+            vault,
+            platform_privacy_status="private",
+            platform_publish_at="2026-12-07T12:00:00+00:00",
+        )
+        assert d.who == "wait" and d.action_href is None and d.check == "full"
+
+    def test_public_needs_nothing(self, episode, vault):
+        d = self._full(episode, vault, platform_privacy_status="public")
+        assert d.who == "done" and d.action_href is None and d.check is None
+
+    def test_not_uploaded_has_no_check(self, episode, vault):
+        _approve_packaging(vault, "full")
+        _release("full", youtube={"title": "x"})
+        d = _collect(episode, vault)["full-youtube"]
+        assert d.check is None and d.action_href is None

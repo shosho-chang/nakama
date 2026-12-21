@@ -202,7 +202,7 @@ def test_cut_page_only_shows_the_copy_and_uploads_with_one_confirmed_button(env)
     assert '<p class="pcu-title">退休不會解脫的幻覺</p>' in html
     assert '<div class="pcu-desc-ro">描述在這裡</div>' in html
     assert 'data-open="pcu-upload"' in html and '<dialog class="pcu-dlg" id="pcu-upload"' in html
-    assert "上傳之後標題、描述就鎖定了" in html
+    assert "上傳之後描述就鎖定了" in html
     # 同一個排時間視窗：寫 Campaign Anchor，存完回到這一頁
     assert '<form method="post" action="/bridge/publish/time">' in html
     assert 'name="kind" value="release"' in html
@@ -307,3 +307,64 @@ def test_login_is_still_required(monkeypatch, tmp_path):
 
     assert client.get(f"/bridge/publish/{EP_A}").status_code == 302
     assert client.get("/bridge/publish").status_code == 302
+
+
+def _uploaded(env_client, **fields) -> None:
+    from shared import release_store
+
+    t = next(
+        x
+        for x in release_store.get_release(EP_A, "punch-L03")["targets"]
+        if x["platform"] == "youtube"
+    )
+    release_store.update_target(t["id"], status="uploaded", video_id="vid123", **fields)
+
+
+def test_uploaded_private_cut_says_so_and_points_to_studio(env):
+    """修修 2026-12-22：YouTube 早就設公開，這邊還寫「還沒排」。上傳之後這一區講的是
+    YouTube 上的真相；還沒公開就給 Studio 的連結和「現在確認」。"""
+    _uploaded(
+        env, platform_privacy_status="private", last_reconciled_at="2026-12-18T15:44:37+00:00"
+    )
+    html = env.get(f"/bridge/publish/{EP_A}/punch-L03").text
+    assert "還沒公開" in html and "還沒排" not in html
+    assert 'href="https://studio.youtube.com/video/vid123/edit"' in html
+    assert "/punch-L03/check" in html and "現在確認" in html
+    assert "2026-12-18 23:44" in html  # 最後確認寫台北時間，不是 UTC
+
+
+def test_published_cut_says_published(env):
+    _uploaded(env, platform_privacy_status="public")
+    html = env.get(f"/bridge/publish/{EP_A}/punch-L03").text
+    assert '<span class="pcu-when-ok">已公開</span>' in html
+    assert "到 YouTube Studio 設公開" not in html
+
+
+def test_check_asks_youtube_and_goes_back(env, monkeypatch):
+    _uploaded(env, platform_privacy_status="private")
+    asked = []
+    monkeypatch.setattr(
+        "thousand_sunny.youtube_status.check_one",
+        lambda ep, cut: asked.append((ep, cut)) or {"ok": True},
+    )
+    back = "/bridge/projects/%E3%80%90Pod%E3%80%91%E8%98%87%E4%BA%88%E6%98%95#dl-full-youtube"
+    r = env.post(f"/bridge/publish/{EP_A}/punch-L03/check", data={"back": back})
+    assert r.status_code == 303 and r.headers["location"] == back
+    assert asked == [(EP_A, "punch-L03")]
+
+    for evil in (
+        "https://evil.example/x",
+        "//evil.example",
+        "/bridge/projects/a/b",
+        "/bridge/projects/x?y=1",
+    ):
+        r = env.post(f"/bridge/publish/{EP_A}/punch-L03/check", data={"back": evil})
+        assert (
+            r.headers["location"]
+            == "/bridge/publish/20260901%20%E8%98%87%E4%BA%88%E6%98%95/punch-L03"
+        )
+
+
+def test_check_needs_an_uploaded_video(env):
+    r = env.post(f"/bridge/publish/{EP_A}/punch-L03/check", data={})
+    assert r.status_code == 409

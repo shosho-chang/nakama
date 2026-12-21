@@ -4357,3 +4357,103 @@ def test_opening_the_page_does_not_rewrite_a_stale_export_receipt(
 
     assert '<p class="pkg-export pkg-export--failed" role="status">' in html
     assert receipt.read_bytes() == before
+
+
+# ---------------------------------------------------------------------------
+# 影片上傳之後換標題封面（修修 2026-12-22：「如果我現在想要改封面的話，我是還要到
+# packaging 去改，然後 approve 嗎？」）——「用這組標題和封面」照舊只記錄；YouTube 上
+# 那支要換是另一顆鈕，按了先確認，描述、公開設定不動。
+# ---------------------------------------------------------------------------
+
+
+def _uploaded_release(**fields) -> None:
+    from shared.release_store import ensure_target, register_release, update_target
+
+    release_id = register_release(_DESC_EP, "punch-L1", "long", "x.mp4")
+    update_target(
+        ensure_target(release_id),
+        status="uploaded",
+        video_id="vid123",
+        platform_privacy_status="private",
+        title="標題 rank 1",
+        thumbnail_path="Attachments/packaging/20260723-xieboran/pkg-punch-L1-1.png",
+        **fields,
+    )
+
+
+def _choose(client, monkeypatch, package: str, title_rank: str) -> None:
+    _stub_publish_prep(monkeypatch)
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={"cut_id": "punch-L1", "primary_package": package, "title_rank": title_rank},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+
+
+def test_uploaded_cut_shows_youtube_and_studio(client, monkeypatch):
+    _uploaded_release()
+    _choose(client, monkeypatch, "1", "1")  # 跟 YouTube 上的一樣
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert "<b>已上傳・私人</b>" in body
+    assert 'href="https://studio.youtube.com/video/vid123/edit"' in body
+    assert "換到 YouTube" not in body  # 沒換就沒有這顆鈕
+
+
+def test_a_new_choice_after_upload_offers_to_push_it(client, monkeypatch):
+    _uploaded_release()
+    _choose(client, monkeypatch, "2", "3")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert "YouTube 上還是原本的標題和封面" in body
+    assert 'data-open-dialog="yt-push-punch-L1"' in body
+    assert '<dialog class="pkg-dlg" id="yt-push-punch-L1"' in body
+    assert "描述和公開設定不會動" in body
+
+
+def test_push_sends_only_what_changed(client, monkeypatch):
+    import thousand_sunny.youtube_status as yts
+
+    _uploaded_release()
+    _choose(client, monkeypatch, "1", "3")  # 封面一樣、標題換了
+    sent = []
+    monkeypatch.setattr(
+        yts, "push_title_and_cover", lambda target, **kw: sent.append((target["video_id"], kw))
+    )
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/youtube",
+        data={"cut_id": "punch-L1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert len(sent) == 1
+    video_id, kw = sent[0]
+    assert video_id == "vid123"
+    assert kw["title"] == "標題 rank 3" and kw["thumbnail_ref"] is None
+
+
+def test_push_is_refused_on_the_acceptance_site(client, monkeypatch):
+    import thousand_sunny.youtube_status as yts
+
+    _uploaded_release()
+    _choose(client, monkeypatch, "2", "3")
+    monkeypatch.setenv("NAKAMA_ACCEPTANCE", "1")
+    monkeypatch.setattr(
+        yts, "push_title_and_cover", lambda *a, **k: (_ for _ in ()).throw(AssertionError)
+    )
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/youtube",
+        data={"cut_id": "punch-L1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 409
+
+
+def test_push_before_upload_is_refused(client, monkeypatch):
+    _release_with_description("x")
+    _choose(client, monkeypatch, "2", "3")
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/youtube",
+        data={"cut_id": "punch-L1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 409

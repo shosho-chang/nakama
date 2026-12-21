@@ -117,6 +117,15 @@ def _start_carousel_autorun_sweep() -> None:
     ).start()
 
 
+def _start_youtube_status_checks() -> None:
+    """每 30 分鐘問一次 YouTube：已上傳的影片公開了沒（只讀，見 `youtube_status`）。"""
+    if not _serving_for_real():
+        return
+    from thousand_sunny.youtube_status import start_background_checks
+
+    start_background_checks()
+
+
 @asynccontextmanager
 async def _lifespan(app_: FastAPI):
     """FastAPI lifespan that wires ADR-024 promotion surfaces at startup.
@@ -139,6 +148,7 @@ async def _lifespan(app_: FastAPI):
         config = load_promotion_wiring_config()
         wire_promotion_surfaces(config)
     _start_carousel_autorun_sweep()
+    _start_youtube_status_checks()
     yield
     # No teardown wired in N518 — services hold no per-request state.
 

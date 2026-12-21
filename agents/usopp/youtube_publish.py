@@ -126,6 +126,71 @@ def reconcile_youtube_target(
     )
 
 
+BATCH_SIZE = 50  # videos.list 一次最多收 50 個 id
+
+
+def reconcile_privacy_batch(
+    service,
+    targets: list[dict],
+    *,
+    now: datetime | None = None,
+) -> list[tuple[dict, dict[str, str | None]]]:
+    """一次問 YouTube 一批影片公開了沒（只讀）。回傳 (target, 要寫回的欄位)。
+
+    給 Bridge 定時檢查用：`videos.list` 一次最多 50 支、一次只花 1 點配額；字幕要另外
+    `captions.list`（一支 50 點），所以這裡不問字幕，字幕欄位原樣不動——字幕在上傳
+    那一步、或「現在確認」（`reconcile_youtube_target`）才查。
+    """
+
+    checked_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+    by_id: dict[str, list[dict]] = {}
+    for target in targets:
+        video_id = str(target.get("video_id") or "").strip()
+        if video_id:
+            by_id.setdefault(video_id, []).append(target)
+    ids = list(by_id)
+    results: list[tuple[dict, dict[str, str | None]]] = []
+    for start in range(0, len(ids), BATCH_SIZE):
+        chunk = ids[start : start + BATCH_SIZE]
+        response = (
+            service.videos()
+            .list(part="status,processingDetails", id=",".join(chunk), maxResults=BATCH_SIZE)
+            .execute()
+        )
+        found = {str(item.get("id")): item for item in response.get("items") or []}
+        for video_id in chunk:
+            item = found.get(video_id)
+            if item is None:
+                fields: dict[str, str | None] = {
+                    "status": "failed",
+                    "video_processing_status": "missing",
+                    "platform_privacy_status": None,
+                    "platform_publish_at": None,
+                    "reconciliation_error": "video missing on YouTube",
+                    "last_reconciled_at": checked_at,
+                }
+            else:
+                status = item.get("status") or {}
+                privacy = status.get("privacyStatus")
+                processing = _processing_status(
+                    (item.get("processingDetails") or {}).get("processingStatus")
+                    or status.get("uploadStatus")
+                )
+                fields = {
+                    "status": "published" if privacy == "public" else "uploaded",
+                    "video_processing_status": processing,
+                    "platform_privacy_status": privacy,
+                    "platform_publish_at": status.get("publishAt"),
+                    "reconciliation_error": (
+                        "video processing failed" if processing == "failed" else None
+                    ),
+                    "last_reconciled_at": checked_at,
+                }
+            for target in by_id[video_id]:
+                results.append((target, fields))
+    return results
+
+
 def reconcile_and_persist(
     service,
     target: dict,
@@ -147,5 +212,6 @@ def reconcile_and_persist(
 __all__ = [
     "YouTubeReconciliation",
     "reconcile_and_persist",
+    "reconcile_privacy_batch",
     "reconcile_youtube_target",
 ]
