@@ -160,11 +160,11 @@ def test_single_segment_routes_are_not_swallowed_by_the_episode_route(env):
 
 
 def test_cut_page_still_opens_with_the_episode_bar(env):
-    """第三層是這一集的「發布」關卡：頂端的集數列可以回這一集、跳其他關卡。"""
+    """單支發布頁頂端有集數列：回這一集，以及這一集還有什麼在等你。"""
     r = env.get(f"/bridge/publish/{EP_A}/punch-L03")
     assert r.status_code == 200
-    assert 'class="eb"' in r.text
-    assert 'aria-current="step"><b>發布</b>' in r.text
+    assert '<nav class="eb"' in r.text
+    assert "← 蘇予昕" in r.text
     assert 'id="statusTag" data-status="draft"' in r.text
     assert "還沒上傳" in r.text
 

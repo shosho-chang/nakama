@@ -735,18 +735,19 @@ body.sho .sho-grid-cell {
 }
 
 /* ── 集數列（templates/bridge/_episode_bar.html，修修 2026-12-21）──
-   每個審核頁頂端同一條：回到這一集＋這一集的關卡。底線分頁的寫法，不包框。 */
+   回到這一集＋這一集還有什麼在等你。一條髮絲線收底，不包框；
+   每一項是「東西（粗）＋要做什麼」，可以點的底下一條淺線。 */
 body.sho .eb {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 12px 40px 0;
+  align-items: baseline;
+  gap: 12px 32px;
+  padding: 14px 40px;
   border-bottom: 1px solid var(--sho-line);
+  font-size: 13px;
+  line-height: 1.6;
 }
 body.sho .eb-home {
   flex: none;
-  padding-bottom: 10px;
   font-size: 14px;
   font-weight: 700;
   color: var(--sho-ink);
@@ -754,46 +755,42 @@ body.sho .eb-home {
   white-space: nowrap;
 }
 body.sho a.eb-home:hover { color: var(--sho-accent); }
-body.sho .eb-gates {
+body.sho .eb-todo {
   display: flex;
-  gap: 24px;
+  align-items: baseline;
+  gap: 12px;
   min-width: 0;
+}
+body.sho .eb-k {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  color: var(--sho-accent);
+}
+body.sho .eb-todo ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   margin: 0;
   padding: 0;
   list-style: none;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-body.sho .eb-gates::-webkit-scrollbar { display: none; }
-body.sho .eb-gate {
-  display: block;
-  margin-bottom: -1px;
-  padding-bottom: 8px;
-  border-bottom: 2px solid transparent;
-  text-decoration: none;
-  white-space: nowrap;
+body.sho .eb-todo li { white-space: nowrap; color: var(--sho-text-2); }
+body.sho .eb-todo b { margin-right: 6px; font-weight: 700; color: var(--sho-ink); }
+body.sho .eb-todo a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--sho-line-2);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
-body.sho .eb-gate b { display: block; font-size: 13px; font-weight: 700; color: var(--sho-text-2); }
-body.sho .eb-gate small {
-  display: block;
-  min-height: 1.4em;
-  font-size: 10.5px;
-  letter-spacing: .08em;
-  color: var(--sho-muted);
-}
-body.sho a.eb-gate:hover b { color: var(--sho-ink); }
-body.sho .eb-gate.is-current { border-bottom-color: var(--sho-accent); }
-body.sho .eb-gate.is-current b { color: var(--sho-ink); }
-body.sho .eb-gate.is-off b { font-weight: 400; color: var(--sho-muted); }
-body.sho .eb--you small { color: var(--sho-accent); }
-body.sho .eb--stuck small { color: var(--sho-warning); }
-body.sho .eb--me small,
-body.sho .eb--wait small { color: var(--sho-info); }
-body.sho .eb--done small { color: var(--sho-success); }
+body.sho .eb-todo a:hover { color: var(--sho-accent); text-decoration-color: var(--sho-accent-line); }
+body.sho .eb-todo a:hover b { color: var(--sho-accent); }
+body.sho .eb-none { color: var(--sho-muted); }
 body.sho .eb a:focus-visible { outline: none; box-shadow: var(--sho-focus); }
 @media (max-width: 760px) {
-  body.sho .eb { flex-direction: column; align-items: stretch; gap: 4px; padding: 10px 14px 0; }
-  body.sho .eb-home { padding-bottom: 0; }
-  body.sho .eb-gates { gap: 12px; justify-content: space-between; }
-  body.sho .eb-gate small { letter-spacing: 0; }
+  body.sho .eb { flex-direction: column; gap: 6px; padding: 10px 14px 12px; }
+  body.sho .eb-todo li { white-space: normal; }
 }
+

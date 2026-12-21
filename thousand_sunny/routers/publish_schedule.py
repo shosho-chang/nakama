@@ -33,6 +33,7 @@ from thousand_sunny import episode_deliverables as ed
 from thousand_sunny import publish_schedule as ps
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
+from thousand_sunny.episode_bar import here_of
 
 page_router = APIRouter(prefix="/bridge/publish", tags=["bridge-publish-schedule"])
 _templates = Jinja2Templates(
@@ -263,7 +264,7 @@ def publish_schedule_page(
             "next_url": url(month_=next_month) if next_month else None,
             "url": url,
             "back": str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""),
-            "ebar": build_episode_bar(ep, "publish") if ep != "all" else None,
+            "ebar": build_episode_bar(ep, here_of(request)) if ep != "all" else None,
             "weekdays": "一二三四五六日",
             "due_warning": due_warning,
             "worker_state": _WORKER_STATE.get(worker.state, worker.state),

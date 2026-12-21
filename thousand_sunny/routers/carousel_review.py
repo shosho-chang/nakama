@@ -66,6 +66,7 @@ from shared.schemas.podcast_carousel import (
 )
 from thousand_sunny.auth import WEB_SECRET, check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
+from thousand_sunny.episode_bar import here_of
 
 page_router = APIRouter(prefix="/bridge/ig-cards", tags=["bridge-ig-cards"])
 _templates = Jinja2Templates(
@@ -680,7 +681,7 @@ async def carousel_review_board(
         return RedirectResponse(f"/login?next=/bridge/ig-cards/{episode_slug}", status_code=302)
     context = _context(episode_slug)
     context["saved"] = saved
-    context["ebar"] = build_episode_bar(episode_slug, "carousel")
+    context["ebar"] = build_episode_bar(episode_slug, here_of(request))
     return _templates.TemplateResponse(request, "carousel_review.html", context)
 
 
@@ -719,7 +720,7 @@ async def carousel_publish_board(
         "carousel_publish.html",
         {
             "episode_slug": episode_slug,
-            "ebar": build_episode_bar(episode_slug, "carousel"),
+            "ebar": build_episode_bar(episode_slug, here_of(request)),
             "manifest": manifest,
             "manifest_sha256": manifest_sha256,
             "approval": approval,

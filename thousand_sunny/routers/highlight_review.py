@@ -46,6 +46,7 @@ from thousand_sunny.adapters.finished_cut_review import (
 )
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
+from thousand_sunny.episode_bar import here_of
 
 page_router = APIRouter(prefix="/bridge/highlights", tags=["bridge-highlights"])
 _templates = Jinja2Templates(
@@ -1043,7 +1044,7 @@ async def highlight_review_board(
         return RedirectResponse(f"/login?next=/bridge/highlights/{episode_slug}", status_code=302)
     context = _context(episode_slug, _review_format(format))
     context["saved"] = saved
-    context["ebar"] = build_episode_bar(episode_slug, "pick")
+    context["ebar"] = build_episode_bar(episode_slug, here_of(request))
     return _templates.TemplateResponse(request, "highlight_review.html", context)
 
 
@@ -1193,7 +1194,7 @@ async def finished_review_board(
         "finished_review.html",
         {
             "episode_slug": episode_slug,
-            "ebar": build_episode_bar(episode_slug, "finished"),
+            "ebar": build_episode_bar(episode_slug, here_of(request)),
             "manifest": manifest,
             "manifest_sha256": manifest["_sha256"],
             "revision_count": len(revisions),
