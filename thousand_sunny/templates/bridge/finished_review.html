@@ -12,20 +12,39 @@
 <link rel="stylesheet" href="/static/shosho/bridge-highlight-review.css?v={{ asset_version }}">
 <style>
   .finished-gate { box-sizing: border-box; width: 100%; max-width: 1440px; margin: 0 auto; padding: var(--sho-s-4) var(--sho-gutter) var(--sho-s-8); }
+  .watch-h1 { margin: 0 0 var(--sho-s-3); font-size: 26px; line-height: 1.25; color: var(--sho-ink); }
+  .watch-export, .watch-alert { margin: 0 0 var(--sho-s-4); padding: var(--sho-s-2) 0; border-block: 1px solid var(--sho-line); font-size: 14px; color: var(--sho-text-2); display: flex; flex-wrap: wrap; gap: var(--sho-s-1) var(--sho-s-4); align-items: baseline; }
+  .watch-export-key { color: var(--sho-muted); }
+  .watch-export-item--ready { color: var(--sho-success); }
+  .watch-export-item--rendering { color: var(--sho-ink); font-weight: 700; }
+  .watch-export-item--failed, .watch-export-error, .watch-alert b { color: var(--sho-error); }
+  .watch-alert b { margin-right: var(--sho-s-2); }
+  .watch-next { margin-left: auto; color: var(--sho-ink); font-weight: 700; text-decoration: underline; text-decoration-color: var(--sho-line-2); text-underline-offset: 3px; }
+  .watch-dock { display: flex; justify-content: flex-end; align-items: center; gap: var(--sho-s-4); border-top: 1px solid var(--sho-line); margin-top: var(--sho-s-5); padding-top: var(--sho-s-3); }
+  .watch-count { font-size: 14px; color: var(--sho-text-2); margin-right: auto; }
+  .watch-count + .watch-count { margin-right: 0; }
+  .sho .review-button--heavy { background: var(--sho-ink); border-color: var(--sho-ink); color: var(--sho-bg); }
+  .watch-dialog { max-width: 440px; border: 1px solid var(--sho-line-2); border-radius: var(--sho-r-2); background: var(--sho-bg); color: var(--sho-text); padding: var(--sho-s-5); }
+  .watch-dialog::backdrop { background: oklch(0 0 0 / .4); }
+  .watch-dialog h2 { margin: 0; font-size: 17px; color: var(--sho-ink); }
+  .watch-dialog p { margin: var(--sho-s-2) 0 0; color: var(--sho-text-2); line-height: 1.7; }
+  .watch-dialog-acts { display: flex; justify-content: flex-end; gap: var(--sho-s-3); margin-top: var(--sho-s-5); }
+  .cut-tab__state { font-style: normal; margin-left: var(--sho-s-2); color: var(--sho-muted); }
+  .cut-tab__state--approved { color: var(--sho-success); }
+  .cut-tab__state--needs_changes { color: var(--sho-warning); }
   .finished-status { border-left: 3px solid var(--sho-success); background: color-mix(in oklch, var(--sho-success) 8%, transparent); margin: 0 0 var(--sho-s-4); padding: var(--sho-s-2) var(--sho-s-3); }
   .finished-status--working { border-left-color: var(--sho-info); background: color-mix(in oklch, var(--sho-info) 8%, transparent); }
   .finished-status--error { border-left-color: var(--sho-error); background: color-mix(in oklch, var(--sho-error) 8%, transparent); }
   .finished-status--legacy { border-left-color: var(--sho-warning); background: color-mix(in oklch, var(--sho-warning) 9%, transparent); }
   .finished-status p { margin: var(--sho-s-1) 0 0; }
-  .finished-intro { color: var(--sho-text-2); line-height: 1.7; margin: 0 0 var(--sho-s-4); }
-  .format-switch { display: inline-flex; align-items: center; gap: var(--sho-s-1); border: 1px solid var(--sho-line-2); border-radius: var(--sho-r-pill); padding: 3px; margin-bottom: var(--sho-s-4); }
-  .format-switch__link { border-radius: var(--sho-r-pill); color: var(--sho-text-2); font-size: .82rem; font-weight: 700; padding: var(--sho-s-1) var(--sho-s-3); text-decoration: none; }
-  .format-switch__link[aria-current="page"] { background: var(--sho-bg-3); color: var(--sho-text); }
+  .format-switch { display: flex; gap: var(--sho-s-5); border-bottom: 1px solid var(--sho-line); margin-bottom: var(--sho-s-4); }
+  .format-switch__link { padding: 6px 0 9px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--sho-muted); font-size: 14px; text-decoration: none; }
+  .format-switch__link[aria-current="page"] { border-bottom-color: var(--sho-accent); color: var(--sho-ink); font-weight: 700; }
   .cut-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--sho-s-3); }
   .sho .cut-tab { box-sizing: border-box; position: relative; min-width: 0; min-height: 108px; border: 1px solid var(--sho-line-2); border-radius: var(--sho-r-2); background: var(--sho-bg-2); color: var(--sho-text-2); cursor: pointer; font: inherit; padding: var(--sho-s-3) var(--sho-s-4); text-align: left; transition: color var(--sho-t-fast) var(--sho-ease), border-color var(--sho-t-fast) var(--sho-ease), background var(--sho-t-fast) var(--sho-ease); }
   .sho .cut-tab:hover { border-color: var(--sho-muted); color: var(--sho-text); }
   .sho .cut-tab[aria-selected="true"] { border-color: var(--sho-accent-line); background: var(--sho-accent-soft); color: var(--sho-text); }
-  .cut-tab__meta { display: flex; align-items: center; justify-content: space-between; gap: var(--sho-s-2); color: var(--sho-muted); font-size: .72rem; letter-spacing: .06em; }
+  .cut-tab__meta { display: flex; align-items: center; justify-content: space-between; gap: var(--sho-s-2); color: var(--sho-text-2); font-size: 13px; }
   .cut-tab__title { display: block; line-height: 1.5; margin-top: var(--sho-s-2); }
   .review-workspace { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, .85fr); gap: var(--sho-s-5); align-items: stretch; height: clamp(520px, 58vh, 680px); padding-top: var(--sho-s-5); }
   .player-column, .feedback-column { min-height: 0; max-height: 100%; overflow-y: scroll; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
@@ -109,39 +128,35 @@
 {% from "_chassis_nav.html" import chassis_nav %}
 {{ chassis_nav(nav_active='projects') }}
 {% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
-<section class="page-header page-header--split">
-  <div>
-    <div class="nk-caps">/bridge/highlights/{{ episode_slug }}/finished · stage 5 · {{ review_format }}</div>
-    <h1 class="page-title">{{ '短影片 Review' if review_format == 'short' else '長影片 Review' }} <span class="zh">看完整體，再只改不滿意的 component</span></h1>
-  </div>
-  <div class="header-meta sho-mono">REV {{ revision_count }} · {{ manifest.cuts|length }} CUTS</div>
-</section>
 <main class="finished-gate">
   {% set revision_jobs = latest_revision.revision_jobs if latest_revision and latest_revision.revision_jobs else [] %}
   {% set revision_job = revision_jobs[0] if revision_jobs else none %}
-  {% if revision_job and revision_job.status in ['queued', 'registered', 'pending'] %}
-  <div class="finished-status finished-status--working" role="status" aria-live="polite">
-    <strong>Feedback 已保存為 REV {{ revision_count }}；Finished Cut revision {{ '正在推進' if revision_job.status != 'queued' else '已排入佇列' }}。</strong>
-    <p class="sho-mono">REQUEST {{ revision_job.request_id }}</p>
-  </div>
-  {% elif revision_job and revision_job.status == 'preview_ready' %}
-  <div class="finished-status" role="status" aria-live="polite"><strong>Targeted revision preview 已就緒。</strong><p class="sho-mono">REQUEST {{ revision_job.request_id }}</p></div>
-  {% elif revision_job and revision_job.status in ['needs_review', 'failed'] %}
-  <div class="finished-status finished-status--error" role="alert"><strong>Targeted revision 需要人工處理。</strong><p>{{ revision_job.error or revision_job.reason_code or '沒有提供錯誤細節。' }}</p><p class="sho-mono">REQUEST {{ revision_job.request_id }}</p></div>
-  {% elif saved %}<p class="finished-status" role="status">Feedback 已保存為 REV {{ revision_count }}；舊 revision 沒有被覆蓋。</p>{% endif %}
-  {% if approved %}<p class="finished-status" role="status">{{ manifest.cuts|length }} 支初剪已全部核准，review gate 已落盤。</p>{% endif %}
-  <nav class="format-switch" aria-label="選擇成片格式">
-    <a class="format-switch__link" href="/bridge/highlights/{{ episode_slug }}/finished" {% if review_format == 'long' %}aria-current="page"{% endif %}>長影片</a>
-    <a class="format-switch__link" href="/bridge/highlights/{{ episode_slug }}/finished?format=short" {% if review_format == 'short' %}aria-current="page"{% endif %}>短影片</a>
+  {% if revision_job and revision_job.status in ['needs_review', 'failed'] %}
+  <p class="watch-alert" role="alert"><b>修改卡住了</b>{{ revision_job.error or revision_job.reason_code or '' }}</p>
+  {% endif %}
+  <h1 class="watch-h1">{{ '看短片成片' if review_format == 'short' else '看長精華成片' }}</h1>
+  <nav class="format-switch" aria-label="長精華或短片">
+    <a class="format-switch__link" href="/bridge/highlights/{{ episode_slug }}/finished" {% if review_format == 'long' %}aria-current="page"{% endif %}>長精華</a>
+    <a class="format-switch__link" href="/bridge/highlights/{{ episode_slug }}/finished?format=short" {% if review_format == 'short' %}aria-current="page"{% endif %}>短片</a>
   </nav>
-  {% if review_format != 'short' %}
-  <p class="finished-intro">先播放每支初剪；播放器下方的完整 Timeline 會顯示每個視覺元件與空白區。點選 block 可跳到畫面並打開右側對應修改欄。勾選「以後都這樣」只會建立偏好候選，不會直接改寫 skill。</p>
+
+  {#-- 成品輸出到哪了：只在按過「用 Resolve 輸出」之後才有東西可講。 --#}
+  {% if export_any or export_running or export_error %}
+  <p class="watch-export" role="status" aria-live="polite">
+    <span class="watch-export-key">成品</span>
+    {% for row in export_rows %}
+    <span class="watch-export-item watch-export-item--{{ row.state }}">{{ row.name }}
+      {%- if row.state == 'ready' %} 輸出好了{% elif row.state == 'rendering' %} 正在輸出{% elif row.state == 'queued' %} 排隊中{% elif row.state == 'failed' %} 輸出失敗{% else %} 還沒輸出{% endif %}</span>
+    {%- endfor %}
+    {% if export_error %}<span class="watch-export-error">停在 {{ export_error }}</span>{% endif %}
+    {% if export_rows and export_todo == 0 and packaging_slug %}<a class="watch-next" href="/bridge/packaging/{{ packaging_slug }}">挑標題封面 →</a>{% endif %}
+  </p>
   {% endif %}
 
   <div class="cut-tabs" role="tablist" aria-label="{{ manifest.cuts|length }} 支{{ '短片' if review_format == 'short' else '長片' }}初剪">
     {% for cut in manifest.cuts %}
-    <button type="button" class="cut-tab" id="tab-{{ cut.cut_id }}" role="tab" aria-selected="{{ 'true' if loop.first else 'false' }}" aria-controls="pane-{{ cut.cut_id }}" tabindex="{{ '0' if loop.first else '-1' }}" data-cut-id="{{ cut.cut_id }}" data-duration="{{ cut.artifacts.preview.duration_seconds }}" data-media-url="/bridge/highlights/{{ episode_slug }}/finished/media/{{ cut.cut_id }}{{ review_query }}" data-subtitles-url="/bridge/highlights/{{ episode_slug }}/finished/subtitles/{{ cut.cut_id }}{{ review_query }}">
-      <span class="cut-tab__meta sho-mono"><span>{{ cut.cut_id }}</span><span>{{ '%02d:%02d'|format(cut.artifacts.preview.duration_seconds // 60, cut.artifacts.preview.duration_seconds % 60) }}</span></span>
+    <button type="button" class="cut-tab" id="tab-{{ cut.cut_id }}" role="tab" data-status="{{ cut.saved_status }}" aria-selected="{{ 'true' if loop.first else 'false' }}" aria-controls="pane-{{ cut.cut_id }}" tabindex="{{ '0' if loop.first else '-1' }}" data-cut-id="{{ cut.cut_id }}" data-duration="{{ cut.artifacts.preview.duration_seconds }}" data-media-url="/bridge/highlights/{{ episode_slug }}/finished/media/{{ cut.cut_id }}{{ review_query }}" data-subtitles-url="/bridge/highlights/{{ episode_slug }}/finished/subtitles/{{ cut.cut_id }}{{ review_query }}">
+      <span class="cut-tab__meta"><span>{{ cut.name }}<i class="cut-tab__state cut-tab__state--{{ cut.saved_status }}">{{ '可以' if cut.saved_status == 'approved' else '要改' if cut.saved_status == 'needs_changes' else '還沒看' }}</i></span><span class="num">{{ '%02d:%02d'|format(cut.artifacts.preview.duration_seconds // 60, cut.artifacts.preview.duration_seconds % 60) }}</span></span>
       <span class="cut-tab__title">{{ cut.title }}</span>
     </button>
     {% endfor %}
@@ -368,14 +383,36 @@
       </div>
     </div>
     <div class="review-actions">
-      <output class="review-actions__status" id="review-status" aria-live="polite">{% if revision_job and revision_job.status == 'queued' %}Targeted revision 已排入佇列{% elif revision_job and revision_job.status in ['registered', 'pending'] %}Finished Cut Production 正在推進{% elif revision_job and revision_job.status == 'preview_ready' %}修正版 preview 已就緒{% elif revision_job and revision_job.status in ['needs_review', 'failed'] %}Targeted revision 需要人工處理{% elif saved %}Feedback 已保存{% else %}尚未儲存新的變更{% endif %}</output>
-      <button type="submit" class="review-button" data-submit-action="save_draft">依回饋修改</button>
-      {% if review_format == 'long' %}
-      <button type="submit" class="review-button review-button--approve" id="approve-cut" data-submit-action="approve_cut">核准這支</button>
-      {% endif %}
+      <output class="review-actions__status" id="review-status" aria-live="polite">{% if revision_job and revision_job.status in ['queued', 'registered', 'pending'] %}修改已送出，機器在改{% elif revision_job and revision_job.status == 'preview_ready' %}改好的版本可以看了{% elif revision_job and revision_job.status in ['needs_review', 'failed'] %}修改卡住了{% elif saved %}存好了{% endif %}</output>
+      <button type="submit" class="review-button" data-submit-action="save_draft">送出修改</button>
+      <button type="submit" class="review-button review-button--approve" id="approve-cut" data-submit-action="approve_cut">這支可以</button>
     </div>
     <div class="timeline-tooltip sho-mono" id="timeline-tooltip" role="tooltip" hidden></div>
   </form>
+
+  {#-- 輸出是另一件事：全部說「可以」之後才按得下去，按了先確認（會佔用 Resolve）。 --#}
+  <div class="watch-dock">
+    <span class="watch-count"><b class="num">{{ approved_count }}</b> / {{ manifest.cuts|length }} 支可以了</span>
+    {% if export_running %}
+    <span class="watch-count">正在輸出</span>
+    {% elif export_rows and export_todo == 0 %}
+    <span class="watch-count">{{ manifest.cuts|length }} 支都輸出好了</span>
+    {% else %}
+    <button type="button" class="review-button review-button--heavy" id="export-open"
+            {% if not all_approved %}disabled{% endif %}>用 Resolve 輸出 {{ export_todo or manifest.cuts|length }} 支成品</button>
+    {% endif %}
+  </div>
+  <dialog class="watch-dialog" id="export-dialog" aria-labelledby="export-dialog-title">
+    <form method="post" action="/bridge/highlights/{{ episode_slug }}/finished/export{{ review_query }}">
+      <input type="hidden" name="manifest_sha256" value="{{ manifest_sha256 }}">
+      <h2 id="export-dialog-title">用 Resolve 輸出 {{ export_todo or manifest.cuts|length }} 支成品？</h2>
+      <p>會打開 Resolve，一支接一支輸出 1080p 成品，輸出期間 Resolve 會被佔用。每支輸出好，就會套上你選的標題封面、開始寫描述。</p>
+      <div class="watch-dialog-acts">
+        <button type="button" class="review-button" data-close-dialog>取消</button>
+        <button type="submit" class="review-button review-button--approve">開始輸出</button>
+      </div>
+    </form>
+  </dialog>
 </main>
 <script>
 (() => {
@@ -432,7 +469,7 @@
     const active = activeCut.textContent;
     const blocked = form.querySelector(`input[data-cut-status="${active}"]`)?.dataset.stockShort === '1';
     approveCut.disabled = blocked;
-    approveCut.title = blocked ? '這支的 Stock Video 未達 3 個，不能進 Packaging' : '';
+    approveCut.title = blocked ? '這支的 Stock Video 未達 3 個' : '';
   };
   const activate = tab => {
     tabs.forEach(item => { const selected = item === tab; item.setAttribute('aria-selected', selected ? 'true' : 'false'); item.tabIndex = selected ? 0 : -1; });
@@ -512,10 +549,26 @@
   }));
   form.addEventListener('submit', event => {
     if (!form.checkValidity()) { event.preventDefault(); form.reportValidity(); status.textContent = '有欄位尚未填完，請檢查標示的位置'; return; }
-    status.textContent = '正在保存 review revision…';
+    status.textContent = '正在存…';
     form.setAttribute('aria-busy', 'true');
     form.querySelectorAll('[data-submit-action]').forEach(button => { button.disabled = true; });
   });
+  // 剛說完「這支可以」回到這頁：直接跳到下一支還沒說可以的。
+  const justSaved = new URLSearchParams(window.location.search).get('cut');
+  if (justSaved) {
+    const from = tabs.findIndex(tab => tab.dataset.cutId === justSaved);
+    const rest = [...tabs.slice(from + 1), ...tabs.slice(0, Math.max(from, 0))];
+    const next = rest.find(tab => tab.dataset.status !== 'approved') || tabs[from];
+    if (next && next !== activeTab()) activate(next);
+  }
+  const exportDialog = document.querySelector('#export-dialog');
+  document.querySelector('#export-open')?.addEventListener('click', () => exportDialog?.showModal());
+  exportDialog?.querySelector('[data-close-dialog]')?.addEventListener('click', () => exportDialog.close());
+  exportDialog?.addEventListener('click', event => { if (event.target === exportDialog) exportDialog.close(); });
+  // 正在輸出時，30 秒重讀一次這頁看輸出到哪（這頁只讀，重讀不會觸發任何事）。
+  if (document.querySelector('.watch-export-item--rendering, .watch-export-item--queued')) {
+    window.setTimeout(() => { if (!form.matches(':has(:focus)')) window.location.reload(); }, 30000);
+  }
   syncApproval();
 })();
 </script>

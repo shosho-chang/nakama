@@ -98,12 +98,56 @@
             <input type="hidden" name="key" value="{{ d.mark }}">
             <input type="hidden" name="done" value="{{ '0' if d.marked else '1' }}">
             <button class="sho-btn sho-btn--ghost" type="submit">
-              {%- if d.marked %}取消標記{% elif d.mark == 'spotify' %}已上傳{% else %}已發布{% endif -%}
+              {%- if d.marked %}取消標記{% elif d.mark == 'spotify' %}傳好了{% else %}已發布{% endif -%}
             </button>
           </form>
         {% endif %}
+        {% if d.export %}
+          <button class="sho-btn pjd-dl-export" type="button" data-open-dialog="export-full-dialog">用 Resolve 輸出完整版</button>
+        {% endif %}
       </span>
     </div>
+  {% endmacro %}
+
+  {#-- 工作台（2026-12-21 新版）：podcast 專案頁最上面就是這一集要做的事，照順序一列一樣；
+       任務、筆記收到最下面。一個專案就是一集，連好之後不在頁面上換集數——真的連錯，
+       改專案筆記的 episode:。 --#}
+  {% macro deliverables_block() %}
+    <section class="pjd-dl" id="deliverables" aria-labelledby="pjd-dl-h">
+      <h2 class="pjd-dl-h" id="pjd-dl-h">這一集要做的事</h2>
+
+      {% if not episode %}
+        <form class="pjd-ep-form" method="post" action="/bridge/projects/{{ p.name | urlencode }}/episode">
+          <label class="pjd-ep-k" for="pjd-ep">集數資料夾</label>
+          {% if episode_choices %}
+            <select id="pjd-ep" name="episode" class="pj-new-kind" required>
+              <option value="">—</option>
+              {% for e in episode_choices %}<option{{ ' selected' if e == episode_suggest }}>{{ e }}</option>{% endfor %}
+            </select>
+          {% else %}
+            <input id="pjd-ep" name="episode" class="pj-new-input" required>
+          {% endif %}
+          <button class="sho-btn" type="submit">連結</button>
+        </form>
+      {% elif deliverables.error %}
+        <p class="pjd-dl-err" role="status">{{ deliverables.error }}</p>
+      {% else %}
+        <div class="pjd-dl-tabs" role="group" aria-label="依狀態篩選">
+          {% for f in deliverables.filters %}
+            <button type="button" class="pjd-dl-tab" data-whos="{{ f.whos }}"
+                    aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ f.label }}
+              <span class="pjd-dl-c pjd-dl-c--{{ f.key }}{{ ' zero' if not f.count }}">{{ f.count }}</span></button>
+          {% endfor %}
+        </div>
+        {% for g in deliverables.groups %}
+          <div class="pjd-dl-grp">
+            <p class="pjd-dl-gh">{{ g.name }}</p>
+            {% for d in g.items %}{{ dl_row(d) }}{% endfor %}
+          </div>
+        {% endfor %}
+        <p class="pjd-dl-empty" data-dl-empty hidden>沒有這個狀態的產出。</p>
+      {% endif %}
+    </section>
   {% endmacro %}
 
   <main class="pjd-main">
@@ -146,6 +190,20 @@
         </form>
       </div>
     </header>
+
+    {% if show_deliverables %}
+      {% if episode %}
+      <p class="pjd-meta">{{ episode }}・<a class="sho-lk" href="/bridge/publish?ep={{ episode | urlencode }}">發布排程 →</a></p>
+      {% endif %}
+      {% if deliverables and not deliverables.error %}
+      <p class="pjd-run" role="status"><span class="pjd-run-k">機器</span>
+        {%- if deliverables.running %}<span><i class="pjd-run-dot" aria-hidden="true"></i>{{ deliverables.running }}</span>
+        {%- else %}<span>沒有在跑的工作</span>{% endif %}</p>
+      {% endif %}
+      {{ deliverables_block() }}
+      <details class="pjd-more">
+        <summary>任務 {{ p.total_count }}{% if notes_html %}・專案筆記{% endif %}</summary>
+    {% endif %}
 
     {# ── 還剩多少 / 還差多久 ── #}
     <div class="pjd-stats">
@@ -283,56 +341,30 @@
       </div>
     </div>
 
-    {# 修修 2026-12-05：任務區留在最上面，產出接在後面。一個專案就是一集，
-       連好之後不在頁面上換集數——真的連錯，改專案筆記的 episode:。 #}
-    {% if show_deliverables %}
-    <section class="pjd-dl" id="deliverables" aria-labelledby="pjd-dl-h">
-      <p class="sho-kicker" id="pjd-dl-h"><span class="sho-kicker-n">[ 001 ]</span> 產出
-        {%- if episode %} <span class="pjd-dl-ep">{{ episode }}</span>{% endif %}</p>
-
-      {% if not episode %}
-        <form class="pjd-ep-form" method="post" action="/bridge/projects/{{ p.name | urlencode }}/episode">
-          <label class="pjd-ep-k" for="pjd-ep">集數資料夾</label>
-          {% if episode_choices %}
-            <select id="pjd-ep" name="episode" class="pj-new-kind" required>
-              <option value="">—</option>
-              {% for e in episode_choices %}<option{{ ' selected' if e == episode_suggest }}>{{ e }}</option>{% endfor %}
-            </select>
-          {% else %}
-            <input id="pjd-ep" name="episode" class="pj-new-input" required>
-          {% endif %}
-          <button class="sho-btn" type="submit">連結</button>
-        </form>
-      {% elif deliverables.error %}
-        <p class="pjd-dl-err" role="status">{{ deliverables.error }}</p>
-      {% else %}
-        <div class="pjd-dl-tabs" role="group" aria-label="依狀態篩選">
-          {% for f in deliverables.filters %}
-            <button type="button" class="pjd-dl-tab" data-whos="{{ f.whos }}"
-                    aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ f.label }}
-              <span class="pjd-dl-c pjd-dl-c--{{ f.key }}{{ ' zero' if not f.count }}">{{ f.count }}</span></button>
-          {% endfor %}
-        </div>
-        {% for g in deliverables.groups %}
-          <div class="pjd-dl-grp">
-            <p class="pjd-dl-gh">{{ g.name }}</p>
-            {% for d in g.items %}{{ dl_row(d) }}{% endfor %}
-          </div>
-        {% endfor %}
-        <p class="pjd-dl-empty" data-dl-empty hidden>沒有這個狀態的產出。</p>
-      {% endif %}
-    </section>
-    {% endif %}
-
     {% if notes_html %}
       <section class="pjd-notes">
-        <p class="sho-kicker"><span class="sho-kicker-n">[ {{ '002' if show_deliverables else '001' }} ]</span> 專案筆記
+        <p class="sho-kicker"><span class="sho-kicker-n">[ 001 ]</span> 專案筆記
           <span class="pjd-hint">（Obsidian 端編輯 Projects/{{ p.name }}.md）</span></p>
         <div class="pjd-notes-b">{{ notes_html | safe }}</div>
       </section>
     {% endif %}
+    {% if show_deliverables %}
+      </details>
+    {% endif %}
 
   </section>
+  {% if deliverables and not deliverables.error %}
+  <dialog class="pjd-dlg" id="export-full-dialog" aria-labelledby="export-full-title">
+    <form method="post" action="/bridge/projects/{{ p.name | urlencode }}/export-full">
+      <h2 id="export-full-title">用 Resolve 輸出完整版？</h2>
+      <p>會打開 Resolve 輸出 1080p 完整版（含燒入字幕），大約要一兩個小時，期間 Resolve 會被佔用。輸出好就會登錄，套上你選的標題封面。</p>
+      <div class="pjd-dlg-acts">
+        <button class="sho-btn sho-btn--ghost" type="button" data-close-dialog>取消</button>
+        <button class="sho-btn" type="submit">開始輸出</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
   </main>
 
 <script>
@@ -388,6 +420,19 @@
       });
     });
   }
+
+  // 「用 Resolve 輸出完整版」先跳確認視窗
+  document.querySelectorAll('[data-open-dialog]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var dlg = document.getElementById(b.getAttribute('data-open-dialog'));
+      if (dlg && dlg.showModal) dlg.showModal();
+    });
+  });
+  document.querySelectorAll('dialog').forEach(function (dlg) {
+    var close = dlg.querySelector('[data-close-dialog]');
+    if (close) close.addEventListener('click', function () { dlg.close(); });
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+  });
 
   // live count in the attach panel's footer
   var box = document.querySelector('.pjd-attach');

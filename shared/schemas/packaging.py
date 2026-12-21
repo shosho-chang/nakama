@@ -544,6 +544,9 @@ class ApprovalV1(BaseModel):
     cut_id: str
     approved: bool
     primary_package: int = Field(ge=1, le=3)
+    # 上架標題用第幾條（2026-12-21 新版標題封面頁：標題與封面分開挑）。None = 舊檔／
+    # 沒挑過，照舊由封面那組的配方決定（`_package_title_rank`）。
+    title_rank: int | None = Field(default=None, ge=1, le=5)
     # 同 revision_job：Reject 拿掉之後只讀不寫，既有值原樣保留不覆寫。
     reject_note: str | None = None
     decided_at: AwareDatetime

@@ -65,6 +65,7 @@ def _release(cut_id: str, fmt: str = "long", duration: float = 4476.0, **targets
 
 def _collect(episode: Path, vault: Path | None = None, **kw) -> dict[str, ed.Deliverable]:
     kw.setdefault("carousel_lookup", lambda _ep: None)
+    kw.setdefault("finished_lookup", lambda _dir: {})
     result = ed.collect(episode, vault=vault, now=NOW, **kw)
     return {d.key: d for d in result.items}
 
@@ -126,17 +127,58 @@ class TestFullEpisode:
             slug / "packages.json",
             {"episode": EP, "cuts": [{"cut_id": "full", "titles": [{}] * 5, "packages": [{}] * 3}]},
         )
+        _release("full")  # 定稿後完整版先輸出（2026-12-21 起「輸出」排在「標題封面」前面）
         d = _collect(episode, vault)["full-youtube"]
         assert (d.stages[d.at], d.who, d.action) == ("標題封面", "you", "挑標題封面")
         assert d.href == "/bridge/packaging/20261128-maojin?cut=full"
 
-    def test_before_the_master_is_sealed_everything_waits(self, tmp_path):
+    def test_before_the_master_is_sealed_the_full_row_walks_your_resolve_steps(self, tmp_path):
+        """剪正片、片頭片尾、定稿是修修在 Resolve 與對話裡做的事；工作台讀檔案就知道到哪。"""
         bare = tmp_path / "Footages" / EP
         bare.mkdir(parents=True)
         items = _collect(bare)
-        assert items["full-youtube"].who == "wait"
+        full = items["full-youtube"]
+        assert (full.stages[full.at], full.who, full.action) == ("剪正片", "you", "剪正片")
         assert items["podcast-audio"].who == "wait"
         assert items["long-pick"].who == "wait"
+
+        _write(bare / "intro-outro" / "C5497.16k.wav")  # 「剪好了」之後才開始做片頭片尾
+        full = _collect(bare)["full-youtube"]
+        assert (full.stages[full.at], full.who) == ("片頭片尾", "me")
+
+        _write(bare / "intro-outro" / "intro-outro.cues.json", "{}")  # 片頭片尾字幕上軌了
+        full = _collect(bare)["full-youtube"]
+        assert (full.stages[full.at], full.who, full.action) == ("定稿", "you", "看完整版、定稿")
+        assert full.href is None
+
+    def test_sealed_but_not_exported_offers_the_export_button(self, episode, vault):
+        d = _collect(episode, vault)["full-youtube"]
+        assert (d.stages[d.at], d.who, d.action) == ("輸出", "you", "輸出完整版")
+        assert d.export is True
+
+    def test_a_running_export_is_the_machines_and_hides_the_button(self, episode, vault):
+        from shared.background_job import new_job
+
+        _json(
+            episode / "highlights" / "exports" / ".publish_prep_full.json",
+            new_job(status="rendering", timeout_seconds=7200, episode=EP, cut_id="full"),
+        )
+        result = ed.collect(episode, vault=vault, now=NOW, carousel_lookup=lambda _ep: None)
+        d = {x.key: x for x in result.items}["full-youtube"]
+        assert (d.stages[d.at], d.who, d.action, d.export) == (
+            "輸出",
+            "me",
+            "Resolve 輸出中",
+            False,
+        )
+        assert result.running.startswith("Resolve：輸出完整節目")
+
+    def test_session_export_without_a_receipt_is_still_running(self, episode, vault):
+        """定稿後 session 自己跑 publish_prep --cut full：沒有 receipt，成品檔一邊輸出一邊長。
+        這時不能再給按鈕，否則會開第二個 Resolve 輸出。"""
+        _write(episode / "final" / f"{EP}.mp4")
+        d = _collect(episode, vault)["full-youtube"]
+        assert (d.who, d.action, d.export) == ("me", "Resolve 輸出中", False)
 
 
 class TestPodcastAudio:
@@ -205,7 +247,7 @@ class TestHighlights:
         items = _collect(episode, vault, anchor_lookup=lambda *_: None)
         assert "long-pick" not in items and "short-pick" not in items
         long = items["long:story-L1"]
-        assert (long.title, long.stages[long.at], long.who) == ("夫妻創業", "製作・看片", "me")
+        assert (long.title, long.stages[long.at], long.who) == ("夫妻創業", "剪成片", "me")
         s1 = items["short:punch-S1"]
         assert s1.title == "背對背砍怪" and s1.meta == "punch-S1 · 1:48"
         assert [t.text for t in s1.targets] == ["已發布", "已上傳", "超過 60 秒・不發"]
@@ -487,3 +529,39 @@ class TestOverview:
         assert cells["post"].text == "還沒有貼文"
         assert cells["long"].text == "選段"  # 沒有下一步、沒有備註 → 目前那一段
         assert cells["long"].cuts == 0
+
+
+class TestWatchFinishedCuts:
+    """2026-12-21：長精華、短片多了「看成片」「輸出」兩步，狀態讀看成片頁存的審核紀錄。"""
+
+    def _winners(self, episode: Path) -> None:
+        _json(
+            episode / "highlights" / "winners.json",
+            {"winners": [{"id": "story-L1", "rank": 1, "title": "夫妻創業"}]},
+        )
+
+    def _long(self, episode: Path, vault: Path, status: str | None) -> ed.Deliverable:
+        lookup = {"long": {"story-L1": status}} if status else {}
+        return _collect(episode, vault, finished_lookup=lambda _dir: lookup)["long:story-L1"]
+
+    def test_a_finished_cut_waiting_for_you_links_to_the_watch_page(self, episode, vault):
+        self._winners(episode)
+        d = self._long(episode, vault, "pending")
+        assert (d.stages[d.at], d.who, d.action) == ("看成片", "you", "看成片")
+        assert d.href == "/bridge/highlights/20261128%20%E6%AF%9B%E5%B7%BE/finished"
+
+    def test_asked_for_changes_is_the_machines_turn(self, episode, vault):
+        self._winners(episode)
+        d = self._long(episode, vault, "needs_changes")
+        assert (d.stages[d.at], d.who, d.action) == ("看成片", "me", "照你的意見改")
+
+    def test_ok_but_not_exported_asks_you_to_export(self, episode, vault):
+        self._winners(episode)
+        d = self._long(episode, vault, "approved")
+        assert (d.stages[d.at], d.who, d.action) == ("輸出", "you", "輸出成品")
+        assert d.href.endswith("/finished")
+
+    def test_no_finished_cut_yet_is_the_machine_cutting(self, episode, vault):
+        self._winners(episode)
+        d = self._long(episode, vault, None)
+        assert (d.stages[d.at], d.who, d.action) == ("剪成片", "me", "剪成片")

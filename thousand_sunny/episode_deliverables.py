@@ -119,6 +119,7 @@ class Deliverable:
     thumb_url: Optional[str] = None
     mark: Optional[str] = None  # MARK_KEYS 的 key：列上給一顆手動標記按鈕
     marked: bool = False
+    export: bool = False  # 列上給「用 Resolve 輸出完整版」按鈕（按了先確認）
 
     @property
     def who_label(self) -> str:
@@ -145,6 +146,7 @@ class EpisodeDeliverables:
     groups: tuple[DeliverableGroup, ...] = ()
     error: str = ""  # 讀不到集數時的原因（照實顯示，不吞）
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    running: str = ""  # 「機器正在做」那一行；沒有在跑就是空字串
 
     @property
     def items(self) -> list[Deliverable]:
@@ -474,12 +476,32 @@ def _full_youtube(ctx: "_Ctx") -> Deliverable:
     if target and target.get("thumbnail_status") == "set":
         meta.append("封面已設")
 
-    stages = ("剪輯", "標題封面", "上傳", "公開")
-    at = _at([sealed, approved, uploaded, public])
+    # 剪正片、片頭片尾、定稿是修修在 Resolve 與對話裡做的事，讀檔案就知道到哪：
+    # 「剪好了」之後我才開始做 intro-outro/，片頭片尾字幕上軌會留下 cues，定稿＝seal。
+    io_dir = ctx.dir / "intro-outro"
+    cut_done = sealed or (io_dir.is_dir() and any(io_dir.iterdir()))
+    io_done = sealed or (io_dir / "intro-outro.cues.json").is_file()
+    # 定稿之後 session 會自己跑 publish_prep --cut full（沒有 receipt，成品檔一邊輸出一邊
+    # 長出來）。成品檔已經在、或 receipt 寫著 rendering，就是正在輸出；兩樣都沒有才給按鈕，
+    # 免得跟 session 同時開兩個 Resolve 輸出。
+    rendering = release is None and (
+        _rendering(ctx.dir, FULL_CUT_ID) or is_exported(ctx.dir, FULL_CUT_ID)
+    )
+    stages = ("剪正片", "片頭片尾", "定稿", "輸出", "標題封面", "上傳", "公開")
+    at = _at([cut_done, io_done, sealed, release is not None, approved, uploaded, public])
     href = _publish_href(ep, FULL_CUT_ID) if release else _packaging_href(ctx.pkg, FULL_CUT_ID)
+    export = False
     if at == 0:
-        who, action, href = WAIT, "等完整版定稿", None
+        who, action, href = YOU, "剪正片", None
     elif at == 1:
+        who, action, href = ME, "剪片頭片尾", None
+    elif at == 2:
+        who, action, href = YOU, "看完整版、定稿", None
+    elif at == 3 and rendering:
+        who, action, href = ME, "Resolve 輸出中", None
+    elif at == 3:
+        who, action, href, export = YOU, "輸出完整版", None, True
+    elif at == 4:
         cut = ctx.pkg.cuts.get(FULL_CUT_ID) or {}
         ready = len(cut.get("titles") or []) >= 5 and len(cut.get("packages") or []) >= 3
         who, action = (YOU, "挑標題封面") if ready else (ME, "做標題封面")
@@ -501,6 +523,7 @@ def _full_youtube(ctx: "_Ctx") -> Deliverable:
         meta=" · ".join(meta),
         targets=(_youtube_text(target, ctx.now),),
         thumb_url=_thumb_href(ep, FULL_CUT_ID, target),
+        export=export,
     )
 
 
@@ -587,9 +610,9 @@ def _highlight_pick(ctx: "_Ctx", fmt: str, counts: dict[str, int]) -> Deliverabl
     n = counts.get(fmt, 0)
     hl = ctx.dir / "highlights"
     stages = (
-        ("選段", "製作・看片", "標題封面", "上傳", "公開")
+        ("選段", "剪成片", "看成片", "輸出", "標題封面", "上傳", "公開")
         if fmt == "long"
-        else ("選段", "製作・看片", "標題", "發布")
+        else ("選段", "剪成片", "看成片", "輸出", "標題", "發布")
     )
     href = None
     meta = ""
@@ -633,14 +656,25 @@ def _long_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
     exported = is_exported(ctx.dir, cut_id) or release is not None
     approved = cut_id in ctx.pkg.approved
     uploaded, public, up_who, up_action = _youtube_stage(target, ctx.now)
-    stages = ("選段", "製作・看片", "標題封面", "上傳", "公開")
-    at = _at([True, exported, approved, uploaded, public])
+    watch = ctx.finished().get("long", {}).get(cut_id)  # None＝還沒有成片可看
+    stages = ("選段", "剪成片", "看成片", "輸出", "標題封面", "上傳", "公開")
+    at = _at(
+        [True, exported or watch is not None, exported or watch == "approved", exported]
+        + [approved, uploaded, public]
+    )
     href = _publish_href(ep, cut_id) if release else None
+    watch_href = f"/bridge/highlights/{_ep(ep)}/finished"
     if at == 1:
-        # 製作與 timeline review（停點 2）都在 Resolve 裡，Bridge 分不出現在是哪一段，
-        # 只知道還沒出成品——不替修修決定是輪到誰。
-        who, action = ME, "製作中"
+        who, action = ME, "剪成片"
+    elif at == 2 and watch == "needs_changes":
+        who, action, href = ME, "照你的意見改", watch_href
     elif at == 2:
+        who, action, href = YOU, "看成片", watch_href
+    elif at == 3 and _rendering(ctx.dir, cut_id):
+        who, action, href = ME, "Resolve 輸出中", watch_href
+    elif at == 3:
+        who, action, href = YOU, "輸出成品", watch_href
+    elif at == 4:
         cut = ctx.pkg.cuts.get(cut_id) or {}
         ready = len(cut.get("titles") or []) >= 5 and len(cut.get("packages") or []) >= 3
         who, action = (YOU, "挑標題封面") if ready else (ME, "做標題封面")
@@ -733,16 +767,29 @@ def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
         short_release_state(release, ctx.now, lambda: ctx.anchor(ep, cut_id)) if release else None
     )
     published = state is not None and state.published
-    stages = ("選段", "製作・看片", "標題", "發布")
-    at = _at([True, exported, titled, published])
+    watch = ctx.finished().get("short", {}).get(cut_id)
+    stages = ("選段", "剪成片", "看成片", "輸出", "標題", "發布")
+    at = _at(
+        [True, exported or watch is not None, exported or watch == "approved", exported]
+        + [titled, published]
+    )
     href = _publish_href(ep, cut_id) if release else None
+    watch_href = f"/bridge/highlights/{_ep(ep)}/finished?format=short"
     if at == 1:
-        who, action = ME, "製作中"
+        who, action = ME, "剪成片"
+    elif at == 2 and watch == "needs_changes":
+        who, action, href = ME, "照你的意見改", watch_href
     elif at == 2:
-        who, action = ME, "想標題"
-    elif at == 3 and state is None:
-        who, action = ME, "匯出上傳檔"
+        who, action, href = YOU, "看成片", watch_href
+    elif at == 3 and _rendering(ctx.dir, cut_id):
+        who, action, href = ME, "Resolve 輸出中", watch_href
     elif at == 3:
+        who, action, href = YOU, "輸出成品", watch_href
+    elif at == 4:
+        who, action = ME, "想標題"
+    elif at == 5 and state is None:
+        who, action = ME, "匯出上傳檔"
+    elif at == 5:
         who, action = state.who, state.action
     else:
         who, action = DONE, ""
@@ -949,6 +996,71 @@ class _Ctx:
     release: Callable[[str, str], Optional[dict]]
     anchor: Callable[[str, str], Optional[datetime]]
     carousel_item: Callable[[str], Any]
+    finished_lookup: Callable[[Path], dict[str, dict[str, str]]] = lambda _dir: {}
+    _finished: Optional[dict[str, dict[str, str]]] = None
+
+    def finished(self) -> dict[str, dict[str, str]]:
+        """看成片的狀態，只算一次：{"long"|"short": {winner cut id: 狀態}}。"""
+        if self._finished is None:
+            self._finished = self.finished_lookup(self.dir)
+        return self._finished
+
+
+def _rendering(episode_dir: Path, cut_id: str) -> bool:
+    """這一支是不是正在用 Resolve 輸出（publish_prep 的 receipt 寫著 rendering、還沒逾時）。"""
+    from shared.background_job import job_expired, load_job
+
+    job = load_job(episode_dir / "highlights" / "exports" / f".publish_prep_{cut_id}.json")
+    return bool(job and job.get("status") == "rendering" and not job_expired(job))
+
+
+def _default_finished(episode_dir: Path) -> dict[str, dict[str, str]]:
+    """看成片頁存的審核紀錄 → 每一支是可以／要改／還沒看。只讀，不算檔案雜湊。
+
+    成片清單講 Release 的 cut id，工作台講 winners 的 id，用 packaging_cut_id 對回來。
+    讀不到（還沒有成片、清單壞掉）就當作還沒有成片可看——工作台只是顯示，不擋任何事。
+    """
+    from agents.usopp.publish_timeline import packaging_cut_id
+    from thousand_sunny.routers import highlight_review as hr
+
+    out: dict[str, dict[str, str]] = {}
+    for fmt in ("long", "short"):
+        try:
+            manifest = hr._load_review_manifest(episode_dir.name, fmt, fingerprint_files=False)
+            statuses = hr._latest_cut_statuses(manifest)
+            out[fmt] = {
+                packaging_cut_id(episode_dir, cut["cut_id"]): str(
+                    statuses.get(cut["cut_id"], "pending")
+                )
+                for cut in manifest["cuts"]
+            }
+        except Exception:  # noqa: BLE001 — 顯示用，讀不到就是還沒有成片
+            out[fmt] = {}
+    return out
+
+
+def _running_line(result_items: list[Deliverable], episode_dir: Path) -> str:
+    """「機器正在做」：現在哪一支正在用 Resolve 輸出、幾點開始。只讀 receipt。"""
+    from shared.background_job import job_expired, load_job
+
+    exports = episode_dir / "highlights" / "exports"
+    if not exports.is_dir():
+        return ""
+    names = {FULL_CUT_ID: "完整節目"}
+    for d in result_items:
+        if ":" in d.key:
+            _kind, cut_id = d.key.split(":", 1)
+            names[cut_id] = d.fmt.split(" · ")[0]
+    lines = []
+    for receipt in sorted(exports.glob(".publish_prep_*.json")):
+        job = load_job(receipt)
+        if not job or job.get("status") != "rendering" or job_expired(job):
+            continue
+        cut_id = receipt.stem.removeprefix(".publish_prep_")
+        started = _taipei(job.get("started_at"))
+        when = f"，{started:%H:%M} 開始" if started else ""
+        lines.append(f"Resolve：輸出{names.get(cut_id, cut_id)}{when}")
+    return "；".join(lines)
 
 
 def _default_release(episode: str, cut_id: str) -> Optional[dict]:
@@ -988,6 +1100,7 @@ def collect(
     release_lookup: Optional[Callable[[str, str], Optional[dict]]] = None,
     anchor_lookup: Optional[Callable[[str, str], Optional[datetime]]] = None,
     carousel_lookup: Optional[Callable[[str], Any]] = None,
+    finished_lookup: Optional[Callable[[Path], dict[str, dict[str, str]]]] = None,
 ) -> EpisodeDeliverables:
     """一集的全部產出。``*_lookup`` 讓測試不用真的 DB；正式呼叫時全部留空。"""
     episode_dir = Path(episode_dir)
@@ -1000,6 +1113,7 @@ def collect(
         release=release_lookup or _default_release,
         anchor=anchor_lookup or _default_anchor,
         carousel_item=carousel_lookup or _default_carousel_item(episode_dir.parent),
+        finished_lookup=finished_lookup or _default_finished,
     )
     groups: dict[str, list[Deliverable]] = {"完整節目": [], "精華": [], "社群": []}
     for build in (_full_youtube, _podcast_audio):
@@ -1007,9 +1121,11 @@ def collect(
     groups["精華"].extend(_highlights(ctx))
     for build in (_carousel, _fb_post):
         groups["社群"].append(build(ctx))
+    items = [d for g in groups.values() for d in g]
     return EpisodeDeliverables(
         episode=ctx.episode,
         groups=tuple(DeliverableGroup(name, tuple(items)) for name, items in groups.items()),
+        running=_running_line(items, episode_dir),
     )
 
 
