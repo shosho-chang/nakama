@@ -4330,3 +4330,30 @@ def test_a_description_draft_whose_worker_is_gone_offers_to_write_again(
     assert "data-desc-generating" not in section
     assert "上次的描述草稿沒有寫完" in section
     assert _DRAFT_BUTTON in section
+
+
+def test_opening_the_page_does_not_rewrite_a_stale_export_receipt(
+    router_client, monkeypatch, tmp_path
+):
+    """receipt 寫著 rendering、但早就逾時：頁面照實說上次輸出失敗，但打開頁面不改那個檔。"""
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.background_job import new_job
+
+    episodes = tmp_path / "episodes"
+    (episodes / "20260723 謝伯讓").mkdir(parents=True)
+    monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(episodes))
+    monkeypatch.setattr(pkg_module, "get_release", lambda episode, cut_id: None)
+    job = new_job(
+        status="rendering", timeout_seconds=1, episode="20260723 謝伯讓", cut_id="punch-L1"
+    )
+    job["deadline_at"] = "2000-01-01T00:00:00+00:00"
+    _write_publish_prep_receipt(episodes, job)
+    receipt = (
+        episodes / "20260723 謝伯讓" / "highlights" / "exports" / ".publish_prep_punch-L1.json"
+    )
+    before = receipt.read_bytes()
+
+    html = router_client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1").text
+
+    assert '<p class="pkg-export pkg-export--failed" role="status">' in html
+    assert receipt.read_bytes() == before

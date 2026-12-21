@@ -1308,7 +1308,11 @@ def _ensure_description_handoff(episode: str, cut_id: str, release: dict) -> str
     return "generating"
 
 
-def _publish_prep_state(episode_dir: Path, cut_id: str) -> dict | None:
+def _publish_prep_state(episode_dir: Path, cut_id: str, *, write: bool = True) -> dict | None:
+    """讀這一支的輸出 receipt；寫著 rendering 但程式已經不在（結束或逾時）就算失敗。
+
+    ``write=False`` 給打開頁面用：只回報失敗，不改檔（2026-12-21：打開頁面不做任何事）。
+    """
     receipt = episode_dir / "highlights" / "exports" / f".publish_prep_{cut_id}.json"
     payload = load_job(receipt)
     if not payload or payload.get("status") != "rendering":
@@ -1323,7 +1327,8 @@ def _publish_prep_state(episode_dir: Path, cut_id: str) -> dict | None:
             else "background attempt exceeded its deadline"
         )
         payload = {**payload, "status": "failed", "exit_code": exit_code, "error": reason}
-        atomic_job_write(receipt, payload)
+        if write:
+            atomic_job_write(receipt, payload)
     return payload
 
 
@@ -2047,7 +2052,7 @@ def _export_view(episode: str, cut_id: str) -> dict:
             "minutes": round(float(release.get("duration_sec") or 0) / 60),
         }
     try:
-        payload = _publish_prep_state(_episode_dir(episode), cut_id)
+        payload = _publish_prep_state(_episode_dir(episode), cut_id, write=False)
     except (HTTPException, OSError):
         return {"state": "none"}
     if not payload:

@@ -487,7 +487,8 @@ def _full_youtube(ctx: "_Ctx") -> Deliverable:
     rendering = release is None and (
         _rendering(ctx.dir, FULL_CUT_ID) or is_exported(ctx.dir, FULL_CUT_ID)
     )
-    stages = ("剪正片", "片頭片尾", "定稿", "輸出", "標題封面", "上傳", "公開")
+    # 階段名兩個字：工作台那一條進度軌一格只有三十幾 px，四個字會被切成「標⋯」
+    stages = ("剪輯", "片頭", "定稿", "輸出", "封面", "上傳", "公開")
     at = _at([cut_done, io_done, sealed, release is not None, approved, uploaded, public])
     href = _publish_href(ep, FULL_CUT_ID) if release else _packaging_href(ctx.pkg, FULL_CUT_ID)
     export = False
@@ -610,9 +611,9 @@ def _highlight_pick(ctx: "_Ctx", fmt: str, counts: dict[str, int]) -> Deliverabl
     n = counts.get(fmt, 0)
     hl = ctx.dir / "highlights"
     stages = (
-        ("選段", "剪成片", "看成片", "輸出", "標題封面", "上傳", "公開")
+        ("選段", "剪輯", "看片", "輸出", "封面", "上傳", "公開")
         if fmt == "long"
-        else ("選段", "剪成片", "看成片", "輸出", "標題", "發布")
+        else ("選段", "剪輯", "看片", "輸出", "標題", "發布")
     )
     href = None
     meta = ""
@@ -657,7 +658,7 @@ def _long_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
     approved = cut_id in ctx.pkg.approved
     uploaded, public, up_who, up_action = _youtube_stage(target, ctx.now)
     watch = ctx.finished().get("long", {}).get(cut_id)  # None＝還沒有成片可看
-    stages = ("選段", "剪成片", "看成片", "輸出", "標題封面", "上傳", "公開")
+    stages = ("選段", "剪輯", "看片", "輸出", "封面", "上傳", "公開")
     at = _at(
         [True, exported or watch is not None, exported or watch == "approved", exported]
         + [approved, uploaded, public]
@@ -768,7 +769,7 @@ def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
     )
     published = state is not None and state.published
     watch = ctx.finished().get("short", {}).get(cut_id)
-    stages = ("選段", "剪成片", "看成片", "輸出", "標題", "發布")
+    stages = ("選段", "剪輯", "看片", "輸出", "標題", "發布")
     at = _at(
         [True, exported or watch is not None, exported or watch == "approved", exported]
         + [titled, published]
