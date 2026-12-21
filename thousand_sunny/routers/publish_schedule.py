@@ -73,15 +73,28 @@ def _safe_name(value: str, limit: int = 120) -> bool:
 
 
 def _back_url(back: str, episode: str) -> str:
-    """存完回到原本那一頁（只認 /bridge/publish 本身，其他一律回這一集）。"""
+    """存完回到原本那一頁：排程頁本身，或某一支的發布頁（那一頁也用同一個排時間視窗）。
+    其他一律回這一集的排程。"""
     fallback = "/bridge/publish?" + urlencode({"ep": episode})
     decoded = unquote(back or "")
     if not decoded or "\\" in decoded or any(ord(c) < 32 or ord(c) == 127 for c in decoded):
         return fallback
     parsed = urlsplit(decoded)
-    if parsed.scheme or parsed.netloc or parsed.fragment or parsed.path != "/bridge/publish":
+    if parsed.scheme or parsed.netloc or parsed.fragment:
         return fallback
-    return back
+    if parsed.path == "/bridge/publish":
+        return back
+    parts = parsed.path.split("/")
+    # /bridge/publish/<集數>/<cut>：剛好兩段、都不是空的，也不是 . 或 ..
+    if (
+        len(parts) == 5
+        and parts[:3] == ["", "bridge", "publish"]
+        and not parsed.query
+        and all(part and part not in {".", ".."} for part in parts[3:])
+        and parts[3] not in {"media", "thumb", "subs", "time", "schedule", "calendar"}
+    ):
+        return back
+    return fallback
 
 
 def _time_from_form(op: str, value: str) -> Optional[datetime]:

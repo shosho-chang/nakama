@@ -181,7 +181,8 @@ def test_cut_page_shows_a_utc_publish_time_in_taipei_time(env):
         expected_anchor_token=anchor.expected_token,
     )
     html = env.get(f"/bridge/publish/{EP_A}/punch-L03").text
-    assert 'name="publish_at_local"\n                 value="2026-09-08T09:00"' in html
+    assert '<span class="sho-mono">2026-09-08 09:00</span>' in html
+    assert 'name="at" required value="2026-09-08T09:00"' in html
 
 
 def test_cut_page_takes_the_time_planned_on_the_schedule(env):
@@ -190,6 +191,101 @@ def test_cut_page_takes_the_time_planned_on_the_schedule(env):
     set_plan(EP_A, "long:punch-L02", datetime(2026, 9, 10, 12, 0, tzinfo=timezone.utc))
     html = env.get(f"/bridge/publish/{EP_A}/punch-L02").text
     assert 'value="2026-09-10T20:00"' in html
+    assert "排程頁排的，上傳時套用" in html
+
+
+def test_cut_page_only_shows_the_copy_and_uploads_with_one_confirmed_button(env):
+    """2026-12-21：標題、描述在「標題與封面」改，時間跟排程頁同一個視窗；
+    這一頁沒有文案輸入框，唯一會做事的是上傳鈕，按了先確認。"""
+    html = env.get(f"/bridge/publish/{EP_A}/punch-L03").text
+    assert 'name="title"' not in html and 'name="description"' not in html
+    assert '<p class="pcu-title">退休不會解脫的幻覺</p>' in html
+    assert '<div class="pcu-desc-ro">描述在這裡</div>' in html
+    assert 'data-open="pcu-upload"' in html and '<dialog class="pcu-dlg" id="pcu-upload"' in html
+    assert "上傳之後標題、描述就鎖定了" in html
+    # 同一個排時間視窗：寫 Campaign Anchor，存完回到這一頁
+    assert '<form method="post" action="/bridge/publish/time">' in html
+    assert 'name="kind" value="release"' in html
+    assert 'name="key" value="long:punch-L03"' in html
+    # 沒有描述：上傳鈕停用並說缺什麼
+    missing = env.get(f"/bridge/publish/{EP_A}/punch-L02").text
+    assert "先寫描述" in missing
+
+
+def test_the_time_dialog_on_the_cut_page_comes_back_to_the_cut_page(env):
+    from urllib.parse import quote
+
+    from shared import release_store
+
+    here = f"/bridge/publish/{quote(EP_A)}/punch-L03"
+    token = release_store.get_release_campaign_anchor(EP_A, "punch-L03").expected_token
+    r = env.post(
+        "/bridge/publish/time",
+        data={
+            "episode": EP_A,
+            "key": "long:punch-L03",
+            "kind": "release",
+            "id": "punch-L03",
+            "token": token,
+            "at": "2026-09-12T20:00",
+            "op": "set",
+            "back": here,
+        },
+    )
+    assert r.status_code == 303 and r.headers["location"] == here
+    target = release_store.get_release(EP_A, "punch-L03")["targets"][0]
+    assert target["publish_at"].startswith("2026-09-12T12:00")
+
+
+def test_the_old_copy_save_route_is_gone(env):
+    r = env.post(
+        f"/bridge/publish/{EP_A}/punch-L03/save",
+        data={"title": "x", "description": "y", "publish_at_local": ""},
+    )
+    assert r.status_code in (404, 405)
+
+
+def test_upload_uses_the_stored_copy_and_applies_the_planned_time(env, monkeypatch, tmp_path):
+    """上傳不收表單文案；排程頁排了時間、這一支還沒設，就在上傳前套上去。"""
+    import thousand_sunny.routers.publish_review as pub_module
+    from shared import release_store
+    from shared.publish_plan import set_plan
+
+    (tmp_path / "rt").mkdir()
+    (tmp_path / "rt" / "youtube_token.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(pub_module, "_upload_data_dir", lambda: tmp_path / "rt")
+    spawned = []
+    monkeypatch.setattr(
+        pub_module, "_spawn_upload_worker", lambda *a: spawned.append(a) or tmp_path / "log"
+    )
+    future = datetime(2099, 1, 2, 4, 0, tzinfo=timezone.utc)
+    set_plan(EP_A, "long:punch-L03", future)
+
+    r = env.post(
+        f"/bridge/publish/{EP_A}/punch-L03/approve-upload",
+        data={"title": "不該被存進去", "description": "也不該"},
+    )
+
+    assert r.status_code == 303 and spawned
+    target = release_store.get_release(EP_A, "punch-L03")["targets"][0]
+    assert target["title"] == "退休不會解脫的幻覺"
+    assert target["description"] == "描述在這裡"
+    assert target["publish_at"].startswith("2099-01-02T04:00")
+
+
+def test_upload_without_a_title_is_refused(env, monkeypatch, tmp_path):
+    import thousand_sunny.routers.publish_review as pub_module
+    from shared import release_store
+
+    rel = release_store.get_release(EP_A, "punch-L03")
+    release_store.update_target(rel["targets"][0]["id"], title="")
+    monkeypatch.setattr(
+        pub_module,
+        "_spawn_upload_worker",
+        lambda *a: (_ for _ in ()).throw(AssertionError("沒標題不該上傳")),
+    )
+    r = env.post(f"/bridge/publish/{EP_A}/punch-L03/approve-upload")
+    assert r.status_code == 409 and "還沒有標題" in r.text
 
 
 def test_login_is_still_required(monkeypatch, tmp_path):

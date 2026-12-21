@@ -34,7 +34,12 @@ from shared.config import get_runtime_data_dir, get_vault_path
 from shared.export_paths import FULL_CUT_ID, episode_dir_of_export
 from shared.log import get_logger
 from shared.publish_calendar import short_execution_readiness
-from shared.release_store import get_release, update_target
+from shared.release_store import (
+    get_release,
+    get_release_campaign_anchor,
+    set_release_campaign_anchor,
+    update_target,
+)
 from shared.tight_srt import latest_tight_srt, srt_to_vtt
 from thousand_sunny import acceptance
 from thousand_sunny.auth import check_auth
@@ -50,8 +55,6 @@ _templates = Jinja2Templates(
     directory=str(Path(__file__).resolve().parent.parent / "templates" / "bridge")
 )
 
-_TITLE_MAX = 100  # YT 標題硬上限
-_DESC_MAX = 5000  # YT 描述硬上限
 _SHORT_PLATFORMS = ("youtube", "instagram_reels", "facebook_reels")
 _PLATFORM_LABELS = {
     "youtube": "YouTube Shorts",
@@ -259,31 +262,6 @@ def iso_to_taipei_local(value: str | None) -> str:
     return moment.astimezone(_TAIPEI).strftime("%Y-%m-%dT%H:%M")
 
 
-def taipei_to_iso(dt_local: str) -> str:
-    """datetime-local 輸入（無時區）→ +08:00 ISO。頁面明示台北時間，這裡補上
-    時區——不是猜，是 UI 契約。"""
-    dt = datetime.fromisoformat(dt_local)
-    if dt.tzinfo is not None:
-        return dt.isoformat()
-    return dt.isoformat() + "+08:00"
-
-
-def _copy_fields(title: str, description: str, publish_at_local: str) -> dict:
-    """Validate and normalize the editable YouTube metadata fields."""
-    title = title.strip()
-    if not title or len(title) > _TITLE_MAX:
-        raise HTTPException(status_code=422, detail=f"標題必填且 ≤{_TITLE_MAX} 字")
-    if len(description) > _DESC_MAX:
-        raise HTTPException(status_code=422, detail=f"描述 ≤{_DESC_MAX} 字")
-    if "{{TODO_" in description:
-        raise HTTPException(status_code=422, detail="描述還有 {{TODO_*}} 佔位符——先填掉")
-    return {
-        "title": title,
-        "description": description,
-        "publish_at": taipei_to_iso(publish_at_local) if publish_at_local else None,
-    }
-
-
 def _upload_data_dir() -> Path:
     """Return the machine-shared runtime data directory, including in a worktree."""
     return get_runtime_data_dir()
@@ -342,6 +320,52 @@ def _ab_alternates(episode: str, cut_id: str, current_title: str | None) -> list
         return []  # packaging 交接檔缺漏不擋審核頁——A/B 是加值不是必需
 
 
+def _schedule_key(rel: dict) -> str:
+    """發布排程上這一支那一列的 key（跟 episode_deliverables 同一套）。"""
+    if rel["cut_id"] == FULL_CUT_ID:
+        return "full-youtube"
+    return f"{rel['format']}:{rel['cut_id']}"
+
+
+def _anchor_token(episode: str, cut_id: str) -> str:
+    try:
+        return get_release_campaign_anchor(episode, cut_id).expected_token
+    except ValueError:
+        return ""
+
+
+def _packaging_href(episode: str, cut_id: str) -> str | None:
+    """標題、封面、描述都在「標題與封面」那一頁改；這一頁只顯示。"""
+    try:
+        from agents.usopp.video_description import find_packaging_dir
+
+        pdir = find_packaging_dir(get_vault_path(), episode)
+    except (OSError, ValueError):
+        return None
+    if pdir is None:
+        return None
+    return f"/bridge/packaging/{quote(pdir.name)}?cut={quote(cut_id)}"
+
+
+def _apply_planned_time(episode: str, rel: dict, t: dict) -> dict:
+    """還沒設公開時間、但排程頁排了：上傳前把那個時間套到這一支所有平台。"""
+    if t.get("publish_at"):
+        return t
+    planned = planned_for_cut(episode, _schedule_key(rel), vault=get_vault_path())
+    if planned is None or planned <= datetime.now(timezone.utc):
+        return t
+    try:
+        set_release_campaign_anchor(
+            episode,
+            rel["cut_id"],
+            planned,
+            expected_anchor_token=_anchor_token(episode, rel["cut_id"]),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=f"公開時間沒套上：{error}") from error
+    return _yt_target(episode, rel["cut_id"])[1]
+
+
 @page_router.get("/{episode}/{cut_id}", response_class=HTMLResponse, response_model=None)
 def publish_cut(
     episode: str, cut_id: str, request: Request, nakama_auth: str | None = Cookie(None)
@@ -352,16 +376,16 @@ def publish_cut(
     thumb_exists = (
         bool(t.get("thumbnail_path")) and (get_vault_path() / t["thumbnail_path"]).exists()
     )
-    # 排程欄 prefill：DB 的時間換成台北時間；還沒設、但發布排程上排了，就帶那個時間
+    # 公開時間：DB 的時間換成台北時間；還沒設、但發布排程上排了，就顯示那個時間
+    # （按上傳時才套到這一支）。改時間用跟排程頁同一個視窗、寫同一個欄位。
+    time_key = _schedule_key(rel)
     publish_local = iso_to_taipei_local(t.get("publish_at"))
+    time_from_plan = False
     if not publish_local and t.get("status") in ("draft", "approved", "failed"):
-        planned = planned_for_cut(
-            episode,
-            "full-youtube" if cut_id == FULL_CUT_ID else f"{rel['format']}:{cut_id}",
-            vault=get_vault_path(),
-        )
+        planned = planned_for_cut(episode, time_key, vault=get_vault_path())
         if planned is not None:
             publish_local = planned.strftime("%Y-%m-%dT%H:%M")
+            time_from_plan = True
     cc_policy = "sidecar_required" if rel["format"] == "long" else "burned_only"
     # Short 成品的字幕已燒入畫面；不要掃 tight SRT，否則 UI 會誤導為另上 CC。
     # 標籤要說出「實際會上傳的那一份」。之前寫死 tight SRT，實際送的是 Release
@@ -390,6 +414,11 @@ def publish_cut(
             "locked": t["status"] in ("uploading", "uploaded", "published"),
             "thumb_exists": thumb_exists,
             "publish_local": publish_local,
+            "time_from_plan": time_from_plan,
+            "time_key": time_key,
+            "anchor_token": _anchor_token(episode, cut_id),
+            "packaging_href": _packaging_href(episode, cut_id),
+            "here": f"/bridge/publish/{quote(episode)}/{quote(cut_id)}",
             "file_exists": Path(rel["file_path"]).exists(),
             "duration_min": round(rel["duration_sec"] / 60, 1),
             "size_mb": round(rel["file_bytes"] / 1e6),
@@ -484,46 +513,26 @@ def publish_vault_thumb(path: str, nakama_auth: str | None = Cookie(None)) -> Fi
     return FileResponse(p, media_type="image/png")
 
 
-@page_router.post("/{episode}/{cut_id}/save")
-def publish_save(
-    episode: str,
-    cut_id: str,
-    title: str = Form(...),
-    description: str = Form(...),
-    publish_at_local: str = Form(""),
-    nakama_auth: str | None = Cookie(None),
-) -> RedirectResponse:
-    _require_auth(nakama_auth)
-    _, t = _yt_target(episode, cut_id)
-    if t["status"] in ("uploading", "uploaded", "published"):
-        raise HTTPException(status_code=409, detail="已上傳/上傳中——文案鎖定")
-    fields = _copy_fields(title, description, publish_at_local)
-    update_target(t["id"], **fields)
-    logger.info("publish save: %s/%s", episode, cut_id)
-    return RedirectResponse(f"/bridge/publish/{episode}/{cut_id}", status_code=303)
-
-
 @page_router.post("/{episode}/{cut_id}/approve-upload")
 def publish_approve_upload(
     episode: str,
     cut_id: str,
-    title: str | None = Form(None),
-    description: str | None = Form(None),
-    publish_at_local: str = Form(""),
     return_to: str = Form(""),
     nakama_auth: str | None = Cookie(None),
 ) -> RedirectResponse:
+    """上傳（按之前頁面已經確認過）。標題、描述在「標題與封面」改，時間在排程改；
+    這裡只用已經存好的那一份，不收表單文案（2026-12-21：一件事一個地方）。"""
     _require_auth(nakama_auth)
     acceptance.refuse("上傳或發布")
     return_url = _mutation_return_url(return_to, episode=episode, cut_id=cut_id)
     rel, t = _yt_target(episode, cut_id)
     if t["status"] in ("uploading", "uploaded", "published"):
         raise HTTPException(status_code=409, detail="已上傳/上傳中")
-    # 長片的「核准並上傳」直接送出文案表單，這一按同時是最後一次存檔；Short 的
-    # 投遞按鈕與短片行事曆只送 approve，文案早就存過了。沒帶欄位就別動 DB——
-    # 帶空字串進 _copy_fields 會把已排好的公開時間清掉。
-    if title is not None and description is not None:
-        update_target(t["id"], **_copy_fields(title, description, publish_at_local))
+    if not str(t.get("title") or "").strip():
+        raise HTTPException(status_code=409, detail="還沒有標題，先到標題與封面選")
+    if "{{TODO_" in str(t.get("description") or ""):
+        raise HTTPException(status_code=409, detail="描述還有待補的地方，先到標題與封面改")
+    t = _apply_planned_time(episode, rel, t)
     if not Path(rel["file_path"]).exists():
         error = "成品檔不存在——重跑 publish_prep"
         update_target(t["id"], status="failed", error=error)

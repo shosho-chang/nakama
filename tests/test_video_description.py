@@ -516,3 +516,16 @@ def test_footer_puts_each_social_link_on_its_own_line():
     for name in ("電子報", "Instagram", "Facebook"):
         assert sum(name in line for line in lines) == 1
         assert next(line for line in lines if name in line).count("http") == 1
+
+
+def test_chosen_package_uses_the_title_picked_apart_from_the_cover():
+    """標題與封面分開選（2026-12-21）：封面那組跟標題可以不是同一個 rank。"""
+    import copy
+
+    approval = copy.deepcopy(APPROVAL)
+    for ap in approval["approvals"]:
+        if ap["cut_id"] == "punch-L5":
+            ap["title_rank"] = 1  # 封面是第 3 組，標題選第 1 條
+    pkg = chosen_package(PACKAGES, approval, "punch-L5")
+    assert pkg["title"] == "標題一" and pkg["title_rank"] == 1
+    assert pkg["thumbnail"] == chosen_package(PACKAGES, APPROVAL, "punch-L5")["thumbnail"]

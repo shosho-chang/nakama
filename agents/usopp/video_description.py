@@ -239,12 +239,15 @@ def chosen_package(packages: dict, approval: dict, cut_id: str) -> dict:
     ap = next((a for a in approval.get("approvals", []) if a.get("cut_id") == cut_id), None)
     if ap is None or not ap.get("approved"):
         raise ValueError(f"{cut_id} 未在 approval.json 核准——先過 packaging gate")
-    rank = int(ap["primary_package"])
+    package_rank = int(ap["primary_package"])
+    # 2026-12-21 起標題與封面分開選：title_rank 是修修點的那條標題；舊紀錄沒有這欄，
+    # 標題跟著封面那組走（跟 Bridge 的 _apply_packaging_to_release 同一套）。
+    rank = int(ap.get("title_rank") or package_rank)
     cut = next(c for c in packages["cuts"] if c["cut_id"] == cut_id)
     title = next((t for t in cut["titles"] if t.get("rank") == rank), None)
-    pkg = next((p for p in cut.get("packages", []) if p.get("title_rank") == rank), None)
+    pkg = next((p for p in cut.get("packages", []) if p.get("title_rank") == package_rank), None)
     if title is None:
-        raise ValueError(f"{cut_id} primary_package={rank} 對不到 titles")
+        raise ValueError(f"{cut_id} title_rank={rank} 對不到 titles")
     return {
         "title": title["text"],
         "thumbnail": (pkg or {}).get("thumbnail_png"),

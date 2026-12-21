@@ -88,6 +88,24 @@
   .pcu-tone--idle, .pcu-tone--draft { color: var(--sho-muted); }
   .pcu a:focus-visible { outline: none; box-shadow: var(--sho-focus); }
   @media (max-width: 760px) { body.sho .pcu { padding: 0 14px 32px; } }
+  .pcu-h a.pcu-edit { margin-left: 10px; font-size: 12px; font-weight: 600; letter-spacing: 0;
+    color: var(--sho-accent); text-decoration: none; }
+  .pcu-title { margin: 0 0 10px; font-size: 17px; font-weight: 700; line-height: 1.5; color: var(--sho-ink); }
+  .pcu-desc-ro { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.75;
+    color: var(--sho-text-2); max-height: 22rem; overflow-y: auto; }
+  .pcu-missing { margin: 0 0 8px; font-size: 13px; color: var(--sho-warning); }
+  .pcu-when { margin: 0; font-size: 15px; color: var(--sho-ink); }
+  .pcu-when-n { margin-left: 10px; font-size: 12.5px; color: var(--sho-muted); }
+  .pcu-when-b { margin-top: 10px; }
+  .pcu-go { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .pcu-dlg { max-width: 420px; width: calc(100% - 32px); border: 1px solid var(--sho-line-2);
+    border-radius: var(--sho-r-2); background: var(--sho-bg); color: var(--sho-text); padding: 24px; }
+  .pcu-dlg::backdrop { background: oklch(0 0 0 / .4); }
+  .pcu-dlg h2 { margin: 0; font-size: 17px; color: var(--sho-ink); }
+  .pcu-dlg p { margin: 8px 0 0; line-height: 1.7; color: var(--sho-text-2); }
+  .pcu-dlg-l { display: block; margin: 16px 0 6px; font-size: 12px; color: var(--sho-muted); }
+  .pcu-dlg input[type=datetime-local] { width: 100%; }
+  .pcu-dlg-f { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
 </style>
 </head>
 <body class="sho bridge-page bridge-page--scroll">
@@ -144,43 +162,39 @@
     </div>
 
     <div>
-      <form class="pcu-sec" id="publishForm" method="post"
-            action="/bridge/publish/{{ rel.episode }}/{{ rel.cut_id }}/save">
-        <h2 class="pcu-h">文案與時間</h2>
-        <div class="pcu-field">
-          <label for="f-title">標題</label>
-          <input class="sho-input" id="f-title" name="title" maxlength="100"
-                 value="{{ t.title or '' }}" oninput="cnt('f-title','title-count',100)"
-                 {% if locked %}disabled{% endif %}>
-          <div class="pcu-count" id="title-count"></div>
-        </div>
+      {#-- 2026-12-21：這一頁是「上傳前檢查」。標題、封面、描述在「標題與封面」改，
+           公開時間跟排程頁同一個視窗；這裡只顯示，唯一會做事的是上傳鈕。 --#}
+      <section class="pcu-sec" aria-labelledby="pcu-copy-h">
+        <h2 class="pcu-h" id="pcu-copy-h">標題與描述
+          {%- if packaging_href and not locked %}<a class="pcu-edit" href="{{ packaging_href }}">改 →</a>{% endif %}</h2>
+        {% if t.title %}<p class="pcu-title">{{ t.title }}</p>
+        {% else %}<p class="pcu-missing">還沒選標題</p>{% endif %}
+        {% if t.description %}<div class="pcu-desc-ro">{{ t.description }}</div>
+        {% else %}<p class="pcu-missing">還沒有描述</p>{% endif %}
+      </section>
 
-        <div class="pcu-field">
-          <label for="f-desc">描述</label>
-          <textarea class="sho-input pcu-desc" id="f-desc" name="description"
-                    oninput="cnt('f-desc','desc-count',5000)"
-                    {% if locked %}disabled{% endif %}>{{ t.description or '' }}</textarea>
-          <div class="pcu-count" id="desc-count"></div>
-        </div>
-
-        <div class="pcu-field">
-          <label for="f-sched">公開時間<small>台北時間；留空＝上傳後先不公開</small></label>
-          <input class="sho-input" id="f-sched" type="datetime-local" name="publish_at_local"
-                 value="{{ publish_local }}" {% if locked %}disabled{% endif %}>
-        </div>
-
+      <section class="pcu-sec" aria-labelledby="pcu-when-h">
+        <h2 class="pcu-h" id="pcu-when-h">公開時間</h2>
+        <p class="pcu-when">
+          {%- if publish_local %}<span class="sho-mono">{{ publish_local | replace('T', ' ') }}</span>
+            {%- if time_from_plan %}<span class="pcu-when-n">排程頁排的，上傳時套用</span>{% endif %}
+          {%- else %}還沒排<span class="pcu-when-n">上傳後先設成私人</span>{% endif -%}
+        </p>
         {% if not locked %}
-        <div class="pcu-foot">
-          <button class="sho-btn sho-btn--ghost" type="submit">儲存文案與時間</button>
-          <button class="sho-btn" type="submit"
-                  formaction="/bridge/publish/{{ rel.episode }}/{{ rel.cut_id }}/approve-upload"
-                  {% if not t.title or not t.description %}disabled title="先儲存標題與描述"{% endif %}
-                  onclick="var w=document.getElementById('f-sched').value;return confirm('確認儲存這版文案並上傳？\n\n上傳為 private'+(w?'，並排程 '+w.replace('T',' ')+'（台北時間）自動公開':'（未排程，之後可再設）')+'。')">
-            {% if rel.format == 'short' %}核准並投遞三平台{% else %}核准並上傳{% endif %}
-          </button>
-        </div>
+        <button class="sho-btn sho-btn--ghost pcu-when-b" type="button" data-open="pcu-time">
+          {%- if publish_local %}改時間{% else %}排時間{% endif %}</button>
         {% endif %}
-      </form>
+      </section>
+
+      {% if not locked %}
+      {% set ready = t.title and t.description and file_exists %}
+      <div class="pcu-sec pcu-go">
+        <button class="sho-btn" type="button" data-open="pcu-upload" {% if not ready %}disabled{% endif %}>
+          {%- if rel.format == 'short' %}上傳到各平台{% else %}上傳到 YouTube{% endif %}</button>
+        {% if not ready %}<p class="pcu-missing">
+          {%- if not file_exists %}成品檔不在{% elif not t.title %}先選標題{% else %}先寫描述{% endif %}</p>{% endif %}
+      </div>
+      {% endif %}
 
       {% if rel.format == 'short' %}
       <section class="pcu-sec">
@@ -284,11 +298,51 @@
   </div>
 </main>
 
+{% if not locked %}
+<dialog class="pcu-dlg" id="pcu-time" aria-labelledby="pcu-time-t">
+  <form method="post" action="/bridge/publish/time">
+    <h2 id="pcu-time-t">公開時間</h2>
+    <input type="hidden" name="episode" value="{{ rel.episode }}">
+    <input type="hidden" name="key" value="{{ time_key }}">
+    <input type="hidden" name="kind" value="release">
+    <input type="hidden" name="id" value="{{ rel.cut_id }}">
+    <input type="hidden" name="token" value="{{ anchor_token }}">
+    <input type="hidden" name="back" value="{{ here }}">
+    <label class="pcu-dlg-l" for="pcu-time-at">台北時間</label>
+    <input class="sho-input" id="pcu-time-at" type="datetime-local" name="at" required value="{{ publish_local }}">
+    <div class="pcu-dlg-f">
+      <button class="sho-btn sho-btn--ghost" type="button" data-close>取消</button>
+      {% if publish_local and not time_from_plan %}<button class="sho-btn sho-btn--ghost" type="submit" name="op" value="clear" formnovalidate>清除</button>{% endif %}
+      <button class="sho-btn" type="submit" name="op" value="set">儲存</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="pcu-dlg" id="pcu-upload" aria-labelledby="pcu-upload-t">
+  <form method="post" action="/bridge/publish/{{ rel.episode }}/{{ rel.cut_id }}/approve-upload">
+    <h2 id="pcu-upload-t">{% if rel.format == 'short' %}上傳到各平台？{% else %}上傳到 YouTube？{% endif %}</h2>
+    <p>{% if rel.format == 'short' %}會照「三個平台」那一區上傳這支短片{% else %}會把這支上傳到 YouTube，先設成私人{% endif %}
+      {%- if publish_local %}，{{ publish_local | replace('T', ' ') }}（台北時間）自動公開{% else %}，之後再排公開時間{% endif %}。
+      上傳之後標題、描述就鎖定了。</p>
+    <div class="pcu-dlg-f">
+      <button class="sho-btn sho-btn--ghost" type="button" data-close>取消</button>
+      <button class="sho-btn" type="submit">開始上傳</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
 <script>
-function cnt(src, dst, max) {
-  var v = document.getElementById(src).value.length;
-  document.getElementById(dst).textContent = v + " / " + max;
-}
+document.querySelectorAll('[data-open]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var dlg = document.getElementById(b.getAttribute('data-open'));
+    if (dlg && dlg.showModal) dlg.showModal();
+  });
+});
+document.querySelectorAll('.pcu-dlg').forEach(function (dlg) {
+  dlg.querySelectorAll('[data-close]').forEach(function (x) {
+    x.addEventListener('click', function () { dlg.close(); });
+  });
+  dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+});
 function copyText(btn, text) {
   navigator.clipboard.writeText(text).then(function () {
     var old = btn.textContent;
@@ -296,8 +350,6 @@ function copyText(btn, text) {
     setTimeout(function () { btn.textContent = old; }, 1500);
   });
 }
-cnt('f-title', 'title-count', 100);
-cnt('f-desc', 'desc-count', 5000);
 
 // approved（上傳啟動中）/ uploading → poll 狀態畫進度條，狀態變了整頁刷新
 // （approved 也 poll：approve redirect 回來時 subprocess 可能還沒把狀態切到
