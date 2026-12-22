@@ -29,27 +29,36 @@
    它先跑文案檢查：有 FAIL 就不寫 copy_spec，把每一條印出來，改 draft.json 再跑（改文案，不要繞過檢查）；
    WARN 自己判斷。寫出之後，把整組卡片從第一張讀到最後一張，照 copy-voice.md 的 Template tells
    抓檢查抓不到的（逐字稿沒有的口號詞、hook 預告後面的卡），有就改、重跑這一步。
-4. 三位盲審：用 `<<reviewer>>` 子代理各派一次，三個互不知道彼此的結果。每次給它：lens 名稱與下面的
-   lens 說明、`<<work>>/copy_spec.v1.json`、定稿貼文、`<<work>>/evidence.md` 三個路徑。請它只回一段
-   PanelReview JSON：`{"lens": "<lens>", "verdict": "pass|revise", "findings": [{"finding_id": "<lens>-01",
-   "severity": "high|medium|low", "page_id": "...或 null", "claim": "...", "page_copy_quote": "...或 null",
-   "evidence_ids": ["B0001"], "suggested_change": "..."}]}`。
-   把三份分別寫成 `review_ig_audience.json`、`review_episode_editorial.json`、`review_brand_evidence.json`。
+4. 盲審，只有這一輪：用 `<<reviewer>>` 子代理同時派兩位（同一則訊息裡發兩個），互不知道彼此的結果。
+   每位交代四件事：lens 名稱與下面的說明；讀 `<<work>>/copy_spec.v1.json`、定稿貼文、
+   `<<work>>/evidence.md`；把意見寫到 `<<work>>/review_<lens>.json`；格式照抄這一段：
+   `{"lens": "<lens>", "verdict": "pass|revise", "findings": [{"finding_id": "<lens>-01",
+   "severity": "high|medium|low", "page_id": "...或 null", "claim": "...", "page_copy_quote": "卡片上的原字串，
+   一字不差，或 null", "evidence_ids": ["B0001"], "suggested_change": "..."}]}`。
 <<lenses>>
-   要求加入貼文角度以外主題的意見不採用，記進 rejected。要求「更吸引人」的意見，用一件具體的事
-   回應，不要加口號、懸念或收尾句。
-5. 逐條查證 findings（對照文案與逐字稿），成立的就改 draft.json、重跑第 3 步、重新盲審，直到收斂。
-   不准用多數決抹掉有證據的 finding。
-6. 寫 `<<work>>/panel_result.v1.json`（PanelResult）：`episode_id`「<<episode_id>>」、`revision`「<<rev>>」、
-   `status`「converged」、`reviews`（三個 lens 的 PanelReview，key 用 lens 名）、`verified_findings`、
-   `verification_rejections`（finding_id + reason）、`synthesis`（`accepted_finding_ids`、`rejected`、
-   `revision_instructions`、`blockers`）。
-7. 出圖（照抄）：
+5. 讀那兩份檔，逐條對照文案與逐字稿查證，一次決定完，寫 `<<work>>/decisions.json`：
+   `{"accepted": [{"finding_id": "...", "fix": "改了什麼，一句話"}], "rejected": [{"finding_id": "...",
+   "reason": "..."}], "blockers": []}`。
+   - 高、中的意見每一條都要決定；低的可以不列，程式會記成不改。
+   - 高嚴重度的出處問題一定要改；有證據的意見不能因為只有一位提就不採用。
+   - 要求加入貼文角度以外主題的不採用。要求更吸引人的，用一件具體的事回應，不加口號、懸念或收尾句。
+   然後用 Edit 只改 `draft.json` 裡要改的那幾張（不要整份重寫），重跑第 3 步。
+6. 第 3 步會列出「改過、還沒覆核出處的卡」和覆核包的路徑。派**一位** `<<reviewer>>`（lens `brand_evidence`），
+   只給它覆核包與 `recheck_N.json` 這兩個路徑：覆核包裡有改過的卡和它們引用的前後文，不用讀別的；
+   格式同上，finding_id 用 `recheckN-01`，每條都要有 page_id。
+   有高、中的問題就改那幾張、重跑第 3 步、再派一次；低的不用改。同一張卡改了兩次還是不對，
+   就改用來賓的原話或拿掉那一句。
+   沒有任何一張卡改過，就跳過這一步。
+7. 組審稿總結檔（照抄）：`"<<python>>" scripts/ig_cards_tools.py panel "<<episode>>" --revision <<rev>>`
+   它會把還差的事一次列完，補齊再跑。
+8. 出圖（照抄）：
    `"<<python>>" scripts/run_podcast_carousel.py "<<episode>>" --copy-spec "<<work>>/copy_spec.v1.json" --panel-result "<<work>>/panel_result.v1.json" --force`
    失敗就照錯誤訊息改，再跑。
-8. 用 Read 打開 `<<episode>>/ig-carousel/revisions/<<rev>>/pages/` 每一張 PNG，照 pilot-feedback.md 的清單看過；
-   有字被切、擠成一團就回去改文案；照片蓋到標題或任何一個字，就在 draft.json 換一張
-   `packaging/cutouts/` 裡的去背圖（同一位、表情合適、頭頂比較低的那張），重跑第 3 步與第 7 步。
+9. 用 Read 一次打開 `<<episode>>/ig-carousel/revisions/<<rev>>/pages/` 全部的 PNG，照 pilot-feedback.md 的清單
+   看完每一張，把要改的先全部記下來，再一次改完、重出一次：
+   - 照片蓋到標題或任何一個字：在 draft.json 換一張 `packaging/cutouts/` 裡的去背圖（同一位、表情合適、
+     頭頂比較低的那張），跑第 3 步與第 8 步。
+   - 字被切、擠成一團：改文案，跑第 3 步、第 6 步（只覆核改過的那幾張）、第 7 步、第 8 步。
    重跑出圖只會重畫變了的那幾張。
 
 ## 規矩

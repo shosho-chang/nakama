@@ -1,6 +1,6 @@
 ---
 name: ig-cards
-description: Produce, correct, approve, or prepare publishing of an evidence-backed Podcast Episode social carousel, including transcript-grounded copy, three-lens review, 1080x1080 rendering, visual QA, structured Review Gate edit jobs, and Stage 6 publish jobs. Use for Podcast Carousel, IG 輪播, YouTube square posts, 社群圖卡, revision correction, or an approved carousel publishing hand-off; do not use for book or health-information carousel templates.
+description: Produce, correct, approve, or prepare publishing of an evidence-backed Podcast Episode social carousel, including transcript-grounded copy, a one-round blind review, 1080x1080 rendering, visual QA, structured Review Gate edit jobs, and Stage 6 publish jobs. Use for Podcast Carousel, IG 輪播, YouTube square posts, 社群圖卡, revision correction, or an approved carousel publishing hand-off; do not use for book or health-information carousel templates.
 ---
 
 # Podcast IG Carousel
@@ -33,15 +33,20 @@ Anchor production and correction at Content Pipeline Stage 5 (製作). Enter Sta
    Do not add a Re-hook. The single Hook asks a question the reader has about their own life — not how the guest's life went — and every ordered point answers it. Each point headline is a takeaway the reader can use; the guest's experience is the example in the body (copy-voice *Story episodes*). Select the number of points from the episode, at most six, so the set stays at ten pages or fewer: past ten it can only be posted by hand.
 
    Materialise with `python scripts/ig_cards_tools.py materialise <episode-dir> --revision rNNN --guest-title "<title>"`. It runs `agents/brook/podcast_carousel_lint.py` first and writes no Copy Spec while any FAIL remains: repeated headline templates, colon-led bodies, semicolons and dashes, a body that repeats its headline, a negation-led headline or hook, more than ten pages. Fix the draft, not the check. Then read the whole set card against card for the *Template tells* the lint cannot see, and run a page-by-page semantic entailment check: preserve the original subject, stance, and causal direction; do not invent anxiety, motivation, or causality.
-4. Blind-dispatch three independent subagents with the Copy Spec, the finalized post, and the transcript but no other review output. A finding that asks for a topic outside the post's angle is out of scope — report it to him instead of applying it. Answer a finding that asks for more appeal with a fact, not a flourish.
+4. Blind-dispatch two independent subagents at the same time, **once**, with the Copy Spec, the finalized post, and the transcript but no other review output. Each writes its own findings to `editorial/rNNN/review_<lens>.json`. A finding that asks for a topic outside the post's angle is out of scope — report it to him instead of applying it. Answer a finding that asks for more appeal with a fact, not a flourish.
 
    - IG Audience
-   - Episode Editorial
    - Evidence (receipt and panel key stays `brand_evidence`, so older artifacts remain valid)
 
    The Evidence lens checks fidelity only: every visible claim matches the transcript, each claim and quote is attributed to the person who actually said it, quotes are contiguous source spans, the rewrite keeps the original meaning, and no causality is invented. It does not review brand safety (修修 2026-10-07: the full interview is published as-is, so a brand review adds nothing).
 
-   The current end-to-end agent verifies findings against the Copy Spec and transcript, revises the one main version, and repeats the three-lens panel until it converges. Never use majority vote to erase a supported finding.
+   Verify every finding against the Copy Spec and transcript, then decide all of them in one pass in `editorial/rNNN/decisions.json` (`accepted` with the fix, `rejected` with the reason, `blockers`). High and medium findings each need a decision; low ones are recorded and left alone. Never use majority vote to erase a supported finding.
+
+   Edit only the affected cards in the draft and materialise again. It names the cards whose copy changed since the Evidence lens last saw them and writes `recheck_N.input.json` with those cards plus the surrounding transcript. Send **only that file** to one Evidence subagent, which writes `recheck_N.json`; repeat only while a high or medium evidence finding is open. Swapping a cutout or the emphasis is not a copy change.
+
+   Then run `python scripts/ig_cards_tools.py panel <episode-dir> --revision rNNN`. The program, not the agent, assembles `panel_result.v1.json` (`agents/brook/podcast_carousel_review.py`) and lists everything still missing. The set renders when no high or medium evidence finding is open; it does not need a round with zero findings.
+
+   修修 cut the older process on 2026-12-22 (「我不認為做一個這種圖卡會需要用到一小時這麼久」): three lenses repeated until a round came back empty took ten rounds and 45 of 55 minutes on `20261218 傑克飛` r004. The Episode Editorial lens is gone because the finalized post already fixes the angle. Revisions made before that carry three reviews and stay valid.
 5. Run the deterministic finaliser; it renders reviewed artifacts but does not draft copy or invoke reviewers:
 
    ```powershell
@@ -75,7 +80,7 @@ derived from the fields 修修 rewrote at the Review Gate, not from invented sty
 - Each page has one feedback field. Non-empty text means that page requires a modification; blank means no modification for that page.
 - Submitting any non-empty feedback creates one revision-bound correction job containing only the non-empty page items. It does not approve the carousel.
 - Approve is valid only when every page feedback field is blank. Approve creates no correction job, modifies nothing, and publishes nothing.
-- The correction job is agent-neutral. The current end-to-end agent (`codex` or `claude_code`) claims it; the three editorial lenses remain independent subagents inside that run.
+- The correction job is agent-neutral. The current end-to-end agent (`codex` or `claude_code`) claims it; the two review lenses remain independent subagents inside that run.
 - A claim owns a time-bounded lease. Another Codex or Claude Code executor must not take a job while its lease is valid; it may reclaim only after expiry. Every accepted progress update renews the current lease.
 - If no compatible executor is online, leave the job `queued`. Never invent a claim, progress, or completion state.
 - Creating or polling a job does not dispatch or wake Codex/Claude Code. Show the job ID and explicitly hand it back to the Codex/Claude Code task currently executing that episode; that executor must run the claim CLI itself.
@@ -108,18 +113,17 @@ python scripts/podcast_carousel_correction_job.py progress `
   <path-to-correction-job.json> --claim-token <token> `
   --step <step-name> --percent <0-100> --message <short-message>
 
-# Complete only with a current result manifest, three independent review
-# receipts, and the matching converged panel artifact.
+# Complete only with a current result manifest, one receipt per review lens
+# in the panel, and the matching converged panel artifact.
 python scripts/podcast_carousel_correction_job.py complete `
   <path-to-correction-job.json> --claim-token <token> `
   --result-manifest <review_manifest.v1.json> `
   --panel-result <panel_result.v1.json> `
   --reviewer-receipt ig_audience=<subagent-id>=<review.json> `
-  --reviewer-receipt episode_editorial=<subagent-id>=<review.json> `
   --reviewer-receipt brand_evidence=<subagent-id>=<review.json>
 ```
 
-Claim only jobs whose source revision is still current and whose manifest, Copy Spec, requested page artifacts, and every PNG still match their receipts. Respect the active lease; reclaim only an expired claim. Report progress often enough to renew the lease while performing evidence review, copy correction, panel convergence, render, and page-by-page visual QA. Any rewritten prose in a correction must satisfy [`references/copy-voice.md`](references/copy-voice.md) as well as the Copy contract. Progress step names are informational and never count as review evidence. Persist each independent subagent's `PanelReview` JSON with a distinct reviewer identity, then persist one `PanelResult` containing those exact three reviews. Completion derives the newer revision from the current result manifest and verifies its Copy Spec and every PNG receipt, the three reviewer receipts, and `assert_panel_renderable` against the matching converged panel. Structured copy/layout jobs additionally require an exact source-to-result diff: every requested value must be present and evidence, cutouts, identity, page order, and all unrequested fields must remain unchanged. Every affected page must have canonical `fit` diagnostics and new content-hash/PNG receipts, and structured work must use a new receipt-bound render input; reusing the source render or image fails completion. Feedback-only jobs rely on the converged panel because free-form intent cannot be mechanically diffed.
+Claim only jobs whose source revision is still current and whose manifest, Copy Spec, requested page artifacts, and every PNG still match their receipts. Respect the active lease; reclaim only an expired claim. Report progress often enough to renew the lease while performing evidence review, copy correction, the evidence recheck, render, and page-by-page visual QA. Any rewritten prose in a correction must satisfy [`references/copy-voice.md`](references/copy-voice.md) as well as the Copy contract. Progress step names are informational and never count as review evidence. Persist each independent subagent's `PanelReview` JSON with a distinct reviewer identity, then build one `PanelResult` containing those exact reviews (`ig_cards_tools.py panel`). Completion derives the newer revision from the current result manifest and verifies its Copy Spec and every PNG receipt, the reviewer receipts, and `assert_panel_renderable` against the matching converged panel. Structured copy/layout jobs additionally require an exact source-to-result diff: every requested value must be present and evidence, cutouts, identity, page order, and all unrequested fields must remain unchanged. Every affected page must have canonical `fit` diagnostics and new content-hash/PNG receipts, and structured work must use a new receipt-bound render input; reusing the source render or image fails completion. Feedback-only jobs rely on the converged panel because free-form intent cannot be mechanically diffed.
 
 ## Stage 6 Publish contract
 
@@ -186,7 +190,7 @@ variables without printing any secret.
 
 Write to `<episode>/ig-carousel/`, next to `packaging/`:
 
-- `editorial/rNNN/copy_spec.v1.json`, three independent review JSON files, and `panel_result.v1.json`
+- `editorial/rNNN/copy_spec.v1.json`, `reviewed_spec.v1.json` (what the reviewers saw), two review JSON files, `decisions.json`, `recheck_N.input.json` / `recheck_N.json`, and `panel_result.v1.json`
 - `revisions/rNNN/pages/NN.png`, render state, Copy Spec, and review manifest
 - content-addressed `templates/<sha256>/` snapshot
 - `current.json`, `review_feedback.v1.json`, correction jobs, publish jobs, and `run_summary.json`

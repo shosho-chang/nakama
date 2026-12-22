@@ -172,7 +172,21 @@ class TestPolicy:
             assert policy.decide("Write", {"file_path": str(path)})
             assert policy.decide("Edit", {"file_path": str(path)})
 
-    def test_bash_allows_exactly_the_two_commands(self, policy):
+    def test_main_agent_writes_drafts_reviewers_write_reviews(self, policy):
+        def write(name: str, *, subagent: bool) -> str | None:
+            path = str(policy.work_dir / name)
+            return policy.decide("Write", {"file_path": path}, subagent=subagent)
+
+        for name in ("draft.json", "decisions.json", "blocked.md"):
+            assert write(name, subagent=False) is None
+            assert write(name, subagent=True)
+        for name in ("review_ig_audience.json", "recheck_1.json"):
+            assert write(name, subagent=True) is None
+            assert write(name, subagent=False)
+        for name in ("copy_spec.v1.json", "panel_result.v1.json", "recheck_1.input.json"):
+            assert write(name, subagent=True) and write(name, subagent=False)
+
+    def test_bash_allows_exactly_the_three_commands(self, policy):
         ep = policy.episode_dir.as_posix()
         work = policy.work_dir.as_posix()
         assert (
@@ -183,6 +197,7 @@ class TestPolicy:
             )
             is None
         )
+        assert self._bash(policy, f'scripts/ig_cards_tools.py panel "{ep}" --revision r001') is None
         render = (
             f'scripts/run_podcast_carousel.py "{ep}" --copy-spec "{work}/copy_spec.v1.json" '
             f'--panel-result "{work}/panel_result.v1.json"'
@@ -192,6 +207,8 @@ class TestPolicy:
         refused = [
             f'scripts/ig_cards_tools.py materialise "{ep}" --revision r002',  # 別一版
             f'scripts/ig_cards_tools.py materialise "{ep}" --force x',
+            f'scripts/ig_cards_tools.py panel "{ep}" --revision r002',
+            f'scripts/ig_cards_tools.py panel "{ep}" --guest-title x',
             f'scripts/run_podcast_carousel.py "{ep}" --copy-spec a --panel-result b',  # 工作夾外
             render + " --force 1",
             render + " && del x",
@@ -216,6 +233,9 @@ class TestPolicy:
             guard({"tool_name": "Write", "tool_input": {"file_path": "C:/x"}}, None, None)
         )
         assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
+        review = {"file_path": str(policy.work_dir / "review_ig_audience.json")}
+        from_reviewer = {"tool_name": "Write", "tool_input": review, "agent_id": "a1"}
+        assert asyncio.run(guard(from_reviewer, None, None)) == {}
         allowed = asyncio.run(
             guard(
                 {"tool_name": "Task", "tool_input": {"subagent_type": agent.REVIEWER}}, None, None

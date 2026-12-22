@@ -89,7 +89,7 @@ def _index_and_spec(tmp_path):
     return index, spec
 
 
-def test_panel_runs_three_independent_lenses_and_verifies_findings(tmp_path):
+def test_panel_runs_two_independent_lenses_and_verifies_findings(tmp_path):
     index, spec = _index_and_spec(tmp_path)
     prompts = {}
     lock = Lock()
@@ -106,21 +106,6 @@ def test_panel_runs_three_independent_lenses_and_verifies_findings(tmp_path):
                     "page_copy_quote": "這集拆解看不見的淘汰。",
                     "evidence_ids": ["B0002"],
                     "suggested_change": "把 payoff 寫得更具體。",
-                }
-            ],
-        },
-        "episode_editorial": {
-            "lens": "episode_editorial",
-            "verdict": "revise",
-            "findings": [
-                {
-                    "finding_id": "episode-01",
-                    "severity": "low",
-                    "page_id": None,
-                    "claim": "可以補強失敗如何形成一致性的關係。",
-                    "page_copy_quote": None,
-                    "evidence_ids": ["B0002"],
-                    "suggested_change": "增加因果橋接。",
                 }
             ],
         },
@@ -152,7 +137,7 @@ def test_panel_runs_three_independent_lenses_and_verifies_findings(tmp_path):
         synthesis_seen["prompt"] = prompt
         return json.dumps(
             {
-                "accepted_finding_ids": ["ig-01", "episode-01"],
+                "accepted_finding_ids": ["ig-01"],
                 "rejected": [],
                 "revision_instructions": ["具體化 Hook payoff，補上因果橋接。"],
                 "blockers": [],
@@ -166,9 +151,9 @@ def test_panel_runs_three_independent_lenses_and_verifies_findings(tmp_path):
         reviewer_call=reviewer,
         synthesis_call=synthesize,
     )
-    assert set(prompts) == {"ig_audience", "episode_editorial", "brand_evidence"}
-    assert "ig-01" not in prompts["episode_editorial"]
-    assert [value.finding_id for value in result.verified_findings] == ["ig-01", "episode-01"]
+    assert set(prompts) == {"ig_audience", "brand_evidence"}
+    assert "ig-01" not in prompts["brand_evidence"]
+    assert [value.finding_id for value in result.verified_findings] == ["ig-01"]
     assert result.verification_rejections[0].finding_id == "brand-01"
     assert "brand-01" not in synthesis_seen["prompt"]
 

@@ -36,7 +36,12 @@ CAROUSEL_ASSET_FIELDS: dict[str, tuple[str, ...]] = {
     "cover": ("cutout",),
     "quote": ("guest_cutout",),
 }
-CAROUSEL_REQUIRED_REVIEWS = ("ig_audience", "episode_editorial", "brand_evidence")
+#: 修修 2026-12-22 拿掉「節目編輯」：傑克飛 r004 的 10 輪裡他提了 61 條，幾乎都是要加角度
+#: 以外的主題，每一輪都被回絕——角度由定稿的貼文決定，這個 lens 的工作跟規則衝突。
+CAROUSEL_REQUIRED_REVIEWS = ("ig_audience", "brand_evidence")
+#: 在那之前做的圖卡與修正單都是三位。舊紀錄照樣要讀得到、沿用得了。
+CAROUSEL_LEGACY_REVIEWS = ("ig_audience", "episode_editorial", "brand_evidence")
+CAROUSEL_REVIEW_SETS = (frozenset(CAROUSEL_REQUIRED_REVIEWS), frozenset(CAROUSEL_LEGACY_REVIEWS))
 CAROUSEL_TEXT_LAYOUT_REGIONS: dict[str, tuple[str, ...]] = {
     "cover": ("headline",),
     "hook": ("question", "bridge"),
@@ -761,19 +766,19 @@ class CarouselCorrectionCompletionEvidence(CarouselModel):
     panel_result: ArtifactReceipt
     #: 純人類欄位修改沿用來源版本的收斂 panel 時，記在這裡（`rNNN`）。
     #:
-    #: 「三份審查收據必須是不同檔案」是為了擋執行者拿同一份檔案冒充三次獨立審查。
-    #: 繼承的情況本來就**只有一份**成品——來源那份 panel 已經證明過三個 lens 各自
-    #: 審過了，這裡再假造三個路徑才是說謊。所以宣告繼承時放行同一份收據，
+    #: 「每份審查收據必須是不同檔案」是為了擋執行者拿同一份檔案冒充幾次獨立審查。
+    #: 繼承的情況本來就**只有一份**成品——來源那份 panel 已經證明過每個 lens 各自
+    #: 審過了，這裡再假造幾個路徑才是說謊。所以宣告繼承時放行同一份收據，
     #: 但 lens 齊備與身分唯一照驗，而且 `_verify_inherited_panel_completion` 仍會
-    #: 重新驗證來源 panel 是 converged、三個 lens 齊全、且能治理這一版。
+    #: 重新驗證來源 panel 是 converged、lens 齊全、且能治理這一版。
     inherited_from: str | None = Field(default=None, pattern=r"^r[0-9]{3,}$")
-    reviewers: tuple[CarouselReviewerReceipt, ...] = Field(min_length=3, max_length=3)
+    reviewers: tuple[CarouselReviewerReceipt, ...] = Field(min_length=2, max_length=3)
 
     @model_validator(mode="after")
-    def _three_independent_reviewers(self) -> CarouselCorrectionCompletionEvidence:
+    def _independent_reviewers(self) -> CarouselCorrectionCompletionEvidence:
         lenses = [item.lens for item in self.reviewers]
-        if set(lenses) != set(CAROUSEL_REQUIRED_REVIEWS) or len(lenses) != len(set(lenses)):
-            raise ValueError("completion requires exactly the three canonical reviewer lenses")
+        if set(lenses) not in CAROUSEL_REVIEW_SETS or len(lenses) != len(set(lenses)):
+            raise ValueError("completion requires exactly the canonical reviewer lenses")
         reviewer_ids = [item.reviewer_id for item in self.reviewers]
         if len(reviewer_ids) != len(set(reviewer_ids)):
             raise ValueError("completion reviewer identities must be unique")
@@ -802,11 +807,9 @@ class CarouselCorrectionJobV1(CarouselModel):
     layout_overrides: CarouselCoverLayoutEdit | None = None
     quote_layout_overrides: CarouselQuoteLayoutEdit | None = None
     text_layout_overrides: list[CarouselTextLayoutEdit] = Field(default_factory=list)
-    required_reviews: tuple[
-        Literal["ig_audience"],
-        Literal["episode_editorial"],
-        Literal["brand_evidence"],
-    ] = CAROUSEL_REQUIRED_REVIEWS
+    required_reviews: tuple[Literal["ig_audience", "episode_editorial", "brand_evidence"], ...] = (
+        CAROUSEL_REQUIRED_REVIEWS
+    )
     created_at: datetime
     updated_at: datetime
     claim: CarouselCorrectionClaim | None = None
@@ -857,8 +860,8 @@ class CarouselCorrectionJobV1(CarouselModel):
         text_layout_keys = [(item.page_id, item.region) for item in self.text_layout_overrides]
         if len(text_layout_keys) != len(set(text_layout_keys)):
             raise ValueError("correction text layout page/region pairs must be unique")
-        if self.required_reviews != CAROUSEL_REQUIRED_REVIEWS:
-            raise ValueError("all three independent carousel reviews are required")
+        if self.required_reviews not in (CAROUSEL_REQUIRED_REVIEWS, CAROUSEL_LEGACY_REVIEWS):
+            raise ValueError("every independent carousel review is required")
         if self.updated_at < self.created_at:
             raise ValueError("updated_at cannot precede created_at")
         if [item.sequence for item in self.progress] != list(range(1, len(self.progress) + 1)):

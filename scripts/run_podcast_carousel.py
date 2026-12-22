@@ -143,7 +143,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("episode_dir", type=Path)
     parser.add_argument("--copy-spec", type=Path, required=True)
     # 宣告 `panel_inherited_from` 的版本（只有人類指定欄位變動）沿用來源版本
-    # 已收斂的 panel，不必為了改一個職稱再跑一次三個 lens。
+    # 已收斂的 panel，不必為了改一個職稱再審一次稿。
     parser.add_argument("--panel-result", type=Path)
     parser.add_argument("--template-dir", type=Path, default=DEFAULT_TEMPLATE)
     parser.add_argument("--force", action="store_true")

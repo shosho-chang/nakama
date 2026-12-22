@@ -1,4 +1,4 @@
-"""背景做 IG 圖卡時，代理唯一能跑的小工具（另一個是出圖的 run_podcast_carousel.py）。
+"""背景做 IG 圖卡時，代理能跑的小工具（另一個是出圖的 run_podcast_carousel.py）。
 
 ``materialise``：把代理寫的 ``editorial/rNNN/draft.json``（每頁只填 evidence block ID）
 變成帶完整證據的 ``copy_spec.v1.json``。證據的時間碼、行號、雜湊都由程式從逐字稿算，
@@ -10,9 +10,13 @@ EP 編號從定稿貼文讀（他在 Bridge 按定稿時填的），來賓名從
 寫出之前先跑 ``agents/brook/podcast_carousel_lint.py``：有 FAIL 就不寫 copy_spec，
 把每一條印出來讓代理改 draft.json 再跑；WARN 照樣印，由代理判斷。
 
+``panel``：把兩位審稿人寫的檔、代理的 ``decisions.json`` 與改過的卡的出處覆核，組成
+``panel_result.v1.json``（``agents/brook/podcast_carousel_review.py``）。還差什麼會一次列完。
+
 用法（Bridge 背景代理照抄，見 agents/brook/podcast_carousel_agent.py 的工作說明）::
 
     python scripts/ig_cards_tools.py materialise "<episode>" --revision r001 --guest-title "<頭銜>"
+    python scripts/ig_cards_tools.py panel "<episode>" --revision r001
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ from agents.brook.podcast_carousel_agent import (  # noqa: E402
     guest_name,
 )
 from agents.brook.podcast_carousel_copy import (  # noqa: E402
+    TranscriptIndex,
     _DraftResponse,
     _materialise_page,
     build_transcript_index,
@@ -42,6 +47,8 @@ from agents.brook.podcast_carousel_lint import (  # noqa: E402
     failures,
     lint_pages,
 )
+from agents.brook.podcast_carousel_panel import PanelResult  # noqa: E402
+from agents.brook.podcast_carousel_review import build_panel, track  # noqa: E402
 from shared.episode_transcript import resolve_transcript_srt  # noqa: E402
 from shared.schemas.podcast_carousel import (  # noqa: E402
     EpisodeMetadata,
@@ -56,11 +63,29 @@ class LintFailed(ValueError):
         super().__init__(f"文案檢查沒過，改 draft.json 再跑：\n{lines}")
 
 
-def materialise(
-    episode_dir: Path, revision: str, guest_title: str
-) -> tuple[Path, list[LintFinding]]:
+def _work(episode_dir: Path, revision: str) -> Path:
+    return episode_dir / "ig-carousel" / "editorial" / revision
+
+
+def _transcript(episode_dir: Path) -> TranscriptIndex:
+    return build_transcript_index(
+        episode_dir / "transcript_prose.md", resolve_transcript_srt(episode_dir).srt_path
+    )
+
+
+def panel(episode_dir: Path, revision: str) -> PanelResult:
     episode_dir = episode_dir.resolve()
-    work = episode_dir / "ig-carousel" / "editorial" / revision
+    work = _work(episode_dir, revision)
+    spec = PodcastCarouselCopySpecV1.model_validate_json(
+        (work / "copy_spec.v1.json").read_text(encoding="utf-8")
+    )
+    return build_panel(work, spec, _transcript(episode_dir))
+
+
+def materialise(episode_dir: Path, revision: str, guest_title: str) -> tuple[Path, list[str]]:
+    """回 (copy_spec 路徑, 要印給代理看的事：WARN 與改過、還沒覆核的卡)。"""
+    episode_dir = episode_dir.resolve()
+    work = _work(episode_dir, revision)
     final = episode_dir / FINAL_POST
     number = ep_number(final.read_text(encoding="utf-8")) if final.is_file() else None
     if number is None:
@@ -76,9 +101,7 @@ def materialise(
         for name in (page.cutout, page.host_cutout):
             if name and name not in cutouts:
                 raise ValueError(f"{page.page_id}：packaging/cutouts/ 裡沒有 {name}")
-    transcript = build_transcript_index(
-        episode_dir / "transcript_prose.md", resolve_transcript_srt(episode_dir).srt_path
-    )
+    transcript = _transcript(episode_dir)
     episode = EpisodeMetadata(
         number=number,
         topic=draft.episode_topic,
@@ -100,7 +123,7 @@ def materialise(
     )
     out = work / "copy_spec.v1.json"
     out.write_text(spec.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n")
-    return out, findings
+    return out, [*map(str, findings), *track(work, spec, transcript)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -110,15 +133,26 @@ def main(argv: list[str] | None = None) -> int:
     mat.add_argument("episode_dir", type=Path)
     mat.add_argument("--revision", required=True)
     mat.add_argument("--guest-title", required=True)
+    pan = sub.add_parser("panel", help="審稿＋decisions.json＋覆核 → panel_result.v1.json")
+    pan.add_argument("episode_dir", type=Path)
+    pan.add_argument("--revision", required=True)
     args = parser.parse_args(argv)
+    if args.command == "panel":
+        try:
+            result = panel(args.episode_dir, args.revision)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"沒有寫出 panel_result：{exc}")
+            return 1
+        print(f"已寫出 panel_result.v1.json（{result.status}）")
+        return 0
     try:
-        out, findings = materialise(args.episode_dir, args.revision, args.guest_title)
+        out, notes = materialise(args.episode_dir, args.revision, args.guest_title)
     except (OSError, ValueError, ValidationError, json.JSONDecodeError) as exc:
         print(f"沒有寫出 copy_spec：{exc}")
         return 1
     print(f"已寫出 {out}")
-    for finding in findings:
-        print(f"  {finding}")
+    for note in notes:
+        print(f"  {note}")
     return 0
 
 

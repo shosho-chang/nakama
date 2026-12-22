@@ -2,19 +2,20 @@
 
 修修 2026-12-22 選了「定稿鈕直接開工」：他在 ``/bridge/social-post/<集數>`` 按下定稿，
 圖卡就開始做，不用再到對話裡講一句。這一支是那個「開工」的本體：準備好這一版的工作夾、
-開一個 Claude Agent SDK session（走訂閱，ADR-070 L1），讓它照圖卡手冊寫文案、派三位
+開一個 Claude Agent SDK session（走訂閱，ADR-070 L1），讓它照圖卡手冊寫文案、派兩位
 盲審、出圖，最後確認圖真的出來了。
 
 **它能做什麼，由這裡的 PreToolUse hook 說了算**（主代理與 reviewer 子代理的每一次工具
 呼叫都會先經過它）：
 
 - 讀：只能讀 repo、這一集資料夾、圖卡模板資料夾；``.env``、token、金鑰一律不讀
-- 寫：只能寫這一版的 ``ig-carousel/editorial/rNNN/``
-- Bash：只准兩個指令——把草稿變成帶證據的文案（``scripts/ig_cards_tools.py materialise``）
-  與出圖（``scripts/run_podcast_carousel.py``），參數也鎖住
-- 子代理：只准 ``carousel-reviewer``（唯讀）
+- 寫：只能寫這一版的 ``ig-carousel/editorial/rNNN/``。主代理只寫草稿、審稿決定與
+  blocked.md；審稿檔（``review_*.json``、``recheck_N.json``）只有審稿人能寫；其餘由程式寫
+- Bash：只准三個指令——把草稿變成帶證據的文案、組出審稿總結檔（``scripts/ig_cards_tools.py``
+  的 ``materialise`` 與 ``panel``）、出圖（``scripts/run_podcast_carousel.py``），參數也鎖住
+- 子代理：只准 ``carousel-reviewer``
 
-文案規則、證據規則、三位盲審的分工都在手冊（``skills/ig-cards/SKILL.md``）與既有的程式庫
+文案規則、證據規則、兩位盲審的分工都在手冊（``skills/ig-cards/SKILL.md``）與既有的程式庫
 （``podcast_carousel_copy`` / ``podcast_carousel_panel``），這裡不重寫，只把它們接起來。
 """
 
@@ -39,13 +40,14 @@ MAX_BUFFER_BYTES = 64 * 1024 * 1024
 HOST = "張修修"
 FINAL_POST = Path("repurpose") / ".final" / "fb.md"
 REVIEWER = "carousel-reviewer"
-LENSES = ("ig_audience", "episode_editorial", "brand_evidence")
 DEFAULT_TEMPLATE = Path(
     r"E:\Company\02_品牌資源_BrandAssets\Shosho Abnormal Universe Design System"
     r"\templates\ig-carousel-episode"
 )
 _EP = re.compile(r"\bEP\s?(\d{1,4})\b")
 _REVISION = re.compile(r"^r(\d{3,})$")
+_REVIEW_FILE = re.compile(r"^(review_[a-z_]+|recheck_\d+)\.json$")
+_AGENT_FILES = {"draft.json", "decisions.json", "blocked.md"}
 _SHELL_META = re.compile(r"[;&|<>`\r\n]|\$\(")
 _SECRET_NAME = re.compile(r"(^\.env)|token|secret|credential|\.pem$|\.key$|id_rsa", re.I)
 _READ_TOOLS = {"Read": "file_path", "Glob": "path", "Grep": "path"}
@@ -109,7 +111,7 @@ def prepare(episode_dir: Path, revision: str, *, post: str, number: int) -> Path
 
     - ``brief.md``：寫草稿的完整規格（沿用 ``podcast_carousel_copy._build_prompt``，
       editorial direction 就是他定稿的貼文，裡面附整份帶 block ID 的逐字稿）
-    - ``evidence.md``：只有帶 block ID 的逐字稿，給三位 reviewer 讀
+    - ``evidence.md``：只有帶 block ID 的逐字稿，給 reviewer 讀
     """
     episode_dir = Path(episode_dir)
     work = episode_dir / "ig-carousel" / "editorial" / revision
@@ -169,7 +171,9 @@ class Policy:
         candidate = Path(value)
         return candidate if candidate.is_absolute() else self.repo_root / candidate
 
-    def decide(self, tool: str, tool_input: dict[str, Any]) -> Optional[str]:
+    def decide(
+        self, tool: str, tool_input: dict[str, Any], *, subagent: bool = False
+    ) -> Optional[str]:
         """可以就回 None，不行就回拒絕理由（代理會看到這句話）。"""
         if tool in _READ_TOOLS:
             value = tool_input.get(_READ_TOOLS[tool]) or str(self.repo_root)
@@ -180,6 +184,14 @@ class Policy:
             target = self._path(str(tool_input.get("file_path") or ""))
             if not _inside(target, self.work_dir) or _norm(target) == _norm(self.work_dir):
                 return f"這次只能寫 {self.work_dir}，不能寫 {target}"
+            if subagent:
+                ok = bool(_REVIEW_FILE.match(target.name))
+                return None if ok else "審稿人只能寫交給你的那一份審稿檔"
+            if target.name not in _AGENT_FILES:
+                return (
+                    f"你只寫 {'、'.join(sorted(_AGENT_FILES))}；審稿檔由審稿人自己寫，"
+                    "copy_spec 與 panel_result 由指令產生"
+                )
             return None
         if tool == "Bash":
             return self._bash(str(tool_input.get("command") or ""))
@@ -193,7 +205,7 @@ class Policy:
 
     def _bash(self, command: str) -> Optional[str]:
         refuse = (
-            "Bash 只准兩個指令：scripts/ig_cards_tools.py materialise 與 "
+            "Bash 只准三個指令：scripts/ig_cards_tools.py materialise、panel 與 "
             "scripts/run_podcast_carousel.py，照工作說明的寫法"
         )
         if _SHELL_META.search(command):
@@ -206,20 +218,21 @@ class Policy:
             return refuse
         script, args = _norm(self._path(argv[1])), argv[2:]
         if script == _norm(self.repo_root / "scripts" / "ig_cards_tools.py"):
-            return None if self._materialise_args(args) else refuse
+            return None if self._tools_args(args) else refuse
         if script == _norm(self.repo_root / "scripts" / "run_podcast_carousel.py"):
             return None if self._render_args(args) else refuse
         return refuse
 
-    def _materialise_args(self, args: list[str]) -> bool:
-        if len(args) < 2 or args[0] != "materialise" or _norm(args[1]) != _norm(self.episode_dir):
+    def _tools_args(self, args: list[str]) -> bool:
+        allowed = {"materialise": {"--revision", "--guest-title"}, "panel": {"--revision"}}
+        if len(args) < 2 or args[0] not in allowed or _norm(args[1]) != _norm(self.episode_dir):
             return False
         options = args[2:]
         if len(options) % 2:
             return False
         pairs = dict(zip(options[::2], options[1::2], strict=True))
         return (
-            set(pairs) <= {"--revision", "--guest-title"}
+            set(pairs) <= allowed[args[0]]
             and pairs.get("--revision", self.revision) == self.revision
         )
 
@@ -242,7 +255,9 @@ def hook_for(policy: Policy) -> Callable[..., Awaitable[dict[str, Any]]]:
 
     async def guard(input_data: dict[str, Any], _tool_use_id: Any, _context: Any) -> dict:
         reason = policy.decide(
-            str(input_data.get("tool_name") or ""), dict(input_data.get("tool_input") or {})
+            str(input_data.get("tool_name") or ""),
+            dict(input_data.get("tool_input") or {}),
+            subagent=bool(input_data.get("agent_id")),
         )
         if reason is None:
             return {}
@@ -295,13 +310,14 @@ def reviewer() -> Any:
     from claude_agent_sdk import AgentDefinition
 
     return AgentDefinition(
-        description="IG 圖卡的盲審：只讀文案、定稿貼文與逐字稿，回一段 PanelReview JSON",
+        description="IG 圖卡的盲審：只讀文案、定稿貼文與逐字稿，把意見寫成一份審稿 JSON",
         prompt=(
             "你是 Podcast IG 圖卡的獨立 reviewer。只用交給你的 lens 看，不猜其他 reviewer 的結論。"
             "每個 finding 都要引用文案實際的 page_id 與原字串（整集遺漏時 page_id 為 null），"
-            "並附一個以上逐字稿 block ID；沒有可查證的證據就不要報。只回一段純 JSON。"
+            "並附一個以上逐字稿 block ID；沒有可查證的證據就不要報。"
+            "用 Write 把純 JSON 寫到交給你的那個檔，最後一則訊息只回「寫好了，N 條」。"
         ),
-        tools=["Read", "Glob", "Grep"],
+        tools=["Read", "Glob", "Grep", "Write"],
         model="inherit",
     )
 
