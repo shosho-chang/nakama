@@ -5,7 +5,11 @@ Read this reference whenever you draft or correct carousel prose. The Copy contr
 how the sentence itself should sound. Structure rules alone leave the prose to generic
 model instincts, and those instincts have a stable, recognisable failure signature.
 
-Every example below is a real pair from `20260901 蘇予昕`: `r001` is what the agent wrote,
+This file has two parts. *The seven tells* are sentence-level, from one episode of 修修's
+rewrites. *Template tells* are set-level — the same rhythm repeated card after card — and come
+from a set that passed all seven and still read as AI to him. Apply both.
+
+Every example in *The seven tells* is a real pair from `20260901 蘇予昕`: `r001` is what the agent wrote,
 `r002` is what 修修 rewrote at the Review Gate. He changed seven of eight body fields and
 left every cover and CTA string untouched — the defect lives in narrative prose, not in
 headlines.
@@ -102,3 +106,45 @@ qualifier that makes a sentence correct is not tightening.
 | The subject or causal connective was dropped for compression | Name the subject (`予昕`) and the causality (`於是`). |
 | A qualifier was cut so the line reads cleanly | Keep the word that makes the claim true (`馬上`). |
 | Prose praises a course, exercise, or product the episode has a commercial relationship with | Remove it or disclose it; 修修 deleted the 家庭圖 exercise from `point-not-awareness`. |
+
+## Template tells (傑克飛 r004, 2026-12-22)
+
+`20261218 傑克飛` r004 passed all seven tells above. In ten rounds the three blind reviewers raised
+148 findings; one touched the writing (a headline that reads like generic advice) and it was not
+applied. 修修 read it and said 「我覺得這整個內容還是有很多 AI slop 的痕跡」.
+No single sentence is wrong; the whole set runs on one rhythm. After drafting, read the set once
+more card against card, not page by page. `scripts/ig_cards_tools.py materialise` runs
+`agents/brook/podcast_carousel_lint.py` and refuses to write the Copy Spec on a FAIL; the
+"Lint" column says which tells it catches. The rest are yours to catch.
+
+| Tell | In r004 | Example | Rule | Lint |
+|---|---|---|---|---|
+| Every headline built the same way: a lead clause, then 「，他…」 | 7 of 8 headlines (呂冠緯 r008 and 李海碩 r004: 0) | 「做到大概第 6 個案子，他才說這個可以做」「等到工作開始改變他這個人，他才辭掉外商」 | A headline is a takeaway the reader can use, not an event in the guest's life (*Story episodes* below) | more than 2 → FAIL |
+| A body that opens or pivots on a colon | 7 of 7 bodies | 「他問自己的是：」「他心裡還是害怕：」「remote 是雙面刃：」 | Say it straight | more than 1 per card, or on more than 2 cards → FAIL |
+| A closing line added after the point is made | 6 of 7 bodies | 「他才想，原來可以這樣子活。」「現在公司已經有 300 多個客戶。」「後來他決定離開外商。」 | Stop on the last fact | short 後來／現在／最後／原來 endings → WARN |
+| Negation, then the correction | 3 | 「不用 all in，他…」「用「做做」的心態，它就只是副業；用創業心態，它才會是…」「你不是普通的網站老闆，你是…」 | State the positive claim | in a headline or hook question → FAIL; in a body → WARN |
+| The body says the headline again | 2 | 「做到大概第 6 個案子」；「我以前是來稽核你們的」 | The body carries what the headline cannot | 8+ shared characters → FAIL |
+| Semicolons and em dashes | 1 and 2 | 「——在家上班，不就還可以再賣個網站。」 | Two sentences, or drop the clause. His FB posts use neither | FAIL |
+| A slogan word the transcript does not contain | 2 | cover 「鋪路」, hook 「工作先留著」 | Use the guest's word or a plain one | — |
+| The hook bridge previews a later card | 1 | 「中間他還回去上了一次班。」 | The bridge sets up the question; the cards answer it | — |
+| More than ten pages | 11 | — | Points are capped at six; past ten pages the set can only be posted by hand | FAIL |
+
+The review loop made some of these worse: the reviewers asked for more pull, and the fixes added
+closing lines (「現在公司已經有 300 多個客戶。」), a dash punchline, and a slogan cover. When a
+finding asks for more appeal, answer it with a fact, not a flourish.
+
+### Story episodes
+
+When the angle is the guest's own path — leaving a job, moving home, building a business — the
+default is to narrate it, one life event per card, each headline 「（when），他（did what）」. That
+is a biography, and it answers a question about the guest, not the reader's.
+
+- The hook asks the reader's question about their own life. 李海碩 r004: 「AI 給得出標準答案的年代，
+  人還要練什麼？」 呂冠緯 r008: 「AI 什麼都能回答的時候，還有什麼是只能由人來做的？」 Not 傑克飛
+  r004's 「工作先留著，傑克飛是怎麼走到靠自己的事業養家的？」, which asks how his life went.
+- Each point headline is the claim the event supports, said so the reader can use it — 「別等百分之百
+  準備好，三四成就可以出發」(李海碩 r004), 「八成可以交給 AI，但兩成要留給真人」(呂冠緯 r008). The
+  event goes in the body as the example, in the guest's words. Do not invent the claim: it must be
+  something the guest or host says, or what the evidenced events plainly show, and the evidence lens
+  checks it.
+- Order the points by what the reader needs to know first, not by date.

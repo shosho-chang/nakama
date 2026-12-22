@@ -7,6 +7,9 @@
 EP 編號從定稿貼文讀（他在 Bridge 按定稿時填的），來賓名從集數資料夾名讀，
 主持人固定張修修；代理只決定頭銜（``--guest-title``，要對得上逐字稿或貼文的原話）。
 
+寫出之前先跑 ``agents/brook/podcast_carousel_lint.py``：有 FAIL 就不寫 copy_spec，
+把每一條印出來讓代理改 draft.json 再跑；WARN 照樣印，由代理判斷。
+
 用法（Bridge 背景代理照抄，見 agents/brook/podcast_carousel_agent.py 的工作說明）::
 
     python scripts/ig_cards_tools.py materialise "<episode>" --revision r001 --guest-title "<頭銜>"
@@ -34,6 +37,11 @@ from agents.brook.podcast_carousel_copy import (  # noqa: E402
     _materialise_page,
     build_transcript_index,
 )
+from agents.brook.podcast_carousel_lint import (  # noqa: E402
+    LintFinding,
+    failures,
+    lint_pages,
+)
 from shared.episode_transcript import resolve_transcript_srt  # noqa: E402
 from shared.schemas.podcast_carousel import (  # noqa: E402
     EpisodeMetadata,
@@ -41,7 +49,16 @@ from shared.schemas.podcast_carousel import (  # noqa: E402
 )
 
 
-def materialise(episode_dir: Path, revision: str, guest_title: str) -> Path:
+class LintFailed(ValueError):
+    def __init__(self, findings: list[LintFinding]) -> None:
+        self.findings = findings
+        lines = "\n".join(f"  {f}" for f in findings)
+        super().__init__(f"文案檢查沒過，改 draft.json 再跑：\n{lines}")
+
+
+def materialise(
+    episode_dir: Path, revision: str, guest_title: str
+) -> tuple[Path, list[LintFinding]]:
     episode_dir = episode_dir.resolve()
     work = episode_dir / "ig-carousel" / "editorial" / revision
     final = episode_dir / FINAL_POST
@@ -51,6 +68,9 @@ def materialise(episode_dir: Path, revision: str, guest_title: str) -> Path:
     if not guest_title.strip():
         raise ValueError("--guest-title 不能是空的")
     draft = _DraftResponse.model_validate_json((work / "draft.json").read_text(encoding="utf-8"))
+    findings = lint_pages(draft.pages)
+    if failures(findings):
+        raise LintFailed(findings)
     cutouts = {p.name for p in (episode_dir / "packaging" / "cutouts").glob("*.png")}
     for page in draft.pages:
         for name in (page.cutout, page.host_cutout):
@@ -80,7 +100,7 @@ def materialise(episode_dir: Path, revision: str, guest_title: str) -> Path:
     )
     out = work / "copy_spec.v1.json"
     out.write_text(spec.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n")
-    return out
+    return out, findings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -92,11 +112,13 @@ def main(argv: list[str] | None = None) -> int:
     mat.add_argument("--guest-title", required=True)
     args = parser.parse_args(argv)
     try:
-        out = materialise(args.episode_dir, args.revision, args.guest_title)
+        out, findings = materialise(args.episode_dir, args.revision, args.guest_title)
     except (OSError, ValueError, ValidationError, json.JSONDecodeError) as exc:
         print(f"沒有寫出 copy_spec：{exc}")
         return 1
     print(f"已寫出 {out}")
+    for finding in findings:
+        print(f"  {finding}")
     return 0
 
 
