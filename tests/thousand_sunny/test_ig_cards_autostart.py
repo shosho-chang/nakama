@@ -32,7 +32,12 @@ def episode(tmp_path: Path) -> Path:
     _write(d / "transcript_prose.md")
     _write(d / "packaging" / "cutouts" / "guest_v1_serious.png")
     _write(d / "repurpose" / ".final" / "fb.md", "EP127｜傑克飛：標題\n內文\n")
+    _write(d / "final" / "title-full.txt", "不敢裸辭？啟動「第二曲線」 ft. 傑克飛\n")
     return d
+
+
+def test_the_last_card_uses_the_episode_title_word_for_word(episode: Path) -> None:
+    assert agent.episode_title(episode) == "不敢裸辭？啟動「第二曲線」 ft. 傑克飛"
 
 
 class FakeSpawn:
@@ -80,6 +85,7 @@ class TestStart:
         [
             ("final", "貼文還沒定稿"),
             ("ep", "定稿的貼文裡沒有 EP 編號"),
+            ("title", "完整節目的標題還沒定"),
             ("prose", "缺逐字稿 transcript_prose.md"),
             ("cutouts", "缺來賓去背圖 packaging/cutouts/"),
         ],
@@ -87,6 +93,7 @@ class TestStart:
     def test_not_ready_says_why_and_starts_nothing(self, episode, broken, reason):
         target = {
             "final": episode / "repurpose" / ".final" / "fb.md",
+            "title": episode / "final" / "title-full.txt",
             "prose": episode / "transcript_prose.md",
             "cutouts": episode / "packaging" / "cutouts" / "guest_v1_serious.png",
         }.get(broken)

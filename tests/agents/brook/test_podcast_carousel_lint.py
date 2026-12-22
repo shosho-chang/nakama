@@ -165,7 +165,7 @@ def test_materialise_writes_no_copy_spec_while_a_fail_remains(tmp_path: Path) ->
     (episode / "repurpose" / ".final" / "fb.md").write_text("EP127 測試貼文\n", encoding="utf-8")
     work = episode / "ig-carousel" / "editorial" / "r001"
     work.mkdir(parents=True)
-    draft = {"episode_topic": "測試", "pages": _set(R004_POINTS)}
+    draft = {"pages": _set(R004_POINTS)}
     (work / "draft.json").write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
 
     with pytest.raises(ig_cards_tools.LintFailed) as raised:

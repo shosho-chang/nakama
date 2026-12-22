@@ -62,7 +62,7 @@ CAROUSEL_TEXT_SAFE_RECTS: dict[tuple[str, str], tuple[int, int, int, int]] = {
     ("point", "body"): (48, 400, 1032, 980),
     ("quote", "text"): (48, 160, 1032, 980),
     ("quote", "host_question"): (448, 180, 992, 460),
-    ("cta", "episode_topic"): (48, 540, 1032, 820),
+    ("cta", "episode_topic"): (48, 540, 1032, 864),
 }
 
 

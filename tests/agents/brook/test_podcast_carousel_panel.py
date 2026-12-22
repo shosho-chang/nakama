@@ -26,7 +26,6 @@ def _index_and_spec(tmp_path):
     )
     index = build_transcript_index(prose, srt)
     draft = {
-        "episode_topic": "演算法藏起來的失敗",
         "variant_override_reason": None,
         "pages": [
             {
@@ -78,7 +77,7 @@ def _index_and_spec(tmp_path):
         episode_id="ep120",
         episode=EpisodeMetadata(
             number=120,
-            topic="待生成",
+            topic="演算法藏起來的失敗",
             guest_name="鄭國威",
             guest_title="泛科學共同創辦人",
         ),

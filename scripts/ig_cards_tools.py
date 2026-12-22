@@ -5,6 +5,7 @@
 代理不用、也不能自己抄——抄錯一個數字出圖就會被擋。
 
 EP 編號從定稿貼文讀（他在 Bridge 按定稿時填的），來賓名從集數資料夾名讀，
+結尾卡的大字是他定的節目標題（``final/title-full.txt``）一字不改，
 主持人固定張修修；代理只決定頭銜（``--guest-title``，要對得上逐字稿或貼文的原話）。
 
 寫出之前先跑 ``agents/brook/podcast_carousel_lint.py``：有 FAIL 就不寫 copy_spec，
@@ -34,6 +35,7 @@ from agents.brook.podcast_carousel_agent import (  # noqa: E402
     FINAL_POST,
     HOST,
     ep_number,
+    episode_title,
     guest_name,
 )
 from agents.brook.podcast_carousel_copy import (  # noqa: E402
@@ -104,7 +106,7 @@ def materialise(episode_dir: Path, revision: str, guest_title: str) -> tuple[Pat
     transcript = _transcript(episode_dir)
     episode = EpisodeMetadata(
         number=number,
-        topic=draft.episode_topic,
+        topic=episode_title(episode_dir),
         guest_name=guest_name(episode_dir),
         guest_title=guest_title.strip(),
     )

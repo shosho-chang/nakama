@@ -39,6 +39,8 @@ _PROMPT = Path(__file__).with_suffix(".md")
 MAX_BUFFER_BYTES = 64 * 1024 * 1024
 HOST = "張修修"
 FINAL_POST = Path("repurpose") / ".final" / "fb.md"
+#: 修修定的完整節目標題，結尾卡一字不改照用
+EPISODE_TITLE = Path("final") / "title-full.txt"
 REVIEWER = "carousel-reviewer"
 #: 寫明版本：只寫 "opus" 時 SDK 內附的 CLI 會對到舊版（2026-12-22 兩次都跑成 claude-opus-5）
 MODEL = "claude-opus-5-6"
@@ -59,7 +61,7 @@ _HARMLESS = {"TodoWrite"}
 
 
 class NotReady(ValueError):
-    """這一集還不能開工：缺定稿、缺 EP 編號、缺逐字稿或去背圖。訊息直接給修修看。"""
+    """這一集還不能開工：缺定稿、缺 EP 編號、缺節目標題、缺逐字稿或去背圖。訊息直接給修修看。"""
 
 
 # ── 開工前要有的東西 ───────────────────────────────────────────────────────────
@@ -75,6 +77,15 @@ def guest_name(episode_dir: Path) -> str:
     """集數資料夾「20261218 傑克飛」→「傑克飛」，也就是逐字稿裡來賓的講者名。"""
     parts = Path(episode_dir).name.split(" ", 1)
     return parts[1].strip() if len(parts) == 2 else Path(episode_dir).name
+
+
+def episode_title(episode_dir: Path) -> str:
+    """修修定的完整節目標題；還沒定就丟 :class:`NotReady`，不自己想一個。"""
+    path = Path(episode_dir) / EPISODE_TITLE
+    title = " ".join(path.read_text(encoding="utf-8").split()) if path.is_file() else ""
+    if not title:
+        raise NotReady("完整節目的標題還沒定")
+    return title
 
 
 def next_revision(episode_dir: Path) -> str:
@@ -101,6 +112,7 @@ def check_ready(episode_dir: Path) -> tuple[str, int]:
     number = ep_number(post)
     if number is None:
         raise NotReady("定稿的貼文裡沒有 EP 編號")
+    episode_title(episode_dir)
     if not (episode_dir / "transcript_prose.md").is_file():
         raise NotReady("缺逐字稿 transcript_prose.md")
     if not any((episode_dir / "packaging" / "cutouts").glob("guest_*.png")):
@@ -123,7 +135,7 @@ def prepare(episode_dir: Path, revision: str, *, post: str, number: int) -> Path
     cutouts = sorted(p.name for p in (episode_dir / "packaging" / "cutouts").glob("*.png"))
     episode = EpisodeMetadata(
         number=number,
-        topic="（由你從定稿貼文決定，寫在 draft.json 的 episode_topic）",
+        topic=episode_title(episode_dir),
         guest_name=guest_name(episode_dir),
         guest_title="（由你決定，見工作說明）",
     )

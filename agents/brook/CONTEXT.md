@@ -157,7 +157,7 @@ _Avoid_: Second authoring source、mutable latest template、untracked template 
 - **Content Sequence** 可以依 IG 閱讀節奏重新排列，不必遵守逐字稿時間順序；但不得顛倒同一故事的前因後果，也不得創造原訪談不存在的因果關係。
 - **Podcast Carousel Render** 只消費 **Podcast Carousel Copy Spec** 與 episode assets，不讀取模板 placeholder 作為內容。
 - **Podcast Carousel Template** 可以獨立演進視覺設計，但不能改變或生成 **Podcast Carousel Copy Spec** 的事實內容。
-- CTA 只顯示 episode topic 與 Apple Podcasts、Spotify、YouTube 三個固定平台入口，不顯示留言互動行。
+- CTA 只顯示修修定的節目標題（`final/title-full.txt`，一字不改）與 Apple Podcasts、Spotify、YouTube 三個固定平台入口，不顯示留言互動行。
 - 設計系統是 **Podcast Carousel Template** 的唯一 authoring source；每個 revision 以 **Template Snapshot** 與 hash 固定實際 render 版本，模板升級必須建立新 revision。
 
 ## Example dialogue

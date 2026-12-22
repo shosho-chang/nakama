@@ -245,7 +245,6 @@ class _DraftPage(_DraftModel):
 
 
 class _DraftResponse(_DraftModel):
-    episode_topic: str = Field(min_length=1)
     variant_override_reason: str | None = None
     pages: list[_DraftPage] = Field(min_length=5, max_length=20)
 
@@ -309,13 +308,13 @@ channel-native asset，不是逐字稿摘要，也不是把模板 placeholder �
 - hook 使用 question + emphasis + bridge；point 使用 headline + emphasis + body。
 - cover 使用 headline + emphasis + guest cutout；quote 使用 text + emphasis + guest cutout，
   B 另填 host_question、host_question_evidence_ids、host_cutout。
-- cta 使用 episode_topic + emphasis；三平台由 renderer 固定，不輸出留言互動行。
+- cta 的大字固定是修修定的節目標題「{episode.topic}」，由程式帶入，一個字都不改；
+  你只從裡面挑一段連續的字當 emphasis，中間不跨標點。三平台由 renderer 固定，不輸出留言互動行。
 - 所有 template 示例文字一律不可用。
 
 ## 輸出
 只輸出純 JSON：
 {{
-  "episode_topic": "整份 Carousel 的社群編輯主題",
   "variant_override_reason": null,
   "pages": [
     {{"page_id":"cover","role":"cover","headline":"...","emphasis":"...","cutout":"guest_x.png","evidence_ids":["B0001"]}},
@@ -468,12 +467,11 @@ def generate_copy_spec(
         raw = call(attempt_prompt)
         try:
             draft = _DraftResponse.model_validate(_extract_json(raw))
-            resolved_episode = episode.model_copy(update={"topic": draft.episode_topic})
             materialised = [
                 _materialise_page(
                     page,
                     transcript=transcript,
-                    episode=resolved_episode,
+                    episode=episode,
                     host=host,
                 )
                 for page in draft.pages
@@ -481,7 +479,7 @@ def generate_copy_spec(
             return PodcastCarouselCopySpecV1(
                 episode_id=episode_id,
                 revision=revision,
-                episode=resolved_episode,
+                episode=episode,
                 editorial_direction_path=editorial_direction_path,
                 pages=materialised,
                 publish_compatibility=(

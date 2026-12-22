@@ -132,7 +132,7 @@ _EDITOR_PATCH_SCRIPT = r"""
     "cover.headline":[48,120,1040,760],"hook.question":[48,160,1032,820],
     "hook.bridge":[48,400,1032,980],"point.headline":[48,160,1032,760],
     "point.body":[48,400,1032,980],"quote.text":[48,160,1032,980],
-    "quote.host_question":[448,180,992,460],"cta.episode_topic":[48,540,1032,820]
+    "quote.host_question":[448,180,992,460],"cta.episode_topic":[48,540,1032,864]
   };
   const canonicalTextLayouts=()=>spec.layout_overrides?.text_regions||[];
   let activeEditorPatch=canonicalTextLayouts();
@@ -198,6 +198,48 @@ _WORD_WRAP_SCRIPT = r"""
     text.data=text.data.slice(0,-tail.length);
     node.append(span);
   };
+  // 結尾卡放的是整句節目標題，比以前長：在標點與「ft.」前面換行，最多三行；
+  // 兩個標點之間太長的那一段，從中間的詞斷開。模板只留兩行的高度，這裡放寬到三行。
+  const halve=(token)=>{
+    const middle=token.length/2;let best=0;
+    for(const {segment,index} of new Intl.Segmenter("zh-Hant",{granularity:"word"}).segment(token)){
+      const before=token.slice(0,index);
+      if(!index||closingMarks.test(segment)||openingMarks.test(before)||/\d\s*$/.test(before))continue;
+      if(Math.abs(index-middle)<Math.abs(best-middle))best=index;
+    }
+    return best?[token.slice(0,best),token.slice(best)]:[token];
+  };
+  const breakTitle=(node)=>{
+    node.style.maxHeight="244px";
+    const css=getComputedStyle(node),limit=node.parentElement.clientWidth;
+    const pen=document.createElement("canvas").getContext("2d");
+    pen.font=`${css.fontWeight} 56px ${css.fontFamily}`;
+    const wide=(text)=>pen.measureText(text.trim()).width>limit;
+    const tokens=node.textContent.split(/(?<=[，。？！：；])(?![」』）？！])|(?=\s+ft\.)/i)
+      .flatMap(token=>wide(token)?token.split(/(?=「)/):[token])
+      .flatMap(token=>wide(token)?halve(token):[token]);
+    if(tokens.some(wide))return false;
+    const lines=[];
+    for(const token of tokens){
+      if(lines.length&&!wide(lines[lines.length-1]+token))lines[lines.length-1]+=token;
+      else lines.push(token);
+    }
+    if(lines.length>3)return false;
+    node.querySelectorAll("br").forEach(value=>value.remove());
+    node.normalize();
+    let offset=0;
+    for(const line of lines.slice(0,-1)){
+      offset+=line.length;
+      const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+      let seen=0,text;
+      while((text=walker.nextNode())&&seen+text.data.length<offset)seen+=text.data.length;
+      const rest=text.splitText(offset-seen);
+      rest.before(el("br"));
+    }
+    node.style.width="100%";
+    node.style.whiteSpace="nowrap";
+    return true;
+  };
   const wrapByWord=(item)=>{
     const node=item.node;
     if(node.dataset.fitLocked==="true"){node.style.wordBreak="";node.style.textWrap="";return}
@@ -206,6 +248,7 @@ _WORD_WRAP_SCRIPT = r"""
     node.style.wordBreak="keep-all";
     if(item.region!=="cover.headline")node.style.textWrap="balance";
     if(node.querySelector("wbr"))return;
+    if(item.region==="cta.episode_topic"&&breakTitle(node))return;
     const segmenter=new Intl.Segmenter("zh-Hant",{granularity:"word"});
     const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT),texts=[];
     while(walker.nextNode())texts.push(walker.currentNode);
