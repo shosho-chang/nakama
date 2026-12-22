@@ -48,7 +48,7 @@ class Receipt:
 
 
 def _step_of(msg: object) -> str:
-    """最近一個工具呼叫的名字，給工作台顯示做到哪（寫文案／盲審／出圖）。"""
+    """最近一個工具呼叫的名字，給工作台顯示做到哪（寫文案／查出處／出圖）。"""
     for block in getattr(msg, "content", None) or []:
         name = getattr(block, "name", None)
         if name:
@@ -58,7 +58,7 @@ def _step_of(msg: object) -> str:
             if name == "Bash" and "materialise" in command:
                 return "整理文案"
             if name in ("Task", "Agent"):
-                return "盲審"
+                return "查出處"
             if name in ("Write", "Edit"):
                 return "寫文案"
     return ""

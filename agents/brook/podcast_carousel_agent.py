@@ -2,8 +2,8 @@
 
 修修 2026-12-22 選了「定稿鈕直接開工」：他在 ``/bridge/social-post/<集數>`` 按下定稿，
 圖卡就開始做，不用再到對話裡講一句。這一支是那個「開工」的本體：準備好這一版的工作夾、
-開一個 Claude Agent SDK session（走訂閱，ADR-070 L1），讓它照圖卡手冊寫文案、派兩位
-盲審、出圖，最後確認圖真的出來了。
+開一個 Claude Agent SDK session（走訂閱，ADR-070 L1），讓它照圖卡手冊寫文案、派人
+查出處、出圖，最後確認圖真的出來了。
 
 **它能做什麼，由這裡的 PreToolUse hook 說了算**（主代理與 reviewer 子代理的每一次工具
 呼叫都會先經過它）：
@@ -15,7 +15,7 @@
   的 ``materialise`` 與 ``panel``）、出圖（``scripts/run_podcast_carousel.py``），參數也鎖住
 - 子代理：只准 ``carousel-reviewer``
 
-文案規則、證據規則、兩位盲審的分工都在手冊（``skills/ig-cards/SKILL.md``）與既有的程式庫
+怎麼寫在 ``skills/ig-cards/references/writing.md``，證據規則在既有的程式庫
 （``podcast_carousel_copy`` / ``podcast_carousel_panel``），這裡不重寫，只把它們接起來。
 """
 
@@ -40,6 +40,8 @@ MAX_BUFFER_BYTES = 64 * 1024 * 1024
 HOST = "張修修"
 FINAL_POST = Path("repurpose") / ".final" / "fb.md"
 REVIEWER = "carousel-reviewer"
+#: 寫明版本：只寫 "opus" 時 SDK 內附的 CLI 會對到舊版（2026-12-22 兩次都跑成 claude-opus-5）
+MODEL = "claude-opus-5-6"
 DEFAULT_TEMPLATE = Path(
     r"E:\Company\02_品牌資源_BrandAssets\Shosho Abnormal Universe Design System"
     r"\templates\ig-carousel-episode"
@@ -310,9 +312,9 @@ def reviewer() -> Any:
     from claude_agent_sdk import AgentDefinition
 
     return AgentDefinition(
-        description="IG 圖卡的盲審：只讀文案、定稿貼文與逐字稿，把意見寫成一份審稿 JSON",
+        description="IG 圖卡查出處：只讀文案與逐字稿，把意見寫成一份審稿 JSON",
         prompt=(
-            "你是 Podcast IG 圖卡的獨立 reviewer。只用交給你的 lens 看，不猜其他 reviewer 的結論。"
+            "你是 Podcast IG 圖卡的獨立 reviewer。只用交給你的 lens 看。"
             "每個 finding 都要引用文案實際的 page_id 與原字串（整集遺漏時 page_id 為 null），"
             "並附一個以上逐字稿 block ID；沒有可查證的證據就不要報。"
             "用 Write 把純 JSON 寫到交給你的那個檔，最後一則訊息只回「寫好了，N 條」。"
@@ -354,7 +356,7 @@ async def run_agent(
         cwd=str(policy.repo_root),
         add_dirs=[str(policy.episode_dir), str(policy.template_dir)],
         env=l1_child_env(),
-        model="opus",
+        model=MODEL,
         system_prompt={"type": "preset", "preset": "claude_code", "append": SYSTEM},
         agents={REVIEWER: reviewer()},
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook_for(policy)])]},

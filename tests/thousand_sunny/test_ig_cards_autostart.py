@@ -180,7 +180,7 @@ class TestPolicy:
         for name in ("draft.json", "decisions.json", "blocked.md"):
             assert write(name, subagent=False) is None
             assert write(name, subagent=True)
-        for name in ("review_ig_audience.json", "recheck_1.json"):
+        for name in ("review_brand_evidence.json", "recheck_1.json"):
             assert write(name, subagent=True) is None
             assert write(name, subagent=False)
         for name in ("copy_spec.v1.json", "panel_result.v1.json", "recheck_1.input.json"):
@@ -233,7 +233,7 @@ class TestPolicy:
             guard({"tool_name": "Write", "tool_input": {"file_path": "C:/x"}}, None, None)
         )
         assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
-        review = {"file_path": str(policy.work_dir / "review_ig_audience.json")}
+        review = {"file_path": str(policy.work_dir / "review_brand_evidence.json")}
         from_reviewer = {"tool_name": "Write", "tool_input": review, "agent_id": "a1"}
         assert asyncio.run(guard(from_reviewer, None, None)) == {}
         allowed = asyncio.run(

@@ -1,4 +1,4 @@
-"""Independent editorial panel (IG audience + evidence) for Podcast Carousel Copy Specs."""
+"""Independent evidence review for Podcast Carousel Copy Specs."""
 
 from __future__ import annotations
 
@@ -218,17 +218,6 @@ def assert_panel_renderable(
 
 
 _LENS_BRIEFS = {
-    # 修修 2026-12-22：「還是有很多 AI slop 的痕跡」。傑克飛 r004 這位審稿人的建議本身就是
-    # 行銷腔（「留一個未解的懸念」「讓人心臟揪一下的畫面」），10 輪 148 條只有一條碰到寫法。
-    "ig_audience": (
-        "你是 IG 受眾 reviewer，用滑手機的讀者讀每一張。只回報兩種問題："
-        "一、讀不懂的地方：沒交代過的詞、主詞不清、要回頭重讀的句子；"
-        "Hook 問的是不是讀者自己在意的事（不是來賓的經歷）、每一張是否回答它。"
-        "二、讀起來像套公式、像 AI 寫的地方：好幾張同一個句型、「X 的是：」冒號起頭、"
-        "重點講完又補一句收尾、先否定再更正、標題在內文再講一遍、逐字稿沒有的口號詞。"
-        "每條指出哪一張哪一句、為什麼；suggested_change 寫要拿掉什麼、換成哪一件具體的事，"
-        "不要寫成新的宣傳句，也不要建議加懸念、加畫面、加情緒。不要替 evidence lens 投票。"
-    ),
     # key 沿用 `brand_evidence`（收據與舊 panel 都綁這個名字），但這個 lens 只查證據：
     # 修修 2026-10-07 拿掉品牌評審——整集訪談本來就完整公開，品牌審查不增加任何東西。
     "brand_evidence": (
@@ -271,7 +260,7 @@ def _review_prompt(
 ) -> str:
     return f"""{_LENS_BRIEFS[lens]}
 
-兩個 reviewer 互不知情。你只能提出自己 lens 發現的問題，不得猜其他 reviewer 的結論。
+你只能提出自己 lens 發現的問題；好不好看、要不要換重點不歸你管。
 每個 finding 必須引用 Copy Spec 實際 page_id 與原字串，或以 page_id=null 指出整集遺漏；
 並附一個以上 transcript evidence block ID。沒有可查證證據就不要報。
 
@@ -368,8 +357,8 @@ def run_panel(
     """Optionally run provider-backed reviewers, verify, then synthesize.
 
     This explicit library API is not used by the canonical CLI. The normal
-    workflow dispatches three sub-agents and persists their panel result for
-    the deterministic runner to validate.
+    workflow dispatches an evidence sub-agent and persists the panel result
+    for the deterministic runner to validate.
     """
 
     def default_reviewer(_lens: str, prompt: str) -> str:

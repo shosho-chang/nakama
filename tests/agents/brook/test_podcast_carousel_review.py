@@ -44,8 +44,7 @@ class Desk:
     def _write(self, name: str, value: dict) -> None:
         (self.work / name).write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
 
-    def review(self, ig: list[dict] = (), evidence: list[dict] = ()) -> None:
-        self._write("review_ig_audience.json", {"lens": "ig_audience", "findings": list(ig)})
+    def review(self, evidence: list[dict] = ()) -> None:
         self._write("review_brand_evidence.json", {"findings": list(evidence)})
 
     def decide(self, accepted: list[str] = (), rejected: list[str] = ()) -> None:
@@ -129,17 +128,17 @@ def test_open_medium_evidence_blocks_low_does_not(desk):
 
 def test_every_high_and_medium_needs_a_decision_low_defaults_to_not_applied(desk):
     desk.review(
-        ig=[
-            _finding("ig-01", page="hook", page_copy_quote="這集拆解看不見的淘汰。"),
-            _finding("ig-02", "low", page="hook", page_copy_quote="這集拆解看不見的淘汰。"),
+        evidence=[
+            _finding("ev-01", page="hook", page_copy_quote="這集拆解看不見的淘汰。"),
+            _finding("ev-02", "low", page="hook", page_copy_quote="這集拆解看不見的淘汰。"),
         ]
     )
-    with pytest.raises(ReviewIncomplete, match="ig-01（medium）還沒決定") as raised:
+    with pytest.raises(ReviewIncomplete, match="ev-01（medium）還沒決定") as raised:
         desk.build()
-    assert "ig-02" not in str(raised.value)
-    desk.decide(rejected=["ig-01"])
+    assert "ev-02" not in str(raised.value)
+    desk.decide(rejected=["ev-01"])
     panel = desk.build()
-    assert {item.finding_id for item in panel.synthesis.rejected} == {"ig-01", "ig-02"}
+    assert {item.finding_id for item in panel.synthesis.rejected} == {"ev-01", "ev-02"}
 
 
 def test_high_evidence_finding_cannot_be_turned_down(desk):
@@ -174,20 +173,21 @@ def test_removing_the_card_settles_its_finding(desk):
 
 
 def test_missing_review_and_accepted_without_a_change_are_named(desk):
-    with pytest.raises(ReviewIncomplete, match="review_ig_audience.json、review_brand_evidence"):
+    with pytest.raises(ReviewIncomplete, match="還沒有審稿：review_brand_evidence.json"):
         desk.build()
-    desk.review(ig=[_finding("ig-01", page="hook", page_copy_quote="這集拆解看不見的淘汰。")])
-    desk.decide(accepted=["ig-01"])
+    desk.review(evidence=[_finding("ev-01", page=None)])
+    desk.decide(accepted=["ev-01"])
     with pytest.raises(ReviewIncomplete, match="沒有任何一張卡改過"):
         desk.build()
 
 
 def test_reviewer_file_is_tidied_not_rewritten(desk):
     """verdict 寫反、多了欄位、忘了附段號：程式補好格式，意見內容不動，不用重派一次。"""
-    finding = {**_finding("ig-01", "low"), "evidence_ids": [], "note": "多的欄位"}
-    desk._write("review_ig_audience.json", {"lens": "ig", "verdict": "pass", "findings": [finding]})
-    desk._write("review_brand_evidence.json", {"verdict": "pass", "findings": []})
-    review = desk.build().reviews["ig_audience"]
+    finding = {**_finding("ev-01", "low"), "evidence_ids": [], "note": "多的欄位"}
+    desk._write(
+        "review_brand_evidence.json", {"lens": "ev", "verdict": "pass", "findings": [finding]}
+    )
+    review = desk.build().reviews["brand_evidence"]
     assert review.verdict == "revise"
     assert review.findings[0].evidence_ids == ["B0002"]
     assert review.findings[0].claim == finding["claim"]

@@ -1266,7 +1266,7 @@ SHA-256 綁它）、`packaging/cutouts/*.png`，以及他定稿的 FB 貼文 `re
 見 ig-cards 第 2 步），逐字稿證明每一句。
 
 **誰開工**（修修 2026-12-22：「定稿鈕直接開工」）：他在審核頁填 EP 編號、按定稿（或標記已發布），
-Bridge 就開 `scripts/run_ig_cards_agent.py`——一個走訂閱的 Claude，照 ig-cards 寫文案、兩位盲審一輪、
+Bridge 就開 `scripts/run_ig_cards_agent.py`——一個走訂閱的 Claude，照 ig-cards 寫文案、查一輪出處、
 出圖，只能寫這一版的 `ig-carousel/editorial/rNNN/`、只能跑 materialise、panel 與出圖三個指令
 （`agents/brook/podcast_carousel_agent.py` 的權限 hook）。進度在 `ig-carousel/.autostart.json`，
 工作台圖卡那一列顯示「做圖卡」或「圖卡沒做成」與原因（旁邊有「再試一次」）。Bridge 正在做時
@@ -1276,12 +1276,10 @@ Bridge 就開 `scripts/run_ig_cards_agent.py`——一個走訂閱的 Claude，�
 E:\nakama\.venv-v2\Scripts\python.exe scripts\run_podcast_carousel.py "<episode>" --copy-spec "<episode>/ig-carousel/editorial/rNNN/copy_spec.v1.json" --panel-result "<episode>/ig-carousel/editorial/rNNN/panel_result.v1.json" --template-dir <template-dir>
 ```
 
-文案是語意工作：兩個盲審 lens（IG Audience／Evidence）各看一次，改過的卡再查一次出處，沒有未解的
-高、中出處問題就出圖（2026-12-22 起；以前三個 lens 跑到零意見，一集要 55 分鐘）。Evidence lens
-只查文案對不對得上逐字稿（說話者、引句連續、沒有捏造因果），不做品牌審查；收據 key 仍是
-`brand_evidence`，舊 artifact 照樣有效。
-**文字聲音走 `skills/ig-cards/references/copy-voice.md`**，不要用預設模型語氣（那份是 r001→r002
-的真實對照，七條）。
+文案照 `skills/ig-cards/references/writing.md` 寫：把這集的重點整理出來，一張講一個，把原因講清楚。
+寫完派一位獨立的 Evidence reviewer 看一次，只查對不對得上逐字稿（說話者、引句連續、沒有捏造因果），
+改過的卡再查一次，沒有未解的高、中出處問題就出圖。不做品牌審查，也不派人扮演讀者或編輯；收據 key
+仍是 `brand_evidence`，兩位、三位審稿的舊 artifact 照樣有效。
 
 之後 `/bridge/ig-cards/<episode>` 是唯一人工核准面。他在上面改的**純結構化**修正單會自動執行
 （`NAKAMA_CAROUSEL_AUTORUN=1`），Bridge 開機也會掃一次還孤在 `queued` 的單。

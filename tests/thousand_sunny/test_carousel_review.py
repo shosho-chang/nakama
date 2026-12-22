@@ -1441,7 +1441,7 @@ def test_structured_editor_apply_queues_copy_and_cover_layout_without_mutating_a
     assert payload["status"] == "queued"
     assert payload["copy_edits"][0]["fields"] == {"headline": "更清楚地看見失敗"}
     assert payload["layout_overrides"]["values"]["guest_height_px"] == 980
-    assert payload["required_reviews"] == ["ig_audience", "brand_evidence"]
+    assert payload["required_reviews"] == ["brand_evidence"]
     assert copy_path.read_bytes() == copy_before
     assert receipt_for(image_path) == image_before
     assert not (package / "published.json").exists()

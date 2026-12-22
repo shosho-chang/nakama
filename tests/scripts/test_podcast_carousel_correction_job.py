@@ -721,7 +721,7 @@ def test_claim_fails_when_source_is_not_current_or_page_receipt_drifted(tmp_path
 def test_completion_rejects_missing_duplicate_or_nonconverged_panel_receipts(tmp_path: Path):
     package = tmp_path / "ig-carousel"
     path = _active_feedback_job(package)
-    completion = _completion_fixture(package)
+    completion = _completion_fixture(package, lenses=CAROUSEL_LEGACY_REVIEWS[0])
     artifacts = completion["reviewer_artifacts"]
 
     with pytest.raises(CorrectionJobTransitionError, match="exactly one artifact"):
@@ -1112,8 +1112,9 @@ def test_expired_lease_no_longer_blocks_new_submissions(tmp_path, monkeypatch):
     assert 'existing.status == "queued"' in active
 
 
-def test_a_three_lens_panel_from_before_still_completes(tmp_path: Path):
-    """2026-12-22 以前的圖卡是三位審稿人；那時開的單照樣收得了尾。"""
+@pytest.mark.parametrize("lenses", CAROUSEL_LEGACY_REVIEWS)
+def test_a_two_or_three_lens_panel_from_before_still_completes(tmp_path: Path, lenses):
+    """以前的圖卡有兩位或三位審稿人；那時開的單照樣收得了尾。"""
     package_root = tmp_path / "ig-carousel"
     path = correction_job_path(package_root, _queued(package_root).job_id)
     claim_job(
@@ -1136,9 +1137,9 @@ def test_a_three_lens_panel_from_before_still_completes(tmp_path: Path):
         **_completion_fixture(
             package_root,
             copy_updates={"cover": {"headline": "隱藏失敗的新標題"}},
-            lenses=CAROUSEL_LEGACY_REVIEWS,
+            lenses=lenses,
         ),
         now=NOW + timedelta(seconds=3),
     )
     assert completed.status == "completed"
-    assert len(completed.completion_evidence.reviewers) == 3
+    assert len(completed.completion_evidence.reviewers) == len(lenses)

@@ -1,10 +1,8 @@
 """圖卡文案的機械檢查：抓得到規則的 AI 寫作痕跡，在出圖之前就退回去重寫。
 
 修修 2026-12-22 看了傑克飛 r004：「我覺得這整個內容還是有很多 AI slop 的痕跡」。那一組
-通過了 copy-voice.md 的七條，三位盲審 10 輪 148 條意見只有一條碰到寫法——痕跡不是哪
-一句寫錯，是整組卡片同一個節奏。這裡只放程式判斷得了的幾種；其餘的（逐字稿沒有的口號詞、
-開場預告後面的卡）寫在 ``skills/ig-cards/references/copy-voice.md`` 的 *Template tells*，
-由代理逐張讀。
+一句一句看都沒錯，問題是整組卡片同一個節奏。這裡只放程式判斷得了的幾種；怎麼寫在
+``skills/ig-cards/references/writing.md``。
 
 FAIL：``scripts/ig_cards_tools.py materialise`` 不寫出 copy_spec，代理要改 draft.json 再跑。
 WARN：印出來，由代理自己判斷。
@@ -92,8 +90,8 @@ def lint_pages(pages: Iterable[Any]) -> list[LintFinding]:
                 "FAIL",
                 None,
                 f"{len(templated)} 個標題都是「前面一段情境，他…」的句型（最多 "
-                f"{MAX_TEMPLATE_HEADLINES} 個）：{listed}。標題寫讀者帶得走的結論，"
-                "不寫來賓做了什麼",
+                f"{MAX_TEMPLATE_HEADLINES} 個）：{listed}。標題一句話講完重點，"
+                "不要一張一件來賓的事",
             )
         )
 

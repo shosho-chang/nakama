@@ -31,11 +31,11 @@ _Avoid_: Verbatim quote、raw transcript
 _Avoid_: Transcript voice、unattributed first-person quote、guest impersonation
 
 **Internal Editorial Panel**:
-在唯一主版本進入 render 前，由多個互不知情的 reviewer agent 獨立檢查同一份 **Podcast Carousel Copy Spec**，再由主 agent 對照逐字稿查證、一次改完，並只對改過的卡再查一次出處的內部 editorial review。Panel 結果是產生最終主版本的決策訊號，不是人類 approval，也不直接把最高分版本自動送出。
+在唯一主版本進入 render 前，由沒看過草稿的 reviewer agent 對照逐字稿檢查 **Podcast Carousel Copy Spec** 的出處，再由主 agent 對照逐字稿查證、一次改完，並只對改過的卡再查一次出處的內部 editorial review。Panel 結果是產生最終主版本的決策訊號，不是人類 approval，也不直接把最高分版本自動送出。
 _Avoid_: Multi-version approval、agent majority vote、unverified critique
 
 **IG Audience Lens**:
-檢查 Hook、閱讀節奏、理解成本，以及看完後是否會想聽完整節目的 panel reviewer 視角。
+已停用（2026-12）：扮演讀者檢查 Hook 與閱讀節奏的 panel reviewer 視角。只在舊 artifact 裡出現。
 _Avoid_: Generic copy score、platform compliance check
 
 **Evidence Lens**:
@@ -129,8 +129,8 @@ _Avoid_: Second authoring source、mutable latest template、untracked template 
 - **Content Sequence** 保存每張中段內容重點的順序；不得用第二個 Hook、Re-hook 或裝飾性 divider 打斷序列。
 - 主要 Hook 使用 **Hook Copy**，並為後續所有 points 建立清楚一致的 episode payoff；renderer 只負責 fit 與視覺套用，不替 Copy Skill補寫欄位。
 - 一份 **Podcast Carousel Copy Spec** 最多 20 頁；超過 20 頁必須重新篩選內容。
-- 主版本進入 **Podcast Carousel Render** 前必須通過 **Internal Editorial Panel**：reviewer agent 獨立盲審，主 agent 逐項查證其發現是否能由 Copy Spec、Transcript Evidence 與乾淨逐字稿支持，一次改完；改過的卡再查一次出處，沒有未解的高、中嚴重度出處問題就能出圖（修修 2026-12-22）。
-- **Internal Editorial Panel** 固定包含兩個互不替代的 reviewer：**IG Audience Lens**、**Evidence Lens**；各看一次、獨立輸出 findings，不以平均分或多數決消除任一 lens 的有效問題。2026-12-22 以前還有 Episode Editorial Lens（檢查有沒有漏掉整集的重點），角度改由定稿貼文決定之後拿掉；三位審稿的舊 artifact 照樣有效。
+- 主版本進入 **Podcast Carousel Render** 前必須通過 **Internal Editorial Panel**：reviewer agent 獨立查出處，主 agent 逐項查證其發現是否能由 Copy Spec、Transcript Evidence 與乾淨逐字稿支持，一次改完；改過的卡再查一次出處，沒有未解的高、中嚴重度出處問題就能出圖（修修 2026-12-22）。
+- **Internal Editorial Panel** 只有一個 reviewer：**Evidence Lens**，看一次，只查文案對不對得上逐字稿；好不好看由修修在 **Carousel Review Gate** 決定。扮演讀者的 IG Audience Lens 與 Episode Editorial Lens 在 2026-12 拿掉；兩位、三位審稿的舊 artifact 照樣有效。
 - **Internal Editorial Panel** 不新增 copy-only HITL gate；只有 render 後的 **Carousel Review Gate** 是人類正式 approval。
 - **Publish Compatibility** 只描述發布路徑，不得為了維持 `api_compatible` 而刪除重要內容；11–20 頁可以完整 render，但標為 `manual_only`。
 - **Podcast Carousel Copy Spec** 產生後直接進入 **Podcast Carousel Render**，不先停在獨立的純文字 approval。

@@ -10,7 +10,7 @@ EP 編號從定稿貼文讀（他在 Bridge 按定稿時填的），來賓名從
 寫出之前先跑 ``agents/brook/podcast_carousel_lint.py``：有 FAIL 就不寫 copy_spec，
 把每一條印出來讓代理改 draft.json 再跑；WARN 照樣印，由代理判斷。
 
-``panel``：把兩位審稿人寫的檔、代理的 ``decisions.json`` 與改過的卡的出處覆核，組成
+``panel``：把查出處的審稿檔、代理的 ``decisions.json`` 與改過的卡的覆核，組成
 ``panel_result.v1.json``（``agents/brook/podcast_carousel_review.py``）。還差什麼會一次列完。
 
 用法（Bridge 背景代理照抄，見 agents/brook/podcast_carousel_agent.py 的工作說明）::
