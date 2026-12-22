@@ -239,6 +239,7 @@ _VERSIONED_ASSETS = (
     "books_library.js",
     "book_upload.js",
     "robin_offline.js",
+    "robin_annotation_queue.js",
     # Linked from the web app manifest below, not from a template.
     "shosho/brand/robin-app-192.png",
     "shosho/brand/robin-app-512.png",
