@@ -297,7 +297,60 @@ class TestCarousel:
         assert (d.stages[d.at], d.who, d.action) == ("文案", "wait", "等貼文定稿")
         spr.finalize(episode)
         d = _collect(episode)["carousel"]
-        assert (d.stages[d.at], d.who, d.action) == ("文案", "idle", "")
+        # 定稿了、背景還沒開工（例如這個功能上線前就定稿）：給一顆「開始做圖卡」
+        assert (d.stages[d.at], d.who, d.action, d.start) == (
+            "文案",
+            "you",
+            "開始做圖卡",
+            "開始做圖卡",
+        )
+
+    def _final_with_job(self, episode: Path, **job) -> None:
+        _write(episode / "transcript_prose.md")
+        _write(episode / "repurpose" / "fb.md", "EP127｜貼文")
+        spr.finalize(episode)
+        _json(episode / "ig-carousel" / ".autostart.json", job)
+
+    def test_running_job_is_my_move_and_shows_in_the_machine_line(self, episode):
+        """修修 2026-12-22：定稿鈕直接開工——背景在做的時候，那一列寫我在做、做到哪。"""
+        self._final_with_job(
+            episode,
+            status="running",
+            step="盲審",
+            started_at="2026-12-22T02:05:00+00:00",
+            deadline_at="2099-01-01T00:00:00+00:00",
+        )
+        result = ed.collect(
+            episode, now=NOW, carousel_lookup=lambda _ep: None, finished_lookup=lambda _d: {}
+        )
+        d = {x.key: x for x in result.items}["carousel"]
+        assert (d.who, d.action, d.note, d.start) == ("me", "做圖卡", "盲審・10:05 開始", None)
+        assert result.running == "Claude：做 IG 圖卡，10:05 開始"
+
+    def test_failed_job_is_stuck_with_the_reason_and_a_retry(self, episode):
+        self._final_with_job(episode, status="failed", error="定稿的貼文裡沒有 EP 編號")
+        d = _collect(episode)["carousel"]
+        assert (d.who, d.action, d.note, d.start) == (
+            "stuck",
+            "圖卡沒做成",
+            "定稿的貼文裡沒有 EP 編號",
+            "再試一次",
+        )
+
+    def test_a_job_that_never_reported_back_counts_as_failed(self, episode):
+        self._final_with_job(episode, status="running", deadline_at="2000-01-01T00:00:00+00:00")
+        d = _collect(episode)["carousel"]
+        assert (d.who, d.start) == ("stuck", "再試一次")
+
+    def test_fb_post_is_listed_above_the_cards(self, episode):
+        """修修 2026-12-22：圖卡是從定稿的貼文做的，貼文要排在上面。"""
+        keys = [
+            d.key
+            for d in ed.collect(
+                episode, now=NOW, carousel_lookup=lambda _e: None, finished_lookup=lambda _d: {}
+            ).items
+        ]
+        assert keys.index("fb-post") < keys.index("carousel")
 
     def test_rendered_waits_for_your_review(self, episode):
         self._rendered(episode, None)

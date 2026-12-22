@@ -123,6 +123,7 @@ class Deliverable:
     export: bool = False  # 列上給「用 Resolve 輸出完整版」按鈕（按了先確認）
     action_href: Optional[str] = None  # 下一步在別的網站做（YouTube Studio）：action 本身是連結
     check: Optional[str] = None  # cut_id：列上給「現在確認」——去 YouTube 問公開了沒
+    start: Optional[str] = None  # IG 圖卡：列上給「開始做圖卡／再試一次」這顆按鈕的字
 
     @property
     def who_label(self) -> str:
@@ -887,14 +888,16 @@ def _carousel(ctx: "_Ctx") -> Deliverable:
     review_href = f"/bridge/ig-cards/{_ep(ep)}"
     href: Optional[str] = review_href if rendered else None
     note = ""
+    start: Optional[str] = None
     if at == 0:
         who, action = IDLE, ""
         note = "缺 transcript_prose.md"
-    elif at == 1:
+    elif at in (1, 2) and not post_final(ctx.dir, ctx.marks):
         # 文案從他定稿的 FB 貼文做（skills/ig-cards）：貼文還沒定稿就先等
-        who, action = (IDLE, "") if post_final(ctx.dir, ctx.marks) else (WAIT, "等貼文定稿")
-    elif at == 2:
-        who, action = ME, "渲染中"
+        who, action = WAIT, "等貼文定稿"
+    elif at in (1, 2):
+        # 貼文定稿，Bridge 就在背景開工（ig_cards_autostart，修修 2026-12-22）
+        who, action, note, start = _carousel_job(ctx.dir)
     elif at == 3:
         who, action = (ME, "依修改重做") if review == "draft" else (YOU, "審圖卡")
     elif at == 4:
@@ -934,7 +937,24 @@ def _carousel(ctx: "_Ctx") -> Deliverable:
         href=href,
         note=note,
         targets=tuple(targets),
+        start=start,
     )
+
+
+def _carousel_job(episode_dir: Path) -> tuple[str, str, str, Optional[str]]:
+    """貼文定稿之後、圖還沒出來：背景那一次做到哪 → (who, action, note, 按鈕字)。"""
+    from thousand_sunny import ig_cards_autostart
+
+    job = ig_cards_autostart.state(episode_dir)
+    status = (job or {}).get("status")
+    if status == "running":
+        started = _taipei(job.get("started_at"))
+        step = str(job.get("step") or "")
+        when = f"{started:%H:%M} 開始" if started else ""
+        return ME, "做圖卡", "・".join(x for x in (step, when) if x), None
+    if status == "failed":
+        return STUCK, "圖卡沒做成", str(job.get("error") or ""), "再試一次"
+    return YOU, "開始做圖卡", "", "開始做圖卡"
 
 
 def post_final(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> bool:
@@ -1059,18 +1079,24 @@ def _default_finished(episode_dir: Path) -> dict[str, dict[str, str]]:
 
 
 def _running_line(result_items: list[Deliverable], episode_dir: Path) -> str:
-    """「機器正在做」：現在哪一支正在用 Resolve 輸出、幾點開始。只讀 receipt。"""
+    """「機器正在做」：Resolve 在輸出哪一支、Claude 在不在做 IG 圖卡，幾點開始。只讀 receipt。"""
     from shared.background_job import job_expired, load_job
+    from thousand_sunny import ig_cards_autostart
 
+    lines = []
+    cards = ig_cards_autostart.state(episode_dir)
+    if cards and cards.get("status") == "running":
+        started = _taipei(cards.get("started_at"))
+        when = f"，{started:%H:%M} 開始" if started else ""
+        lines.append(f"Claude：做 IG 圖卡{when}")
     exports = episode_dir / "highlights" / "exports"
     if not exports.is_dir():
-        return ""
+        return "；".join(lines)
     names = {FULL_CUT_ID: "完整節目"}
     for d in result_items:
         if ":" in d.key:
             _kind, cut_id = d.key.split(":", 1)
             names[cut_id] = d.fmt.split(" · ")[0]
-    lines = []
     for receipt in sorted(exports.glob(".publish_prep_*.json")):
         job = load_job(receipt)
         if not job or job.get("status") != "rendering" or job_expired(job):
@@ -1138,7 +1164,8 @@ def collect(
     for build in (_full_youtube, _podcast_audio):
         groups["完整節目"].append(build(ctx))
     groups["精華"].extend(_highlights(ctx))
-    for build in (_carousel, _fb_post):
+    # FB 貼文在上：IG 圖卡是從定稿的貼文做的（修修 2026-12-22）
+    for build in (_fb_post, _carousel):
         groups["社群"].append(build(ctx))
     items = [d for g in groups.values() for d in g]
     return EpisodeDeliverables(

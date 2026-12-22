@@ -7,9 +7,12 @@
 - ``GET  /bridge/social-post/{episode}``           — 審核頁
 - ``POST /bridge/social-post/{episode}/save``      — 把改過的草稿寫回 ``repurpose/fb.md``
 - ``POST /bridge/social-post/{episode}/finalize``  — 定稿：現在這版存成 ``repurpose/.final/fb.md``，
-                                                     IG Carousel 從這一版做（修修 2026-12-20）
+                                                     IG Carousel 從這一版做（修修 2026-12-20）；
+                                                     貼文還是「EP??」時一起填 EP 編號，
+                                                     按下去 IG 圖卡就在背景開工（2026-12-22）
 - ``POST /bridge/social-post/{episode}/mark``      — 標記／取消標記已發布（可附貼文網址）；
-                                                     標記時也順手定稿
+                                                     標記時也順手定稿，圖卡也開工
+- ``POST /bridge/social-post/{episode}/ig-cards``  — 工作台上的「開始做圖卡／再試一次」
 
 發布本身還是手貼（FB 文字貼文沒有接 API）；這頁不對外送任何東西。
 集數資料夾在桌機 G 槽（``PODCAST_EPISODES_ROOT``），所以只有本機 Bridge 開得出內容。
@@ -35,11 +38,12 @@ from fastapi.responses import (
 )
 from fastapi.templating import Jinja2Templates
 
+from agents.brook.podcast_carousel_agent import NotReady
 from shared.config import get_vault_path
 from shared.log import get_logger
 from shared.markdown import render_markdown
 from shared.project_index import list_projects
-from thousand_sunny import episode_deliverables
+from thousand_sunny import episode_deliverables, ig_cards_autostart
 from thousand_sunny import social_post_images as spi
 from thousand_sunny import social_post_review as spr
 from thousand_sunny.auth import check_auth
@@ -88,8 +92,30 @@ _ERRORS = {
     "url": "貼文網址要是 http 或 https 開頭的完整網址，這次沒有標記。",
     "mark": "標記沒有寫進去——集數資料夾現在寫不了。",
     "write": "沒有存成功——檔案可能正被別的程式佔用，請再按一次儲存。",
+    "ep": "EP 編號要填 1 到 4 位數字，這次沒有定稿。",
 }
-_SAVED = {"final": "已定稿，IG 圖卡會照這一版做。"}
+_SAVED = {
+    "final": "已定稿，IG 圖卡開始做了，做好會出現在工作台。",
+    "final_running": "已定稿。IG 圖卡已經在做了。",
+    "final_already": "已定稿。這一版的 IG 圖卡已經做好了。",
+    "final_blocked": "已定稿，但 IG 圖卡沒辦法開始，原因寫在工作台的 IG 圖卡那一列。",
+}
+
+
+def _start_ig_cards(episode_dir: Path) -> str:
+    """定稿／標記之後讓 IG 圖卡開工；回 ``_SAVED`` 的 key。開不起來不影響定稿本身。"""
+    try:
+        result = ig_cards_autostart.start(episode_dir)
+    except NotReady:
+        return "final_blocked"
+    except Exception:  # noqa: BLE001 — 定稿已經寫進去了，圖卡開不起來另外顯示
+        logger.exception("ig cards autostart failed: %s", episode_dir)
+        return "final_blocked"
+    return {
+        ig_cards_autostart.STARTED: "final",
+        ig_cards_autostart.RUNNING: "final_running",
+        ig_cards_autostart.ALREADY: "final_already",
+    }[result]
 
 
 def _episode_dir(episode: str) -> Optional[Path]:
@@ -250,6 +276,7 @@ async def social_post_save(
 async def social_post_finalize(
     episode: str,
     base_sha: str = Form(""),
+    ep: str = Form(""),
     nakama_auth: str | None = Cookie(None),
 ):
     if not check_auth(nakama_auth):
@@ -258,15 +285,54 @@ async def social_post_finalize(
     if episode_dir is None:
         raise HTTPException(status_code=404, detail="episode not found")
     back = _page_url(episode)
+    number: Optional[int] = None
+    draft = spr.read_draft(episode_dir)
+    if draft is not None and spr.EP_PLACEHOLDER in draft.text:
+        value = ep.strip()
+        if not (value.isascii() and value.isdigit() and 1 <= len(value) <= 4 and int(value) > 0):
+            return RedirectResponse(f"{back}?err=ep", status_code=303)
+        number = int(value)
     try:
-        spr.finalize(episode_dir, base_sha)
+        spr.finalize(episode_dir, base_sha, ep=number)
     except spr.SaveError as error:
         code = "final_conflict" if error.code == "conflict" else error.code
         return RedirectResponse(f"{back}?err={code}", status_code=303)
     except OSError:
         logger.exception("social post finalize failed: %s", episode_dir)
         return RedirectResponse(f"{back}?err=write", status_code=303)
-    return RedirectResponse(f"{back}?saved=final", status_code=303)
+    return RedirectResponse(f"{back}?saved={_start_ig_cards(episode_dir)}", status_code=303)
+
+
+def _ig_cards_back(back: str, episode: str) -> str:
+    """做完回哪：只接受這一集的專案頁或這一頁，其他一律回這一頁。"""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(back)
+    if (
+        not parts.scheme
+        and not parts.netloc
+        and not parts.query
+        and (parts.path.startswith("/bridge/projects/") or parts.path == _page_url(episode))
+        and parts.path.count("/") == 3
+    ):
+        return back
+    return _page_url(episode)
+
+
+@page_router.post("/{episode}/ig-cards")
+async def social_post_ig_cards(
+    episode: str,
+    back: str = Form(""),
+    nakama_auth: str | None = Cookie(None),
+):
+    """工作台上的「開始做圖卡／再試一次」：貼文已經定稿、圖卡還沒做或上次沒做成時。"""
+    if not check_auth(nakama_auth):
+        return _login(episode)
+    episode_dir = _episode_dir(episode)
+    if episode_dir is None:
+        raise HTTPException(status_code=404, detail="episode not found")
+    _start_ig_cards(episode_dir)
+    return RedirectResponse(_ig_cards_back(back, episode), status_code=303)
 
 
 @page_router.post("/{episode}/mark")
@@ -291,6 +357,8 @@ async def social_post_mark(
     except OSError:
         logger.exception("social post mark failed: %s", episode_dir)
         return RedirectResponse(f"{back}?err=mark", status_code=303)
+    if done:
+        _start_ig_cards(episode_dir)  # 標記已發布也算定稿：圖卡照這一版開工（做過就不重做）
     return RedirectResponse(back, status_code=303)
 
 

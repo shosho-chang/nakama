@@ -73,9 +73,14 @@
             <button class="sho-btn" type="submit" form="spr-save" data-spr-save{{ ' hidden' if unsaved is none }}>儲存</button>
           {% endif %}
           {% if can_final %}
-            <form method="post" action="/bridge/social-post/{{ episode | urlencode }}/finalize">
+            {#-- 貼文裡還是「EP??」：定稿時一起填，貼文換成這個號碼，IG 圖卡封面也用它
+                 （修修 2026-12-22）。按下定稿，IG 圖卡就在背景開工。 --#}
+            <form class="spr-final" method="post" action="/bridge/social-post/{{ episode | urlencode }}/finalize" data-spr-final{{ ' hidden' if unsaved is not none }}>
               <input type="hidden" name="base_sha" value="{{ draft.sha }}">
-              <button class="sho-btn" type="submit" data-spr-final{{ ' hidden' if unsaved is not none }}>定稿</button>
+              {% if 'EP??' in draft.text %}
+              <label class="spr-ep"><span>EP</span><input name="ep" inputmode="numeric" pattern="[0-9]{1,4}" maxlength="4" required autocomplete="off" aria-label="EP 編號"></label>
+              {% endif %}
+              <button class="sho-btn" type="submit">定稿</button>
             </form>
           {% endif %}
           <button class="sho-btn{{ ' sho-btn--ghost' if unsaved is not none or can_final }}" type="button" data-spr-copy>複製全文</button>

@@ -42,6 +42,22 @@ body.sho .spr-acts {
 body.sho .spr-acts form { margin: 0; display: flex; }
 body.sho .spr-acts .sho-btn { width: 100%; text-align: center; }
 body.sho .spr-acts .sho-btn[hidden] { display: none; }
+body.sho .spr-acts form[hidden] { display: none; }
+/* 定稿：貼文還是 EP?? 時，EP 編號跟定稿鈕在同一行（修修 2026-12-22） */
+body.sho .spr-final { gap: var(--sho-s-2, 8px); align-items: stretch; }
+body.sho .spr-final .sho-btn { flex: 1 1 auto; }
+body.sho .spr-ep {
+  display: flex; align-items: center; gap: 4px; padding: 0 2px;
+  border-bottom: 1px solid var(--sho-line-2);
+  font-size: 13px; font-weight: 700; color: var(--sho-text-2);
+}
+body.sho .spr-ep input {
+  width: 3.6em; border: 0; background: transparent; padding: 6px 0;
+  font: inherit; font-size: 15px; color: var(--sho-ink);
+  font-variant-numeric: tabular-nums;
+}
+body.sho .spr-ep:focus-within { border-bottom-color: var(--sho-accent); }
+body.sho .spr-ep input:focus-visible { outline: none; }
 
 /* ── 左欄：草稿 ── */
 body.sho .spr-main .pjd-dl-tabs { margin-top: 0; }

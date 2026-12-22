@@ -101,8 +101,8 @@ class TestWhatGetsPublished:
             "short-plan:1",
             "short-plan:2",
             "short-plan:3",
-            "carousel",
             "fb-post",
+            "carousel",
         ]
         counts = ps.counts(list(episode.posts))
         assert counts.total == 18
@@ -296,7 +296,7 @@ class TestViews:
         _episode(root)
         (episode,) = _build(root)
         assert ps.summary(list(episode.posts)) == (
-            "完整節目、MP3、長精華 ×3、短片 ×3、IG 圖卡、FB 貼文"
+            "完整節目、MP3、長精華 ×3、短片 ×3、FB 貼文、IG 圖卡"
         )
 
 

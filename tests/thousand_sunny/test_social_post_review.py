@@ -269,6 +269,20 @@ class TestPage:
         _write(d / "repurpose" / "fb.md", DRAFT)
         return d
 
+    @pytest.fixture(autouse=True)
+    def started(self, monkeypatch) -> list[Path]:
+        """IG 圖卡的背景開工換成記錄：這裡只鎖「什麼時候叫它」。"""
+        from thousand_sunny import ig_cards_autostart
+
+        calls: list[Path] = []
+
+        def fake_start(episode_dir, **_kw):
+            calls.append(Path(episode_dir))
+            return ig_cards_autostart.STARTED
+
+        monkeypatch.setattr(ig_cards_autostart, "start", fake_start)
+        return calls
+
     def test_draft_without_brief(self, client, episode):
         r = client.get(_url(EP))
         assert r.status_code == 200
@@ -335,19 +349,45 @@ class TestPage:
         client.post(_url(EP, "/mark"), data={"done": "0"})
         assert ed.read_marks(episode) == {} and ed.read_mark_links(episode) == {}
 
-    def test_finalize_from_the_page(self, client, episode):
+    def test_finalize_from_the_page(self, client, episode, started):
         html = client.get(_url(EP)).text
-        assert "data-spr-final>定稿<" in html
-        r = client.post(_url(EP, "/finalize"), data={"base_sha": spr.sha(DRAFT)})
+        assert "data-spr-final>" in html and 'name="ep"' in html  # 還是 EP??：一起填號碼
+        r = client.post(_url(EP, "/finalize"), data={"base_sha": spr.sha(DRAFT), "ep": "127"})
         assert r.status_code == 303 and r.headers["location"].endswith("?saved=final")
-        assert spr.read_final(episode) == DRAFT
+        numbered = DRAFT.replace("EP??", "EP127")
+        assert spr.read_final(episode) == numbered and spr.read_draft(episode).text == numbered
+        assert started == [episode]  # 定稿鈕直接開工（修修 2026-12-22）
         html = client.get(_url(EP) + "?saved=final").text
-        assert "已定稿" in html and "data-spr-final>" not in html
-        # 定稿後再改：定稿鈕回來
-        edited = DRAFT.replace("滑到焦慮", "滑到很焦慮")
-        client.post(_url(EP, "/save"), data={"content": edited, "base_sha": spr.sha(DRAFT)})
+        assert "IG 圖卡開始做了" in html and "data-spr-final>" not in html
+        # 定稿後再改：定稿鈕回來；號碼已經填過，不再問
+        edited = numbered.replace("滑到焦慮", "滑到很焦慮")
+        client.post(_url(EP, "/save"), data={"content": edited, "base_sha": spr.sha(numbered)})
         html = client.get(_url(EP)).text
-        assert "data-spr-final>定稿<" in html and "定稿後改過" in html
+        assert "data-spr-final>" in html and "定稿後改過" in html and 'name="ep"' not in html
+
+    @pytest.mark.parametrize("ep", ["", "abc", "12345", "0", "１２"])
+    def test_finalize_needs_a_real_ep_number_while_the_post_says_ep_qq(
+        self, client, episode, started, ep
+    ):
+        r = client.post(_url(EP, "/finalize"), data={"base_sha": spr.sha(DRAFT), "ep": ep})
+        assert r.headers["location"].endswith("?err=ep")
+        assert spr.read_final(episode) is None and spr.read_draft(episode).text == DRAFT
+        assert started == []
+        assert "EP 編號要填" in client.get(_url(EP) + "?err=ep").text
+
+    def test_card_start_button_goes_back_to_the_workbench_row(self, client, episode, started):
+        back = f"/bridge/projects/{quote('【Pod】謝伯讓')}#dl-carousel"
+        r = client.post(_url(EP, "/ig-cards"), data={"back": back})
+        assert r.status_code == 303 and r.headers["location"] == back
+        assert started == [episode]
+        for evil in (
+            "https://evil.example/x",
+            "//evil.example",
+            "/bridge/other/x",
+            "/bridge/projects/a/b",
+        ):
+            r = client.post(_url(EP, "/ig-cards"), data={"back": evil})
+            assert r.headers["location"] == _url(EP)
 
     def test_finalize_on_a_stale_page_is_refused(self, client, episode):
         _write(episode / "repurpose" / "fb.md", "skill 剛重寫的新版\n")
@@ -356,9 +396,12 @@ class TestPage:
         assert spr.read_final(episode) is None
         assert "這次沒有定稿" in client.get(_url(EP) + "?err=final_conflict").text
 
-    def test_publishing_also_finalizes(self, client, episode):
+    def test_publishing_also_finalizes(self, client, episode, started):
         client.post(_url(EP, "/mark"), data={"done": "1", "url": ""})
         assert spr.read_final(episode) == DRAFT
+        assert started == [episode]  # 標記已發布也算定稿：圖卡也開工
+        client.post(_url(EP, "/mark"), data={"done": "0"})
+        assert started == [episode]
 
     def test_mark_without_link_is_fine_and_bad_link_is_refused(self, client, episode):
         r = client.post(_url(EP, "/mark"), data={"done": "1", "url": "not a url"})

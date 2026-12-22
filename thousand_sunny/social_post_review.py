@@ -28,7 +28,8 @@ import yaml
 ZWSP = "​"  # 段與段之間單獨一行（13-genre-social-post §7a），不是空行
 _CJK = re.compile(r"[一-鿿]")
 #: /social-post 只留這兩種佔位符（SKILL.md §7）；發布前都要填掉
-PLACEHOLDERS = (("EP??", "EP 編號"), ("【連結待補】", "連結"))
+EP_PLACEHOLDER = "EP??"
+PLACEHOLDERS = ((EP_PLACEHOLDER, "EP 編號"), ("【連結待補】", "連結"))
 
 DRAFT_PATH = Path("repurpose") / "fb.md"
 BASELINE_PATH = Path("repurpose") / ".baseline" / "fb.md"
@@ -350,11 +351,14 @@ def final_state(episode_dir: Path, current: Optional[str] = None) -> str:
     return FINAL if current == final else CHANGED
 
 
-def finalize(episode_dir: Path, base_sha: Optional[str] = None) -> Draft:
+def finalize(episode_dir: Path, base_sha: Optional[str] = None, ep: Optional[int] = None) -> Draft:
     """把現在的草稿存成定稿。
 
     ``base_sha`` 是他打開頁面時那一版的指紋：檔案在那之後被改過，他定稿的就不是他看到的
     那一版，丟 ``conflict``。標記已發布時不給（發出去的就是現在這版）。
+
+    ``ep``：他在定稿時填的 EP 編號（修修 2026-12-22）。草稿裡的「EP??」換成「EP127」，
+    草稿與定稿一起寫——IG 圖卡封面的號碼就是從定稿貼文讀的。
     """
     path = episode_dir / DRAFT_PATH
     try:
@@ -363,5 +367,8 @@ def finalize(episode_dir: Path, base_sha: Optional[str] = None) -> Draft:
         raise SaveError("missing") from error
     if base_sha is not None and sha(current) != base_sha:
         raise SaveError("conflict")
+    if ep is not None and EP_PLACEHOLDER in current:
+        current = current.replace(EP_PLACEHOLDER, f"EP{ep}")
+        _write_text(path, current)
     _write_text(episode_dir / FINAL_PATH, current)
     return draft_of(current)

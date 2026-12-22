@@ -113,6 +113,13 @@
             <button class="sho-btn sho-btn--ghost" type="submit">現在確認</button>
           </form>
         {% endif %}
+        {% if d.start and episode %}
+          {#-- IG 圖卡：貼文定稿了但圖卡還沒開工，或上次沒做成。按了在背景叫 Claude 做 --#}
+          <form class="pjd-dl-mark" method="post" action="/bridge/social-post/{{ episode | urlencode }}/ig-cards">
+            <input type="hidden" name="back" value="/bridge/projects/{{ p.name | urlencode }}#dl-{{ d.key }}">
+            <button class="sho-btn{{ ' sho-btn--ghost' if d.who == 'stuck' }}" type="submit">{{ d.start }}</button>
+          </form>
+        {% endif %}
       </span>
     </div>
   {% endmacro %}

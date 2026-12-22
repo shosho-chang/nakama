@@ -126,11 +126,23 @@ def _carousel(episode_dir: Path) -> tuple[str, str | None]:
 
     Carousel 從他定稿的 FB 貼文做（修修 2026-12-20：「Carousel 就等我看過貼文再做」），
     所以貼文沒定稿就不派——派了會建在他還沒看過的文字上，他一改就整套重來。
+
+    他在 Bridge 按定稿時，Bridge 自己就在背景開工（修修 2026-12-22：「定稿鈕直接開工」，
+    ``thousand_sunny/ig_cards_autostart.py``）。那邊正在做就不再派，免得兩邊各做一版；
+    只有那邊沒做成、或根本沒開工（例如定稿早於這個功能）時才由 session 接手。
     """
+    from thousand_sunny import ig_cards_autostart
+
     carousel = _load(episode_dir / "ig-carousel" / "current.json")
+    job = ig_cards_autostart.state(episode_dir) or {}
+    if job.get("status") == "running":
+        return f"{PENDING} carousel　Bridge 正在背景做（{job.get('step') or '開工'}）", None
     if carousel:
         return f"{OK} carousel　{carousel.get('revision')}", None
     if post_final(episode_dir):
+        if job.get("status") == "failed":
+            reason = job.get("error") or "沒寫原因"
+            return f"{PENDING} carousel　Bridge 沒做成：{reason}", CAROUSEL_DISPATCH
         return f"{PENDING} carousel　還沒做（貼文已定稿）", CAROUSEL_DISPATCH
     return f"{PENDING} carousel　等貼文定稿（他在審核頁按定稿之後才做）", None
 
