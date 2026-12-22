@@ -465,11 +465,11 @@ async function fetchBookMetadata() {
   }
 }
 
-// `annotationsLoaded` — currentSet 是否真的來自伺服器。儲存是「整份覆寫」
-// （persistSet），所以載入失敗時的空殼絕不能拿去存：原本載入失敗就把 currentSet
-// 設成空的，接著劃一條線 → POST 一份只有一筆的集合 → 伺服器上這本書原有的標註
-// 全部被洗掉。登入過期時 GET 與 POST 會一起失敗，還不至於出事；危險的是網路瞬斷
-// （閱讀器剛從休眠醒來）—— GET 失敗、幾秒後 POST 卻成功。
+// `annotationsLoaded` — currentSet 的底稿（serverSet）是否真的來自伺服器的現況。
+// 不是的話（載入失敗、或離線時拿到裝置上的副本），網路恢復時要重抓一次。
+// ADR-072 之後閱讀器不再整份覆寫（以前的 persistSet）：新增與修改都是逐筆送到
+// /annotations/ops，伺服器套在檔案當下的內容上，所以底稿是舊的或空的也蓋不掉別人
+// 寫的；修改帶著當初看到的版本，底稿太舊會變成「別處也改過」，交給使用者決定。
 let annotationsLoaded = false;
 
 // ── 離線閱讀（修修 2026-12-20，階段二）────────────────────────────────────────
@@ -544,54 +544,6 @@ function renderConflictBanner() {
       + '請到 KB/Annotations 手動合併。新標註仍會存進主檔。';
   }
   banner.hidden = false;
-}
-
-async function persistSet(nextSet) {
-  // Full-replace POST —— 現在只有「修改既有的標註」走這裡（新增走待送清單，見
-  // appendItem）；修改改走逐筆寫入是 ADR-072 切片三。成功時 nextSet 就是伺服器的
-  // 現況；失敗時還原成原本那一份，由呼叫端讓對話框保持開著。
-  if (!annotationsLoaded) {
-    // 還沒拿到伺服器上的既有標註（見 annotationsLoaded）。修改是對著畫面上那份
-    // 資料做的，不能拿去覆寫：先補載，補載到了請使用者對著最新的那份再改一次。
-    if (!(await fetchAnnotations())) {
-      showToast(authExpired
-        ? '登入已過期，這一筆還沒有存進去'
-        : annotationsFromDevice
-          ? '離線時還不能修改既有的標註，連上網路再改'
-          : '還沒載到這本書既有的標註，暫時不能修改，請重新整理後再試');
-      return false;
-    }
-    renderAllExisting();
-    showToast('已載入最新的標註，請再操作一次');
-    return false;
-  }
-  const prior = currentSet;
-  currentSet = nextSet;
-  try {
-    const r = await apiFetch(
-      `/robin/api/books/${encodeURIComponent(BOOK_ID)}/annotations`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nextSet),
-      },
-    );
-    if (!r.ok) {
-      const detail = await r.text().catch(() => '');
-      console.error('annotation save failed', r.status, detail);
-      currentSet = prior;
-      showToast(authExpired ? '登入已過期，這一筆還沒有存進去' : `儲存失敗 (HTTP ${r.status})`);
-      return false;
-    }
-    showServerSet(nextSet);
-    if (window.robinOffline) window.robinOffline.rememberAnnotations(BOOK_ID, nextSet);
-    return true;
-  } catch (err) {
-    console.error('annotation save error', err);
-    currentSet = prior;
-    showToast(`儲存失敗：${String(err.message || err)}`);
-    return false;
-  }
 }
 
 // ADR-021 §1: ``comment`` (v2) was renamed to ``reflection`` (v3). Treat them as
@@ -1021,24 +973,33 @@ document.addEventListener('pointerdown', e => {
 
 // ── Action handlers (H / A / C) ─────────────────────────────────────────────
 
-// ADR-072 D5：新增先排進這台裝置上的待送清單（同步寫入），畫面立即更新，再試著
-// 送出。回傳 true 表示已經存在這台裝置上 —— 對話框可以關了，現在連不上也不會丟。
-function appendItem(item) {
+// ADR-072 D5：寫入（新增或修改）先排進這台裝置上的待送清單（同步寫入），畫面立即
+// 更新，再試著送出。回傳 true 表示已經存在這台裝置上 —— 對話框可以關了，現在連不上
+// 也不會丟。閱讀器不再整份覆寫：連線、離線、別台裝置剛改過，都走這一條路。
+function queueWrite(write) {
   if (!annQueue) {
     showToast('缺少存檔用的程式，這一筆沒有存下來，請重新整理後再試');
     return false;
   }
   try {
-    annQueue.enqueueAdd(BOOK_ID, item);
+    write();
   } catch (err) {
     console.error('annotation queue write failed', err);
     showToast('這台裝置的空間不夠，這一筆沒有存下來');
     return false;
   }
+  afterQueueChange();
+  return true;
+}
+
+function afterQueueChange() {
   showServerSet(serverSet || emptyAnnotationSet());
   updatePendingIndicator();
   syncPending();
-  return true;
+}
+
+function appendItem(item) {
+  return queueWrite(() => annQueue.enqueueAdd(BOOK_ID, item));
 }
 
 // 「待同步 N 筆」（ADR-072 D6）：清單上還有東西就顯示在底部進度列，送完就消失。
@@ -1056,6 +1017,7 @@ function updatePendingIndicator() {
 // 送出待送清單（ADR-072 Fork C1：開書、網路恢復、每次新增之後）。送到之後，伺服器
 // 回來的那一份就是新的 serverSet —— 別台裝置剛劃的線也一起出現。
 let rejectedNoticeShown = false;
+let ambiguousNoticeShown = false;
 // 清單上有沒能立刻送出的（離線、登入過期）。這些補送成功時告訴使用者一聲；連線時
 // 每劃一條線就送一次，那種不必講。
 let backlog = false;
@@ -1080,6 +1042,11 @@ async function syncPending() {
     rejectedNoticeShown = true;
     showToast(`有 ${result.rejected} 筆標註伺服器不收，先留在這台裝置上`, 6000);
   }
+  if (result.ambiguous > 0 && !ambiguousNoticeShown) {
+    ambiguousNoticeShown = true;
+    showToast(`有 ${result.ambiguous} 筆修改在伺服器上對到不只一則標註，沒辦法套用，先留在這台裝置上`, 6000);
+  }
+  maybeAskConflict();
 }
 
 async function actionHighlight() {
@@ -1126,6 +1093,7 @@ function openNoteModal() {
 
 async function submitNote() {
   const note = noteText.value.trim();
+  if (resolvingConflict) return submitConflict(note);
   if (!note) {
     showToast('請輸入註解內容');
     return false;
@@ -1159,9 +1127,12 @@ function itemKeyOf(item) {
   return annQueue ? annQueue.itemKey(item) : `${item.created_at}\u0000${item.cfi || item.cfi_anchor || item.chapter_ref || ''}`;
 }
 
-// η.1 — edit-in-place save. Replaces `editingItem` inside currentSet instead
-// of appending. A highlight gaining a note becomes an annotation (v3 highlights
-// have no note field), so its overlay is repainted in the annotation color.
+// η.1 — edit-in-place save. A highlight gaining a note becomes an annotation
+// (v3 highlights have no note field), so its overlay is repainted in the
+// annotation color.
+// ADR-072 D4：修改排進待送清單，帶著使用者改的那一份（畫面上看到的）的
+// modified_at。伺服器上那一筆在這期間被別處改過，就不套用，交給使用者決定
+// （openConflictModal）。離線也能改。
 async function submitNoteEdit(note) {
   const target = editingItem;
   const ts = nowIso();
@@ -1183,24 +1154,7 @@ async function submitNoteEdit(note) {
   } else {
     updated = { ...target, note, modified_at: ts };
   }
-  // 跟送出排在同一條隊伍裡（annQueue.run），並在輪到時才對著當下的 currentSet 組出
-  // 新的一份：送出回來會換掉 currentSet 裡的物件，所以用識別（created_at ＋ 錨點）
-  // 找那一筆，不用物件相等。
-  const save = () => {
-    const key = itemKeyOf(target);
-    if (!currentSet || !currentSet.items.some(it => itemKeyOf(it) === key)) {
-      showToast('找不到要修改的這一筆，請重新整理後再試');
-      return false;
-    }
-    const next = {
-      ...currentSet,
-      items: currentSet.items.map(it => (itemKeyOf(it) === key ? updated : it)),
-      updated_at: ts,
-    };
-    return persistSet(next);
-  };
-  const ok = await (annQueue ? annQueue.run(BOOK_ID, save) : save());
-  if (!ok) return false;
+  if (!queueWrite(() => annQueue.enqueueEdit(BOOK_ID, target.modified_at, updated))) return false;
   if (target.type === 'highlight') {
     try {
       view.deleteAnnotation({ value: updated.cfi });
@@ -1211,10 +1165,167 @@ async function submitNoteEdit(note) {
   return true;
 }
 
+// ── 別處也改過的那一則（ADR-072 Fork B1；切片三）────────────────────────────
+// 修改送到伺服器時，那一則在別處也改過（conflict）或被刪掉了（missing）：伺服器不
+// 套用，這台寫的留在待送清單上、畫面照樣顯示（robin_annotation_queue.js 的
+// conflicts）。這裡沿用註解對話框讓使用者決定：文字框裡是這台寫的，上方列出另一個
+// 版本；按「儲存」存下來的就是最後的版本。兩邊寫的字都不會無聲消失。
+const noteLabel = document.getElementById('ann-note-label');
+const NOTE_LABEL_DEFAULT = noteLabel ? noteLabel.textContent : '';
+const noteOther = document.getElementById('ann-note-other');
+const noteOtherWhy = document.getElementById('ann-note-other-why');
+const noteOtherLabel = document.getElementById('ann-note-other-label');
+const noteOtherText = document.getElementById('ann-note-other-text');
+const noteOtherUse = document.getElementById('ann-note-other-use');
+
+let resolvingConflict = null;     // annQueue.conflicts() 的一組，對話框開著時才有
+const askedConflicts = new Set(); // 這次開書已經問過的（取消後不再自己跳出來）
+
+function textOf(item) {
+  if (!item) return '';
+  return String((isReflection(item) ? item.body : item.note) || '').trim();
+}
+
+function formatWhen(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso || '';
+  return d.toLocaleString('zh-TW', {
+    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+}
+
+// 伺服器說那一則不在了（missing）。conflict 一定附上伺服器上的版本；萬一沒有，也當作
+// 不在了處理 —— 加回去，不拿一個不存在的版本當底。
+function isGone(c) {
+  return c.status === 'missing' || !c.current;
+}
+
+function conflictFor(item) {
+  if (!annQueue || !item) return null;
+  const key = itemKeyOf(item);
+  return annQueue.conflicts(BOOK_ID).find(c => c.key === key) || null;
+}
+
+function openConflictModal(c) {
+  askedConflicts.add(c.key);
+  editingItem = null;
+  noteTarget = null;
+  resolvingConflict = c;
+  const mine = c.mine;
+  const kind = isReflection(mine) ? '反思' : '註解';
+  const gone = isGone(c);
+  if (noteModalTitle) noteModalTitle.textContent = gone ? `這則${kind}在別處被刪掉了` : `這則${kind}在別處也改過`;
+  if (isReflection(mine)) {
+    noteExcerpt.hidden = true;
+    noteExcerpt.textContent = '';
+  } else {
+    noteExcerpt.hidden = false;
+    noteExcerpt.textContent = mine.text_excerpt || '';
+  }
+  if (noteOther) {
+    noteOther.hidden = false;
+    noteOtherWhy.textContent = gone
+      ? '下面是這台裝置上寫的。按「儲存」會把它加回去。'
+      : '下面是這台裝置上寫的。改好後按「儲存」，存下來的就是最後的版本。';
+    if (gone) {
+      noteOtherLabel.textContent = '別處：已經刪掉了';
+      noteOtherText.hidden = true;
+      noteOtherText.textContent = '';
+      noteOtherUse.textContent = '不要加回去';
+    } else {
+      const when = c.current && c.current.modified_at ? `（${formatWhen(c.current.modified_at)}）` : '';
+      noteOtherLabel.textContent = `另一個版本${when}`;
+      noteOtherText.hidden = false;
+      noteOtherText.textContent = textOf(c.current) || '（只有螢光，沒有寫字）';
+      noteOtherUse.textContent = '改用這個版本';
+    }
+  }
+  if (noteLabel) noteLabel.textContent = '這台裝置上寫的';
+  noteText.value = textOf(mine);
+  hideAnnotationBubble();
+  hidePopup();
+  noteModal.returnValue = '';
+  noteModal.showModal();
+  setTimeout(() => noteText.focus(), 0);
+}
+
+// 有擱著的就問；別的對話框開著時不插隊，等它關了再問（見各對話框的 close）。
+function maybeAskConflict() {
+  if (!annQueue || document.querySelector('dialog[open]')) return;
+  const next = annQueue.conflicts(BOOK_ID).find(c => !askedConflicts.has(c.key));
+  if (next) openConflictModal(next);
+}
+
+function withText(item, text, ts) {
+  if (isReflection(item)) return { ...item, body: text, modified_at: ts };
+  return { ...item, type: 'annotation', note: text, modified_at: ts };
+}
+
+// 把決定寫進待送清單，然後重畫那一則：顏色可能變（別處的版本只有螢光），也可能
+// 從畫面上拿掉（在別處被刪掉、而使用者決定不加回去）。
+async function applyDecision(c, replacement) {
+  const ok = await annQueue.resolve(BOOK_ID, c.key, replacement);
+  if (!ok) {
+    showToast('這台裝置的空間不夠，這一筆沒有存下來');
+    return false;
+  }
+  // 決定好了：之後這一則若又在別處被改，要再問一次。
+  askedConflicts.delete(c.key);
+  afterQueueChange();
+  const shown = currentSet.items.find(it => itemKeyOf(it) === c.key);
+  const anchor = c.mine.cfi;
+  if (anchor && !isReflection(c.mine)) {
+    try {
+      if (shown) renderHighlight(shown);
+      else view.deleteAnnotation({ value: anchor });
+    } catch (_) { /* ignore */ }
+  }
+  rebuildCommentsSidebar();
+  return true;
+}
+
+async function submitConflict(note) {
+  const c = resolvingConflict;
+  const gone = isGone(c);
+  if (!gone && note === textOf(c.current)) {
+    // 跟另一個版本一樣：這台排著的修改拿掉就好，不必再送一次。
+    return applyDecision(c, null);
+  }
+  if (!note) {
+    showToast('請輸入註解內容');
+    return false;
+  }
+  const item = withText(c.mine, note, nowIso());
+  const replacement = gone
+    ? { op: 'add', item }
+    : { op: 'edit', base_modified_at: c.current.modified_at, item };
+  return applyDecision(c, replacement);
+}
+
+if (noteOtherUse) {
+  noteOtherUse.addEventListener('click', async () => {
+    const c = resolvingConflict;
+    if (!c) return;
+    if (!isGone(c)) {
+      noteText.value = textOf(c.current);
+      noteText.focus();
+      return;
+    }
+    // 會把這台寫的字刪掉，先確認。
+    if (!window.confirm('確定不要加回去？這台裝置上寫的這一則會被刪掉。')) return;
+    if (await applyDecision(c, null)) noteModal.close('discard');
+  });
+}
+
 // η.1 — open the note modal in edit mode from the bubble's edit button.
 // Reuses the same modal for all three item kinds; the reflection variant
 // hides the excerpt strip (reflections carry no text_excerpt in v3).
 function openEditModal(item) {
+  const held = conflictFor(item);
+  if (held) {
+    openConflictModal(held);
+    return;
+  }
   editingItem = item;
   if (noteModalTitle) {
     noteModalTitle.textContent = item.type === 'highlight' ? '新增註解 · 為這段螢光加上想法'
@@ -1287,11 +1398,23 @@ if (annBubbleEdit) {
 // η.1 — whatever way the note modal closes (save / cancel / Escape), drop the
 // edit state and restore the create-mode chrome so the next H/A flow is clean.
 noteModal.addEventListener('close', () => {
+  if (resolvingConflict) {
+    const decided = noteModal.returnValue === 'save' || noteModal.returnValue === 'discard';
+    if (!decided) showToast('這一則先留在這台裝置上，下次打開這本書會再問你', 4500, 'info');
+    resolvingConflict = null;
+    if (noteOther) noteOther.hidden = true;
+    if (noteOtherText) noteOtherText.hidden = false;
+  }
+  if (noteLabel) noteLabel.textContent = NOTE_LABEL_DEFAULT;
   editingItem = null;
   noteTarget = null;
   if (noteModalTitle) noteModalTitle.textContent = NOTE_MODAL_DEFAULT_TITLE;
   noteExcerpt.hidden = false;
 });
+// 對話框關了，還有沒問過的擱著的那一則就接著問。
+for (const dialog of [noteModal, commentModal, reflectionModal]) {
+  if (dialog) dialog.addEventListener('close', () => setTimeout(maybeAskConflict, 0));
+}
 
 // ── 沒存完的註解／反思草稿（修修 2026-12-19，階段一）──────────────────────────
 // 重新登入要重新載入頁面，開著的對話框會跟著消失；閱讀器休眠後頁面被系統回收也是
@@ -1303,7 +1426,9 @@ const DRAFT_KEY = `book-draft-${BOOK_ID}`;
 function stashOpenDraft() {
   let draft = null;
   if (noteModal.open && noteText.value.trim()) {
-    if (editingItem) {
+    if (resolvingConflict) {
+      draft = { kind: 'conflict', key: resolvingConflict.key, text: noteText.value };
+    } else if (editingItem) {
       draft = {
         kind: 'edit',
         cfi: editingItem.cfi || editingItem.cfi_anchor || null,
@@ -1332,6 +1457,11 @@ function restoreDraft() {
     openCommentModal();
     if (d.chapter) commentChapter.value = d.chapter;
     commentBody.value = d.text;
+  } else if (d.kind === 'conflict') {
+    const c = annQueue && annQueue.conflicts(BOOK_ID).find(x => x.key === d.key);
+    if (!c) return;                          // 已經決定過了
+    openConflictModal(c);
+    noteText.value = d.text;
   } else if (d.kind === 'edit') {
     const item = currentSet && currentSet.items.find(it =>
       (it.cfi || it.cfi_anchor || null) === d.cfi && (it.created_at || null) === d.created_at);
