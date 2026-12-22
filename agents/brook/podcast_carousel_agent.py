@@ -35,6 +35,7 @@ from shared.schemas.podcast_carousel import EpisodeMetadata
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _PROMPT = Path(__file__).with_suffix(".md")
+MAX_BUFFER_BYTES = 64 * 1024 * 1024
 HOST = "張修修"
 FINAL_POST = Path("repurpose") / ".final" / "fb.md"
 REVIEWER = "carousel-reviewer"
@@ -225,8 +226,10 @@ class Policy:
     def _render_args(self, args: list[str]) -> bool:
         if not args or _norm(args[0]) != _norm(self.episode_dir):
             return False
-        options = args[1:]
-        if len(options) % 2:
+        # --force 只是讓已經有 current.json 的集數也能出圖（再試一次、改圖重出）；
+        # 寫的地方仍然只有這一版的 revisions/、editorial/ 與 current.json
+        options = [a for a in args[1:] if a != "--force"]
+        if len(args[1:]) - len(options) > 1 or len(options) % 2:
             return False
         pairs = dict(zip(options[::2], options[1::2], strict=True))
         if set(pairs) != {"--copy-spec", "--panel-result"}:
@@ -340,6 +343,8 @@ async def run_agent(
         agents={REVIEWER: reviewer()},
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook_for(policy)])]},
         max_turns=400,
+        # 第 8 步要用 Read 打開每一張 1080 方圖；一次讀幾張，CLI 的一則訊息就超過預設的 1 MB
+        max_buffer_size=MAX_BUFFER_BYTES,
     )
     last_text = ""
     result: Any = None

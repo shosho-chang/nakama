@@ -188,6 +188,7 @@ class TestPolicy:
             f'--panel-result "{work}/panel_result.v1.json"'
         )
         assert self._bash(policy, render) is None
+        assert self._bash(policy, render + " --force") is None  # 已經有 current.json 也能重出
         refused = [
             f'scripts/ig_cards_tools.py materialise "{ep}" --revision r002',  # 別一版
             f'scripts/ig_cards_tools.py materialise "{ep}" --force x',

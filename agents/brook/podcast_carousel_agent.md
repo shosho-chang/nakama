@@ -38,10 +38,12 @@
    `verification_rejections`（finding_id + reason）、`synthesis`（`accepted_finding_ids`、`rejected`、
    `revision_instructions`、`blockers`）。
 7. 出圖（照抄）：
-   `"<<python>>" scripts/run_podcast_carousel.py "<<episode>>" --copy-spec "<<work>>/copy_spec.v1.json" --panel-result "<<work>>/panel_result.v1.json"`
+   `"<<python>>" scripts/run_podcast_carousel.py "<<episode>>" --copy-spec "<<work>>/copy_spec.v1.json" --panel-result "<<work>>/panel_result.v1.json" --force`
    失敗就照錯誤訊息改，再跑。
 8. 用 Read 打開 `<<episode>>/ig-carousel/revisions/<<rev>>/pages/` 每一張 PNG，照 pilot-feedback.md 的清單看過；
-   有字被切、擠成一團就回去改文案再出圖。
+   有字被切、擠成一團就回去改文案；照片蓋到標題或任何一個字，就在 draft.json 換一張
+   `packaging/cutouts/` 裡的去背圖（同一位、表情合適、頭頂比較低的那張），重跑第 3 步與第 7 步。
+   重跑出圖只會重畫變了的那幾張。
 
 ## 規矩
 - 嚴禁幻想：每一句卡片文字都要對得上逐字稿；沒有出處的不寫。
