@@ -172,6 +172,89 @@ _EDITOR_PATCH_SCRIPT = r"""
   };
 """
 
+# 標題與金句只在詞和詞之間換行，每行差不多長。模板原本是逐字換行，會把「下班後」「出來」
+# 拆開、最後一行只剩「來？」「裡」；代理以前靠改字來避開，改了字又得再查一次出處
+# （2026-12-22 傑克飛副本多跑了兩輪）。封面重點框自成一行，不做平均。
+# 只加 <wbr>，textContent 不變；修修在編輯器調過的（fitLocked）照他的寬度，不處理。
+_WORD_WRAP_SCRIPT = r"""
+  const wordWrapRegions=[
+    "cover.headline","hook.question","point.headline","quote.text","cta.episode_topic"
+  ];
+  const closingMarks=/^[，。、；：？！」』）…]/,openingMarks=/[「『（]$/;
+  const wrapByWord=(item)=>{
+    const node=item.node;
+    if(node.dataset.fitLocked==="true"){node.style.wordBreak="";node.style.textWrap="";return}
+    if(!wordWrapRegions.includes(item.region)||!Intl.Segmenter)return;
+    node.style.wordBreak="keep-all";
+    if(item.region!=="cover.headline")node.style.textWrap="balance";
+    if(node.querySelector("wbr"))return;
+    const segmenter=new Intl.Segmenter("zh-Hant",{granularity:"word"});
+    const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT),texts=[];
+    while(walker.nextNode())texts.push(walker.currentNode);
+    for(const text of texts){
+      const parts=[];
+      for(const {segment} of segmenter.segment(text.data)){
+        const last=parts[parts.length-1];
+        const glued=last!==undefined&&(closingMarks.test(segment)||openingMarks.test(last)
+          ||/^\s+$/.test(segment)||/\d\s*$/.test(last));
+        if(glued)parts[parts.length-1]+=segment;
+        else parts.push(segment);
+      }
+      const pieces=document.createDocumentFragment();
+      parts.forEach((part,index)=>{
+        if(index)pieces.append(el("wbr"));
+        if(!/\d\s+\S/.test(part)){pieces.append(document.createTextNode(part));return}
+        const keep=el("span",null,part);
+        keep.style.whiteSpace="nowrap";
+        pieces.append(keep);
+      });
+      text.replaceWith(pieces);
+    }
+    const box=node.querySelector(".em-box"),after=box?.nextSibling;
+    if(after?.nodeType===3&&closingMarks.test(after.data)){
+      const keep=el("span");keep.style.whiteSpace="nowrap";
+      box.replaceWith(keep);keep.append(box,document.createTextNode(after.data[0]));
+      after.data=after.data.slice(1);
+    }
+  };
+"""
+
+# 金句 A 版的對話框是橢圓，模板只檢查字的外框有沒有超出高度，第一行和最後一行的頭尾
+# 會壓到框線（2026-12-22 傑克飛副本：「我」字壓在邊上）。逐行檢查四角都在框內，
+# 放不下就先縮行寬、再縮字級。修修在編輯器調過位置的（fitLocked）不動。
+_BUBBLE_FIT_SCRIPT = r"""
+  const fitBubble=(item,startSize)=>{
+    const bubble=canvas.querySelector(".bubble");
+    if(!bubble||item.region!=="quote.text")return startSize;
+    const node=item.node,gap=22,box=bubble.getBoundingClientRect();
+    const left=box.left+gap,right=box.right-gap,top=box.top+gap,bottom=box.bottom-gap;
+    const rx=(right-left)*.48,ryTop=(bottom-top)*.48,ryBottom=(bottom-top)*.44;
+    const inside=(x,y)=>{
+      if(x<left||x>right||y<top||y>bottom)return false;
+      const dx=Math.max(left+rx-x,x-(right-rx),0)/rx;
+      const dy=y<top+ryTop?(top+ryTop-y)/ryTop:y>bottom-ryBottom?(y-(bottom-ryBottom))/ryBottom:0;
+      return dx*dx+dy*dy<=1;
+    };
+    const fits=(size)=>{
+      if(node.scrollHeight>node.clientHeight+2)return false;
+      const range=document.createRange();range.selectNodeContents(node);
+      return [...range.getClientRects()].every(rect=>{
+        const middle=(rect.top+rect.bottom)/2,half=size*.5;
+        return [rect.left,rect.right].every(x=>inside(x,middle-half)&&inside(x,middle+half));
+      });
+    };
+    for(let size=startSize;size>=item.absoluteMin;size-=2){
+      node.style.fontSize=`${size}px`;
+      for(let width=830;width>=560;width-=30){
+        node.style.maxWidth=`${width}px`;
+        if(fits(size))return size;
+      }
+    }
+    node.style.maxWidth="";node.style.fontSize=`${startSize}px`;
+    return startSize;
+  };
+"""
+
 _EDITOR_PROTECTED_SCRIPT = r"""
     const editorRegionNode=(region)=>
       fitTargets.find(item=>item.region===region)?.node;
@@ -298,7 +381,9 @@ def _write_render_input(
     canonical_editor = "const fitTargets=[]" in rendered
     refit_markers = {
         "const fit=()=>{": (
-            f"{_EDITOR_PATCH_SCRIPT}\n  const fit=()=>{{" if canonical_editor else "const fit=()=>{"
+            f"{_EDITOR_PATCH_SCRIPT}{_WORD_WRAP_SCRIPT}{_BUBBLE_FIT_SCRIPT}\n  const fit=()=>{{"
+            if canonical_editor
+            else "const fit=()=>{"
         ),
         "let size=item.start;": (
             "let size=item.node.dataset.fitStart?Number(item.node.dataset.fitStart):item.start;"
@@ -316,12 +401,18 @@ def _write_render_input(
     )
     if canonical_editor:
         rendered = rendered.replace(
+            "let size=item.node.dataset.fitStart",
+            "wrapByWord(item);let size=item.node.dataset.fitStart",
+            1,
+        )
+        rendered = rendered.replace(
             "while(size>item.absoluteMin&&",
             'while(item.node.dataset.fitLocked!=="true"&&size>item.absoluteMin&&',
             1,
         )
         rendered = rendered.replace(
             "diagnostics.regions[item.region]=size;if(size<item.minReadable)",
+            'if(item.node.dataset.fitLocked!=="true")size=fitBubble(item,size);'
             "diagnostics.regions[item.region]=size;"
             "const editorRect=item.node.getBoundingClientRect(),"
             "editorSafeLeft=Number(item.node.dataset.editorSafeLeft),"

@@ -4,7 +4,11 @@ import json
 
 import pytest
 
-from agents.brook.podcast_carousel_copy import build_transcript_index, generate_copy_spec
+from agents.brook.podcast_carousel_copy import (
+    _boxed,
+    build_transcript_index,
+    generate_copy_spec,
+)
 from shared.schemas.podcast_carousel import EpisodeMetadata
 
 
@@ -170,3 +174,15 @@ def test_generate_copy_spec_retries_invalid_model_output(tmp_path):
     assert value.pages[1].emphasis == "只看到別人成功"
     assert len(prompts) == 2
     assert "前次錯誤" in prompts[1]
+
+
+@pytest.mark.parametrize(
+    ("headline", "emphasis", "expected"),
+    [
+        ("下班後啟動自己的「第二曲線」", "第二曲線", "下班後啟動自己的第二曲線"),
+        ("下班後啟動自己的「第二曲線」", "下班後", "下班後啟動自己的「第二曲線」"),
+        ("家裡「我動她不動」", "我動", "家裡「我動她不動」"),
+    ],
+)
+def test_boxed_highlight_drops_its_quote_marks(headline, emphasis, expected):
+    assert _boxed(headline, emphasis) == expected

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -539,3 +540,93 @@ def test_inlined_cutout_order_is_stable_across_processes(tmp_path, monkeypatch):
     # 迭代它的迴圈也不可以再退回 set
     body = source[source.index("cutout_names = sorted(") :]
     assert "for name in cutout_names:" in body
+
+
+@pytest.mark.skipif(
+    not CHROME.is_file() or not DESIGN_TEMPLATE.is_dir(),
+    reason="system Chrome and local Design System required",
+)
+@pytest.mark.parametrize(
+    "text",
+    [
+        "我內心還是有一種害怕，因為我太習慣 5 號拿到不錯的薪水了。",
+        "其實我那時候想得很簡單，就是先把手上這一個案子做好，做完一個再做下一個，"
+        "做到有一天我發現我已經不用去找客戶了。",
+    ],
+)
+def test_quote_a_words_stay_clear_of_the_bubble_outline(tmp_path: Path, text: str):
+    """2026-12-22 傑克飛副本：金句第一個字壓在橢圓框線上，診斷卻是 fit。"""
+    cutouts = tmp_path / "cutouts"
+    cutouts.mkdir()
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "guest.png")
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "host.png")
+    payload = _spec().model_dump(mode="json")
+    page = next(page for page in payload["pages"] if page["page_id"] == "quote")
+    page.update(
+        variant="A",
+        host_question=None,
+        host_question_evidence=[],
+        host_cutout=None,
+        text=text,
+        emphasis=text[:4],
+    )
+    payload["episode"]["number"] = 121
+    manifest = render_carousel(
+        spec=PodcastCarouselCopySpecV1.model_validate(payload),
+        package_root=tmp_path / "quote-bubble",
+        template_dir=DESIGN_TEMPLATE,
+        cutouts_dir=cutouts,
+        chrome=CHROME,
+    )
+    quote = next(page for page in manifest.pages if page.page_id == "quote")
+    assert quote.fit.status == "fit", quote.fit.notes
+    # 框線內側 8px 走一圈（避開右下角的尾巴）：全部是白的才算沒有字壓到邊
+    left, top, right, bottom = 62 + 18, 190 + 18, 1018 - 18, 690 - 18
+    rx, ry_top, ry_bottom = (right - left) * 0.48, (bottom - top) * 0.48, (bottom - top) * 0.44
+    with Image.open(quote.image.path).convert("RGB") as image:
+        for step in range(180, 360, 2):
+            angle = math.radians(step)
+            dx = math.cos(angle) * rx
+            x = (left + rx if dx < 0 else right - rx) + dx
+            assert (
+                min(image.getpixel((round(x), round(top + ry_top + math.sin(angle) * ry_top))))
+                > 240
+            )
+            y = bottom - ry_bottom - math.sin(angle) * ry_bottom
+            assert min(image.getpixel((round(x), round(y)))) > 240
+
+
+@pytest.mark.skipif(
+    not CHROME.is_file() or not DESIGN_TEMPLATE.is_dir(),
+    reason="system Chrome and local Design System required",
+)
+def test_title_never_ends_on_a_stray_word(tmp_path: Path):
+    """2026-12-22 傑克飛副本：hook 最後一行只剩「來？」；代理要改字才避得開。"""
+    cutouts = tmp_path / "cutouts"
+    cutouts.mkdir()
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "guest.png")
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "host.png")
+    payload = _spec().model_dump(mode="json")
+    page = next(page for page in payload["pages"] if page["role"] == "hook")
+    page.update(question="一邊上班，要怎麼把自己的事業做起來？", emphasis="一邊上班")
+    manifest = render_carousel(
+        spec=PodcastCarouselCopySpecV1.model_validate(payload),
+        package_root=tmp_path / "title-wrap",
+        template_dir=DESIGN_TEMPLATE,
+        cutouts_dir=cutouts,
+        chrome=CHROME,
+    )
+    hook = next(page for page in manifest.pages if page.role == "hook")
+    with Image.open(hook.image.path).convert("RGB") as image:
+        white = [
+            [x for x in range(1080) if min(image.getpixel((x, y))) > 240] for y in range(160, 720)
+        ]
+    lines: list[int] = []  # 每一行白字的最右邊；行與行之間是整列沒有白點
+    previous_blank = True
+    for row in white:
+        if row and previous_blank:
+            lines.append(0)
+        if row:
+            lines[-1] = max(lines[-1], row[-1])
+        previous_blank = not row
+    assert lines[-1] > max(lines) * 0.6, lines
