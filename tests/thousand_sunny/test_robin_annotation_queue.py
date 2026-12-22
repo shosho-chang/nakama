@@ -284,11 +284,11 @@ respond = async (url, init, body) => {
 };
 q.enqueueAdd('b', hl(1));
 const a = q.flush('b');
-const b = q.run('b', async () => { log.push('edit'); return true; });
+const b = q.resolve('b', 'k', null).then(() => log.push('resolve'));
 await Promise.all([a, b]);
 out(log);
 """)
-    assert r == ["send-start", "send-end", "edit"]
+    assert r == ["send-start", "send-end", "resolve"]
 
 
 @needs_node
@@ -381,6 +381,290 @@ def test_device_and_server_identify_an_item_the_same_way():
 
 
 # ---------------------------------------------------------------------------
+# 1b. 修改（ADR-072 D4、Fork B1；切片三）
+# ---------------------------------------------------------------------------
+
+# 一則註解：伺服器上的版本是 M0，這台把它改成 note。
+_EDIT_PRELUDE = r"""
+const M0 = '2026-12-21T00:00:01Z';
+function ann(note, modified) {
+  return {
+    type: 'annotation', cfi: 'epubcfi(/6/4!/4/9)', text_excerpt: 'x', note,
+    book_version_hash: 'h', created_at: M0, modified_at: modified,
+  };
+}
+const theirs = ann('別台改的', '2026-12-21T00:05:00Z');
+// 修改都回 conflict、新增照收。
+const editsConflict = (body) => body.ops.map((o) => (o.op === 'edit' ? 'conflict' : 'applied'));
+// 伺服器：edits 依 statuses 回應；conflict 附上別台的版本。
+function answer(body, statuses) {
+  return reply(200, {
+    ok: true,
+    results: body.ops.map((o, i) => {
+      const status = statuses[i];
+      return status === 'conflict' ? { status, current: theirs } : { status };
+    }),
+    annotations: { slug: 'b', items: [theirs] },
+  });
+}
+"""
+
+
+@needs_node
+def test_an_edit_goes_out_with_the_version_it_was_based_on():
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+respond = (url, init, body) => accept(body);
+q.enqueueEdit('b', M0, ann('這台改的', '2026-12-21T00:03:00Z'));
+const res = await q.flush('b');
+out({ res: res.status, remaining: res.remaining, sent: requests[0].body.ops });
+"""
+    )
+    assert r["res"] == "done" and r["remaining"] == 0
+    (op,) = r["sent"]
+    # 清單自己的欄位（id、queued_at、held）不送出去；伺服器的格式不收多餘欄位。
+    assert set(op) == {"op", "base_modified_at", "item"}
+    assert op["op"] == "edit" and op["base_modified_at"] == "2026-12-21T00:00:01Z"
+    assert op["item"]["note"] == "這台改的"
+
+
+@needs_node
+def test_edits_show_up_on_the_page_right_away():
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+const base = { slug: 'b', items: [ann('原本的', M0), hl(2)] };
+q.enqueueEdit('b', M0, ann('第一次改', '2026-12-21T00:03:00Z'));
+q.enqueueEdit('b', '2026-12-21T00:03:00Z', ann('第二次改', '2026-12-21T00:04:00Z'));
+const shown = q.overlay('b', base).items;
+// 伺服器上已經沒有那一筆（別處刪掉了）：這台寫的還是要看得到。
+const gone = q.overlay('b', { slug: 'b', items: [hl(2)] }).items;
+out({
+  shown: shown.map((it) => it.note || it.type),
+  gone: gone.map((it) => it.note || it.type),
+  untouched: base.items[0].note,
+});
+"""
+    )
+    assert r == {
+        "shown": ["第二次改", "highlight"],
+        "gone": ["highlight", "第二次改"],
+        "untouched": "原本的",
+    }
+
+
+@needs_node
+def test_an_edit_to_an_item_still_waiting_to_be_sent_is_shown_on_top_of_it():
+    """離線劃線、接著加上註解：新增與修改都排著，畫面顯示改過的那一份，只有一筆。"""
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+const h = { ...hl(9), cfi: 'epubcfi(/6/4!/4/9)', created_at: M0, modified_at: M0 };
+q.enqueueAdd('b', h);
+q.enqueueEdit('b', M0, ann('加上想法', '2026-12-21T00:03:00Z'));
+const shown = q.overlay('b', { slug: 'b', items: [] }).items;
+respond = (url, init, body) => accept(body);
+const res = await q.flush('b');
+out({
+  shown: shown.map((it) => [it.type, it.note || '']),
+  sent: requests[0].body.ops.map((o) => o.op),
+  remaining: res.remaining,
+});
+"""
+    )
+    assert r == {
+        "shown": [["annotation", "加上想法"]],
+        "sent": ["add", "edit"],  # 照順序：伺服器先接新增，再套修改
+        "remaining": 0,
+    }
+
+
+@needs_node
+@pytest.mark.parametrize("status", ["conflict", "missing"])
+def test_an_edit_changed_elsewhere_is_held_for_the_user_not_resent(status):
+    r = _run(
+        _EDIT_PRELUDE
+        + f"""
+respond = (url, init, body) => answer(body, ['{status}']);
+q.enqueueEdit('b', M0, ann('這台改的', '2026-12-21T00:03:00Z'));
+const first = await q.flush('b');
+const second = await q.flush('b');
+const shown = q.overlay('b', {{ slug: 'b', items: [theirs] }}).items.map((it) => it.note);
+out({{
+  first: [first.status, first.remaining, first.conflicts],
+  second: second.status,
+  requests: requests.length,
+  conflicts: q.conflicts('b'),
+  shown,
+}});
+"""
+    )
+    assert r["first"] == ["done", 1, 1]
+    # 擱著的不自動重送：伺服器只會再回一次 conflict，要等使用者決定。
+    assert r["second"] == "empty" and r["requests"] == 1
+    (c,) = r["conflicts"]
+    assert c["status"] == status
+    assert c["mine"]["note"] == "這台改的"
+    assert (c["current"] or {}).get("note") == ("別台改的" if status == "conflict" else None)
+    assert r["shown"] == ["這台改的"]  # 這台寫的字一直看得到，直到使用者決定
+
+
+@needs_node
+def test_two_edits_to_the_same_item_wait_on_one_decision():
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+respond = (url, init, body) => answer(body, ['conflict', 'conflict']);
+q.enqueueEdit('b', M0, ann('第一次改', '2026-12-21T00:03:00Z'));
+q.enqueueEdit('b', '2026-12-21T00:03:00Z', ann('第二次改', '2026-12-21T00:04:00Z'));
+await q.flush('b');
+out(q.conflicts('b').map((c) => [c.status, c.mine.note]));
+"""
+    )
+    assert r == [["conflict", "第二次改"]]
+
+
+@needs_node
+def test_held_edits_do_not_block_the_rest_of_the_queue():
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+respond = (url, init, body) => accept(body, editsConflict(body));
+q.enqueueEdit('b', M0, ann('這台改的', '2026-12-21T00:03:00Z'));
+await q.flush('b');
+q.enqueueAdd('b', hl(3));
+const res = await q.flush('b');
+out({ ops: requests.map((rq) => rq.body.ops.map((o) => o.op)), remaining: res.remaining });
+"""
+    )
+    assert r == {"ops": [["edit"], ["add"]], "remaining": 1}
+
+
+@needs_node
+def test_resolving_replaces_every_held_edit_with_the_users_decision():
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+respond = (url, init, body) => answer(body, editsConflict(body));
+q.enqueueEdit('b', M0, ann('第一次改', '2026-12-21T00:03:00Z'));
+q.enqueueEdit('b', '2026-12-21T00:03:00Z', ann('第二次改', '2026-12-21T00:04:00Z'));
+q.enqueueAdd('b', hl(3));
+await q.flush('b');
+const [c] = q.conflicts('b');
+const merged = ann('兩邊合起來', '2026-12-21T00:09:00Z');
+const ok = await q.resolve('b', c.key, {
+  op: 'edit', base_modified_at: c.current.modified_at, item: merged,
+});
+respond = (url, init, body) => accept(body);
+requests.length = 0;
+const res = await q.flush('b');
+out({ ok, sent: requests[0].body.ops, remaining: res.remaining, conflicts: q.conflicts('b') });
+"""
+    )
+    assert r["ok"] is True and r["remaining"] == 0 and r["conflicts"] == []
+    (op,) = r["sent"]  # 只送使用者的決定；hl(3) 第一輪已經送到了
+    assert op["base_modified_at"] == "2026-12-21T00:05:00Z"  # 以別台的版本為底
+    assert op["item"]["note"] == "兩邊合起來"
+
+
+@needs_node
+def test_keeping_the_other_version_just_drops_this_devices_edits():
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+respond = (url, init, body) => answer(body, ['conflict']);
+q.enqueueEdit('b', M0, ann('這台改的', '2026-12-21T00:03:00Z'));
+await q.flush('b');
+q.enqueueAdd('b', hl(3));       // 這一筆跟那個決定無關，要留著
+const [c] = q.conflicts('b');
+const ok = await q.resolve('b', c.key, null);
+const shown = q.overlay('b', { slug: 'b', items: [theirs] }).items.map((it) => it.note || it.type);
+out({ ok, remaining: q.count('b'), shown });
+"""
+    )
+    assert r == {"ok": True, "remaining": 1, "shown": ["別台改的", "highlight"]}
+
+
+@needs_node
+def test_an_item_deleted_elsewhere_can_be_added_back():
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+respond = (url, init, body) => answer(body, ['missing']);
+q.enqueueEdit('b', M0, ann('這台改的', '2026-12-21T00:03:00Z'));
+await q.flush('b');
+const [c] = q.conflicts('b');
+await q.resolve('b', c.key, { op: 'add', item: { ...c.mine, note: '加回去' } });
+respond = (url, init, body) => accept(body);
+requests.length = 0;
+const res = await q.flush('b');
+out({ ops: requests[0].body.ops.map((o) => [o.op, o.item.note]), remaining: res.remaining });
+"""
+    )
+    assert r == {"ops": [["add", "加回去"]], "remaining": 0}
+
+
+@needs_node
+def test_a_decision_that_cannot_be_stored_leaves_the_queue_as_it_was():
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+respond = (url, init, body) => answer(body, ['conflict']);
+q.enqueueEdit('b', M0, ann('這台改的', '2026-12-21T00:03:00Z'));
+await q.flush('b');
+const [c] = q.conflicts('b');
+quotaFull = true;
+const ok = await q.resolve('b', c.key, {
+  op: 'edit', base_modified_at: c.current.modified_at, item: ann('合併', '2026-12-21T00:09:00Z'),
+});
+quotaFull = false;
+out({ ok, conflicts: q.conflicts('b').map((x) => x.mine.note) });
+"""
+    )
+    assert r == {"ok": False, "conflicts": ["這台改的"]}
+
+
+@needs_node
+def test_an_edit_that_matches_two_items_is_kept_and_reported():
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+respond = (url, init, body) => answer(body, ['ambiguous']);
+q.enqueueEdit('b', M0, ann('這台改的', '2026-12-21T00:03:00Z'));
+const first = await q.flush('b');
+const second = await q.flush('b');
+out({ first: [first.ambiguous, first.remaining, first.conflicts], requests: requests.length });
+"""
+    )
+    # 不擱著（伺服器拒絕的原因不是別處改過，對話框幫不上忙），下一輪照樣再試。
+    assert r == {"first": [1, 1, 0], "requests": 2}
+
+
+@needs_node
+def test_the_server_accepts_the_edits_the_device_sends():
+    """裝置送出的修改，伺服器的格式收得下，而且照 ADR-072 D4 套用。"""
+    from shared.annotation_ops import AnnotationOpsRequest, apply_ops
+    from shared.schemas.annotations import AnnotationSetV3
+
+    r = _run(
+        _EDIT_PRELUDE
+        + """
+respond = (url, init, body) => accept(body);
+q.enqueueEdit('b', M0, ann('第一次改', '2026-12-21T00:03:00Z'));
+q.enqueueEdit('b', '2026-12-21T00:03:00Z', ann('第二次改', '2026-12-21T00:04:00Z'));
+await q.flush('b');
+out({ body: requests[0].body, original: ann('原本的', M0) });
+"""
+    )
+    payload = AnnotationOpsRequest.model_validate(r["body"])
+    ann_set = AnnotationSetV3.model_validate({"slug": "b", "items": [r["original"]]})
+    results, changed = apply_ops(ann_set, payload.ops)
+    assert [x.status for x in results] == ["applied", "applied"] and changed
+    assert ann_set.items[0].note == "第二次改"
+
+
+# ---------------------------------------------------------------------------
 # 2. 閱讀頁與書架頁的接線
 # ---------------------------------------------------------------------------
 
@@ -408,8 +692,7 @@ def test_reader_adds_go_through_the_queue_not_the_whole_set_save():
     """ADR-072 D5、D7：新增不再整份覆寫 —— 兩台裝置互相蓋掉劃線的根源。"""
     js = _reader()
     append = _fn(js, "function appendItem(item) {", "const rpfPending")
-    assert "annQueue.enqueueAdd(BOOK_ID, item);" in append
-    assert "persistSet(" not in append
+    assert "queueWrite(() => annQueue.enqueueAdd(BOOK_ID, item))" in append
     assert "appendItemAndPersist" not in js
     for handler, end in [
         ("async function actionHighlight()", "let noteTarget = null;"),
@@ -419,23 +702,29 @@ def test_reader_adds_go_through_the_queue_not_the_whole_set_save():
         assert "appendItem(item)" in _fn(js, handler, end), handler
 
 
-def test_whole_set_save_is_left_only_for_edits():
+def test_the_reader_never_posts_the_whole_set():
+    """ADR-072 D7（切片三）：修改也改走待送清單，閱讀器不再呼叫整份覆寫的端點。"""
+    import re
+
     js = _reader()
-    callers = [i for i in range(len(js)) if js.startswith("persistSet(", i)]
-    # 一次是定義，一次是修改既有標註（submitNoteEdit）。
-    assert len(callers) == 2
-    edit = _fn(js, "async function submitNoteEdit(note)", "function openEditModal(item)")
-    assert "return persistSet(next);" in edit
-    # 跟送出排同一條隊伍，並用識別找那一筆（送出回來會換掉 currentSet 裡的物件）。
-    assert "annQueue.run(BOOK_ID, save)" in edit
-    assert "itemKeyOf(it) === key" in edit
-    assert "it === target" not in edit
+    assert "persistSet" not in js.replace("（以前的 persistSet）", "")
+    # 標註的 URL 只剩讀取（GET .../annotations）與逐筆寫入（.../annotations/ops，在清單模組）。
+    posts = re.findall(r"/annotations`,\s*\{\s*method: 'POST'", js)
+    assert posts == []
+
+
+def test_edits_go_through_the_queue_with_the_version_they_were_based_on():
+    """ADR-072 D4：修改帶著使用者改的那一份（畫面上看到的）的 modified_at。"""
+    edit = _fn(_reader(), "async function submitNoteEdit(note)", "// ── 別處也改過的那一則")
+    assert "annQueue.enqueueEdit(BOOK_ID, target.modified_at, updated)" in edit
+    assert "queueWrite(" in edit
+    assert "annQueue.run(" not in edit
 
 
 def test_a_queue_write_failure_keeps_the_dialog_open():
     """存不進裝置（空間不夠）時回傳 false：對話框不關、草稿留著，打的字不會不見。"""
-    append = _fn(_reader(), "function appendItem(item) {", "const rpfPending")
-    failed = append.split("} catch (err) {", 1)[1]
+    write = _fn(_reader(), "function queueWrite(write) {", "function afterQueueChange()")
+    failed = write.split("} catch (err) {", 1)[1]
     assert "return false;" in failed[: failed.index("}")]
 
 
@@ -448,8 +737,10 @@ def test_reader_sends_on_open_on_reconnect_and_after_each_add():
         js, "window.addEventListener('online', async () => {", "async function fetchAnnotations()"
     )
     assert "await syncPending();" in online
-    append = _fn(js, "function appendItem(item) {", "const rpfPending")
-    assert "syncPending();" in append
+    write = _fn(js, "function queueWrite(write) {", "function afterQueueChange()")
+    assert "afterQueueChange();" in write
+    after = _fn(js, "function afterQueueChange() {", "function appendItem(item)")
+    assert "syncPending();" in after
 
 
 def test_the_server_copy_from_a_send_becomes_the_base():
@@ -482,11 +773,11 @@ def test_pending_count_sits_in_the_progress_footer():
     assert "flex-shrink: 0;" in rule  # 窄螢幕時章名先縮，這一段不被裁掉
 
 
-def test_offline_edit_message_no_longer_says_adds_must_wait():
-    """新增離線也能存了；只剩修改要等連線，訊息要說對。"""
+def test_nothing_is_refused_just_for_being_offline():
+    """切片三之後，離線時新增與修改都存在這台裝置上；不再有「連上網路再改」。"""
     js = _reader()
     assert "劃線和筆記要等連上才能存" not in js
-    assert "離線時還不能修改既有的標註，連上網路再改" in js
+    assert "離線時還不能修改既有的標註" not in js
 
 
 def test_deleting_a_book_also_drops_its_queue():
@@ -512,3 +803,91 @@ def test_an_add_that_could_not_be_stored_is_not_left_drawn_on_the_page():
         fn = _fn(js, start, end)
         failed = fn[fn.index("appendItem(item)") :]
         assert "view.deleteAnnotation({ value: item.cfi });" in failed, start
+
+
+# ---------------------------------------------------------------------------
+# 3. 別處也改過的那一則（ADR-072 Fork B1；切片三）
+# ---------------------------------------------------------------------------
+
+
+def test_the_note_dialog_has_room_for_the_other_version():
+    html = (_TEMPLATES / "book_reader.html").read_text(encoding="utf-8")
+    dialog = html[html.index('<dialog id="ann-note-modal"') :]
+    dialog = dialog[: dialog.index("</dialog>")]
+    other = dialog.index('id="ann-note-other" hidden')
+    assert dialog.index('id="ann-note-excerpt"') < other < dialog.index('id="ann-note-text"')
+    for element in ("ann-note-other-why", "ann-note-other-label", "ann-note-other-text"):
+        assert f'id="{element}"' in dialog
+    assert '<button type="button" class="ann-other-use" id="ann-note-other-use">' in dialog
+    assert 'id="ann-note-label"' in dialog
+    css = (_STATIC / "shosho" / "book_reader.css").read_text(encoding="utf-8")
+    assert "body.sho dialog.ann-dialog .ann-other {" in css
+    assert "body.sho dialog.ann-dialog .ann-other[hidden]" in css
+
+
+def test_the_dialog_shows_this_devices_text_below_the_other_version():
+    fn = _fn(_reader(), "function openConflictModal(c) {", "// 有擱著的就問")
+    assert "noteText.value = textOf(mine);" in fn
+    assert "noteOtherText.textContent = textOf(c.current)" in fn
+    assert "noteLabel.textContent = '這台裝置上寫的';" in fn
+    assert "askedConflicts.add(c.key);" in fn
+
+
+def test_held_items_are_asked_about_after_a_send_and_when_a_dialog_closes():
+    js = _reader()
+    sync = _fn(js, "async function syncPending() {", "async function actionHighlight()")
+    assert "maybeAskConflict();" in sync
+    ask = _fn(js, "function maybeAskConflict() {", "function withText(")
+    assert "document.querySelector('dialog[open]')" in ask  # 不插隊
+    assert "!askedConflicts.has(c.key)" in ask  # 取消過的這次不再自己跳出來
+    assert "for (const dialog of [noteModal, commentModal, reflectionModal])" in js
+    assert "setTimeout(maybeAskConflict, 0)" in js
+
+
+def test_editing_a_held_item_opens_the_decision_instead():
+    edit = _fn(_reader(), "function openEditModal(item) {", "function openCommentModal()")
+    head = edit[: edit.index("editingItem = item;")]
+    assert "const held = conflictFor(item);" in head and "openConflictModal(held);" in head
+
+
+def test_the_decision_is_checked_before_the_empty_text_rule():
+    """別處的版本只有螢光（沒有字）時，空白就是「改用另一個版本」，不能被擋下。"""
+    submit = _fn(_reader(), "async function submitNote() {", "function itemKeyOf(item)")
+    assert submit.index("if (resolvingConflict) return submitConflict(note);") < submit.index(
+        "if (!note) {"
+    )
+
+
+def test_saving_a_decision_replaces_the_held_edits():
+    js = _reader()
+    submit = _fn(js, "async function submitConflict(note) {", "if (noteOtherUse) {")
+    assert "applyDecision(c, null)" in submit  # 跟另一個版本一樣：不必再送
+    assert "{ op: 'add', item }" in submit  # 在別處被刪掉：加回去
+    assert "{ op: 'edit', base_modified_at: c.current.modified_at, item }" in submit
+    apply = _fn(
+        js, "async function applyDecision(c, replacement) {", "async function submitConflict("
+    )
+    assert "await annQueue.resolve(BOOK_ID, c.key, replacement);" in apply
+    assert "return false;" in apply  # 存不進裝置：對話框不關
+
+
+def test_discarding_this_devices_text_asks_first():
+    use = _fn(_reader(), "if (noteOtherUse) {", "// η.1 — open the note modal in edit mode")
+    assert use.index("window.confirm(") < use.index("applyDecision(c, null)")
+    assert "noteModal.close('discard')" in use
+
+
+def test_cancelling_a_decision_says_where_the_text_went():
+    close = _fn(_reader(), "noteModal.addEventListener('close', () => {", "// 對話框關了")
+    assert "這一則先留在這台裝置上，下次打開這本書會再問你" in close
+    assert "resolvingConflict = null;" in close
+
+
+def test_an_unfinished_decision_survives_a_reload():
+    js = _reader()
+    stash = _fn(js, "function stashOpenDraft() {", "function clearDraft()")
+    assert "kind: 'conflict', key: resolvingConflict.key" in stash
+    restore = _fn(
+        js, "function restoreDraft() {", "noteModal.addEventListener('close', clearDraft);"
+    )
+    assert "d.kind === 'conflict'" in restore and "openConflictModal(c);" in restore
