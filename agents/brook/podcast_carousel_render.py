@@ -181,9 +181,27 @@ _WORD_WRAP_SCRIPT = r"""
     "cover.headline","hook.question","point.headline","quote.text","cta.episode_topic"
   ];
   const closingMarks=/^[，。、；：？！」』）…]/,openingMarks=/[「『（]$/;
+  // 內文最後一行不要只剩一個字（「做。」「動。」）：最後幾個詞綁在一起換行。
+  // text-wrap:pretty 對中文沒有作用。
+  const keepTail=(node)=>{
+    const text=node.lastChild;
+    if(text?.nodeType!==3||!Intl.Segmenter)return;
+    const segmenter=new Intl.Segmenter("zh-Hant",{granularity:"word"});
+    let tail="";
+    for(const {segment} of [...segmenter.segment(text.data)].reverse()){
+      if(tail.length>=5)break;
+      tail=segment+tail;
+    }
+    if(tail.length>10||tail.length===text.data.length)return;
+    const span=el("span",null,tail);
+    span.style.whiteSpace="nowrap";
+    text.data=text.data.slice(0,-tail.length);
+    node.append(span);
+  };
   const wrapByWord=(item)=>{
     const node=item.node;
     if(node.dataset.fitLocked==="true"){node.style.wordBreak="";node.style.textWrap="";return}
+    if(item.region==="point.body"||item.region==="hook.bridge"){keepTail(node);return}
     if(!wordWrapRegions.includes(item.region)||!Intl.Segmenter)return;
     node.style.wordBreak="keep-all";
     if(item.region!=="cover.headline")node.style.textWrap="balance";
