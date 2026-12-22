@@ -21,12 +21,13 @@
 <body class="sho bridge-page bridge-page--scroll">
   {% from "_chassis_nav.html" import chassis_nav %}
   {{ chassis_nav(nav_active='projects') }}
-  {% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
+  {% from "_episode_bar.html" import episode_bar %}
 
   <main class="pjd-main">
   <section class="pjd-screen spr" data-spr{{ ' data-spr-unsaved' if unsaved is not none }}>
 
-    {% if not ebar %}
+    {% if ebar %}{{ episode_bar(ebar, 'pjd-crumb') }}
+    {% else %}
     <p class="pjd-crumb sho-mono"><a class="sho-lk" href="{{ back_href }}">← {{ back_label }}</a></p>
     {% endif %}
 
@@ -37,7 +38,7 @@
       <div>
         <span class="pjd-kind">FB 粉專 · 文字</span>
         <h1 class="pjd-title">FB 宣傳貼文</h1>
-        <p class="pjd-sub sho-mono">{{ episode }}</p>
+        {% if not ebar %}<p class="pjd-sub sho-mono">{{ episode }}</p>{% endif %}
       </div>
     </header>
 

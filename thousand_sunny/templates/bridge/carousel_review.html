@@ -13,10 +13,11 @@
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
 {{ chassis_nav(nav_active='projects') }}
-{% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
+{% from "_episode_bar.html" import episode_bar %}
 
 <header class="carousel-head">
   <div>
+    {{ episode_bar(ebar) }}
     <div class="sho-mono sho-mono-up">第 5 階段 · 內容製作檢查</div>
     <h1>Podcast IG 輪播卡 <span>一眼檢查整組敘事</span></h1>
   </div>

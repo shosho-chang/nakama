@@ -122,13 +122,17 @@ class TestMounted:
         importlib.reload(app_module)
         return TestClient(app_module.app)
 
-    def test_social_post_page_shows_the_bar_instead_of_the_old_back_link(self, client):
+    def test_social_post_page_puts_it_in_the_column_above_the_title(self, client):
+        """修修 2026-12-22：頂端一整條「多占了一列，又離我看的區域太遠」——搬進內容欄，
+        標題上面，跟專案頁的「← 專案」同一個寫法；標題下那行集數名跟它重複，拿掉。"""
         html = client.get(f"/bridge/social-post/{EP}").text
-        assert '<nav class="eb"' in html
-        assert "← 毛巾" in html
-        assert 'class="pjd-crumb' not in html
-        assert "等你" not in html.split('<nav class="eb"', 1)[1].split("</nav>", 1)[0]
+        crumb = '<p class="eb sho-mono pjd-crumb"><a class="sho-lk" href="/bridge/projects/'
+        assert crumb in html and "← 毛巾" in html
+        assert html.index("<main") < html.index(crumb) < html.index('<h1 class="pjd-title">')
+        assert '<p class="pjd-crumb sho-mono">' not in html  # 舊的「← 專案名」不再另外出現
+        assert '<p class="pjd-sub sho-mono">' not in html
+        assert "等你" not in html.split(crumb, 1)[1].split("</p>", 1)[0]
 
     def test_project_page_has_no_bar_its_list_is_right_there(self, client):
         html = client.get("/bridge/projects/【Pod】毛巾").text
-        assert '<nav class="eb"' not in html
+        assert 'class="eb sho-mono' not in html

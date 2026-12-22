@@ -743,21 +743,7 @@ body.sho .sho-grid-cell {
   }
 }
 
-/* ── 集數列（templates/bridge/_episode_bar.html，修修 2026-12-21）──
-   只有「← 這一集」，回專案頁。一條髮絲線收底，不包框。 */
-body.sho .eb {
-  padding: 14px 40px;
-  border-bottom: 1px solid var(--sho-line);
-  line-height: 1.6;
-}
-body.sho .eb-home {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--sho-ink);
-  text-decoration: none;
-}
-body.sho a.eb-home:hover { color: var(--sho-accent); }
-body.sho .eb a:focus-visible { outline: none; box-shadow: var(--sho-focus); }
-@media (max-width: 760px) {
-  body.sho .eb { padding: 10px 14px 12px; }
-}
+/* ── 「← 這一集」（templates/bridge/_episode_bar.html）──
+   內容欄的第一行、標題上面，跟專案頁的「← 專案」（.pjd-crumb）同一個樣子。
+   修修 2026-12-22：原本頂端一整條「多占了一列，又離我看的區域太遠」。 */
+body.sho .eb { margin: 0 0 12px; font-size: 12px; line-height: 1.6; }

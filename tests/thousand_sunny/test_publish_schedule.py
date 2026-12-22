@@ -510,11 +510,12 @@ class TestPage:
 
     def test_single_episode_has_the_episode_bar(self, client):
         html = client.get("/bridge/publish", params={"ep": EP}).text
-        assert '<nav class="eb"' in html
-        assert 'href="/bridge/projects/' in html  # ← 這一集，回專案頁
+        crumb = '<p class="eb sho-mono"><a class="sho-lk" href="/bridge/projects/'
+        assert crumb in html  # ← 這一集，回專案頁
+        assert html.index('<div class="ps-screen">') < html.index(crumb)
 
     def test_all_episodes_has_no_episode_bar(self, client):
-        assert '<nav class="eb"' not in client.get("/bridge/publish").text
+        assert 'class="eb sho-mono' not in client.get("/bridge/publish").text
 
     def test_every_row_time_opens_the_time_dialog(self, client):
         html = client.get("/bridge/publish", params={"ep": EP}).text

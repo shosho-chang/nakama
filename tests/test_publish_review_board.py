@@ -163,8 +163,10 @@ def test_cut_page_still_opens_with_the_episode_bar(env):
     """單支發布頁頂端有集數列：回這一集，以及這一集還有什麼在等你。"""
     r = env.get(f"/bridge/publish/{EP_A}/punch-L03")
     assert r.status_code == 200
-    assert '<nav class="eb"' in r.text
-    assert "← 蘇予昕" in r.text
+    crumb = '<p class="eb sho-mono"><a class="sho-lk" href="/bridge/projects/'
+    assert crumb in r.text and "← 蘇予昕" in r.text
+    # 在內容欄裡、標題上面，不是頂端另外一整條
+    assert r.text.index('<header class="pcu-head">') < r.text.index(crumb) < r.text.index("<h1>")
     assert 'id="statusTag" data-status="draft"' in r.text
     assert "還沒上傳" in r.text
 

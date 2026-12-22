@@ -13,10 +13,11 @@
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
 {{ chassis_nav(nav_active='projects') }}
-{% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
+{% from "_episode_bar.html" import episode_bar %}
 
 <header class="publish-head">
   <div>
+    {{ episode_bar(ebar) }}
     <a class="sho-lk sho-mono sho-mono-up" href="/bridge/ig-cards/{{ episode_slug }}">← stage 5 review gate</a>
     <div class="sho-mono sho-mono-up">/bridge/ig-cards/{{ episode_slug }}/publish · stage 6</div>
     <h1>發布工作台 <span>核准內容與平台 hand-off</span></h1>

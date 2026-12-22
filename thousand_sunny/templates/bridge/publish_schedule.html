@@ -58,11 +58,12 @@
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
 {{ chassis_nav(nav_active='publish') }}
-{% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
+{% from "_episode_bar.html" import episode_bar %}
 {% set show_ep = ep == 'all' %}
 
 <main class="ps-main">
 <div class="ps-screen">
+  {{ episode_bar(ebar) }}
   <div class="ps-bar">
     <nav class="ps-eps" aria-label="集數">
       <a class="ps-tab ps-tab--all" href="{{ url(ep_='all') }}"{% if ep == 'all' %} aria-current="page"{% endif %}>全部集數</a>

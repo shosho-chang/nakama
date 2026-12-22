@@ -127,8 +127,9 @@
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
 {{ chassis_nav(nav_active='projects') }}
-{% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
+{% from "_episode_bar.html" import episode_bar %}
 <main class="finished-gate">
+  {{ episode_bar(ebar) }}
   {% set revision_jobs = latest_revision.revision_jobs if latest_revision and latest_revision.revision_jobs else [] %}
   {% set revision_job = revision_jobs[0] if revision_jobs else none %}
   {% if revision_job and revision_job.status in ['needs_review', 'failed'] %}

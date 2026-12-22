@@ -12,7 +12,7 @@
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
 {{ chassis_nav(nav_active='projects') }}
-{% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
+{% from "_episode_bar.html" import episode_bar %}
 
 {#-- 2026-12-21 新版：這頁只記錄修修挑的標題與封面，打開它、按下去都不會輸出影片
      （理由見 packaging.py 的 packaging_board）。頂端亮 PROJECTS：這是某一集的其中
@@ -43,6 +43,7 @@
 {% endmacro %}
 
 <main class="page-main page-main--stack pkg-page">
+  {{ episode_bar(ebar) }}
   <h1 class="pkg-h1">標題與封面</h1>
   {% if cut_tabs %}
   <nav class="pkg-tabs" aria-label="這一集的影片">

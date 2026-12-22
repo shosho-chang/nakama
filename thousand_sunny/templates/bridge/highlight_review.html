@@ -13,9 +13,10 @@
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
 {{ chassis_nav(nav_active='projects') }}
-{% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
+{% from "_episode_bar.html" import episode_bar %}
 
 <main class="highlight-workbench">
+  {{ episode_bar(ebar) }}
   <h1 class="pick-h1">{{ '挑短片段落' if review_format == 'short' else '挑長精華段落' }}</h1>
   <nav class="pick-tabs" aria-label="長精華或短片">
     {% for value, label in [('long', '長精華'), ('short', '短片')] %}

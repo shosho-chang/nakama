@@ -114,11 +114,12 @@
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
 {{ chassis_nav(nav_active='projects') }}
-{% from "_episode_bar.html" import episode_bar %}{{ episode_bar(ebar) }}
+{% from "_episode_bar.html" import episode_bar %}
 
 <main class="pcu">
   <header class="pcu-head">
     <div>
+      {{ episode_bar(ebar) }}
       <div class="pcu-k">{% if rel.cut_id == 'full' %}完整節目{% elif rel.format == 'short' %}直式短片{% else %}長精華{% endif %} · {{ rel.cut_id }}{% if not ebar %} · {{ rel.episode }}{% endif %}</div>
       <h1>{{ t.title or rel.work_title }}</h1>
     </div>
