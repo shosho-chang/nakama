@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+{# ── FB 宣傳貼文審核頁（修修 2026-12-06）──────────────────────────────────────
+   一集的 FB 宣傳貼文：讀草稿、直接改、看自己改了哪裡、複製去貼、標記已發布。
+   左欄是貼文本身，右欄是狀態與動作（往下捲時跟著走），下面是寫之前對過的方向。
+   元件沿用 Project 頁的產出列（.pjd-who／.pjd-dl-trk／.pjd-dl-tab）與 Bridge 共用的
+   .sho-btn、dialog.action-modal；這頁自己的樣式在 bridge-social-post.css（.spr-*）。
+   資料來源見 thousand_sunny/social_post_review.py。 #}
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bridge · FB 宣傳貼文 · {{ episode }}</title>
+<script src="/static/shosho/theme.js?v={{ asset_version | default('') }}"></script>
+<link rel="stylesheet" href="/static/shosho/tokens.css?v={{ asset_version | default('') }}">
+<link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version | default('') }}">
+<link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version | default('') }}">
+<link rel="stylesheet" href="/static/shosho/bridge-projects.css?v={{ asset_version | default('') }}">
+<link rel="stylesheet" href="/static/shosho/bridge-social-post.css?v={{ asset_version | default('') }}">
+</head>
+<body class="sho bridge-page bridge-page--scroll">
+  {% from "_chassis_nav.html" import chassis_nav %}
+  {{ chassis_nav(nav_active='projects') }}
+
+  <main class="pjd-main">
+  <section class="pjd-screen spr" data-spr{{ ' data-spr-unsaved' if unsaved is not none }}>
+
+    <p class="pjd-crumb sho-mono"><a class="sho-lk" href="{{ back_href }}">← {{ back_label }}</a></p>
+
+    {% if error_msg %}<div class="pjd-toast" role="alert">⚠ {{ error_msg }}</div>{% endif %}
+    {% if saved_msg %}<div class="pjd-toast pjd-toast--ok" role="status">✓ {{ saved_msg }}</div>{% endif %}
+
+    <header class="pjd-head">
+      <div>
+        <span class="pjd-kind">FB 粉專 · 文字</span>
+        <h1 class="pjd-title">FB 宣傳貼文</h1>
+        <p class="pjd-sub sho-mono">{{ episode }}</p>
+      </div>
+    </header>
+
+    {% if row %}
+    <div class="spr-grid">
+
+      {# ── 右欄：狀態與動作 ── #}
+      <aside class="spr-rail" aria-label="狀態與動作">
+        <div class="spr-now">
+          <span class="pjd-who pjd-tone--{{ row.who }}">{{ row.who_label }}</span>
+          {% if row.action %}<span class="pjd-dl-act">{{ row.action }}</span>{% endif %}
+          {% if row.note %}<span class="pjd-dl-note">{{ row.note }}</span>{% endif %}
+          {% if published %}
+            <span class="spr-pub">{{ published.text }}
+              {%- if published.url %} · <a class="sho-lk" href="{{ published.url }}" target="_blank" rel="noopener">看貼文</a>{% endif %}</span>
+          {% endif %}
+          <span class="pjd-dl-trk" role="img" aria-label="進度：{% for s in row.stage_rows %}{{ s.name }}{{ '（完成）' if s.state == 'done' else ('（目前）' if s.state == 'cur' else '') }}{{ '、' if not loop.last }}{% endfor %}">
+            {%- for s in row.stage_rows %}<span class="pjd-st pjd-st--{{ s.state }}{{ (' pjd-tone--' ~ row.who) if s.state == 'cur' }}"><i></i><em>{{ s.name }}</em></span>{% endfor -%}
+          </span>
+        </div>
+
+        {% if draft %}
+        <dl class="spr-facts">
+          <div><dt>字數</dt><dd data-spr-chars>{{ '{:,}'.format(draft.chars) }}</dd></div>
+          <div><dt>段落</dt><dd data-spr-paras>{{ draft.paras }}</dd></div>
+          <div data-spr-missing-row{{ ' hidden' if not draft.missing }}><dt>待補</dt><dd class="spr-warn" data-spr-missing>{{ draft.missing | join('・') }}</dd></div>
+        </dl>
+
+        <div class="spr-acts">
+          {% if not published %}
+            <button class="sho-btn" type="submit" form="spr-save" data-spr-save{{ ' hidden' if unsaved is none }}>儲存</button>
+          {% endif %}
+          <button class="sho-btn{{ ' sho-btn--ghost' if unsaved is not none }}" type="button" data-spr-copy>複製全文</button>
+          {% if published %}
+            <form method="post" action="/bridge/social-post/{{ episode | urlencode }}/mark">
+              <input type="hidden" name="done" value="0">
+              <button class="sho-btn sho-btn--ghost" type="submit">取消標記</button>
+            </form>
+          {% else %}
+            <button class="sho-btn sho-btn--ghost" type="button" data-spr-publish>已發布</button>
+          {% endif %}
+        </div>
+        {% endif %}
+
+        <dl class="spr-angle">
+          {% if brief %}
+            <div><dt>主軸</dt><dd>{{ brief.chosen or '—' }}</dd></div>
+            {% if brief.ending %}<div><dt>結尾</dt><dd>{{ brief.ending }}</dd></div>{% endif %}
+          {% else %}
+            <div><dt>主軸</dt><dd class="spr-none">這集沒有對過方向</dd></div>
+          {% endif %}
+        </dl>
+      </aside>
+
+      {# ── 左欄：貼文 ── #}
+      <div class="spr-main">
+        {% if draft %}
+          <div class="pjd-dl-tabs" role="group" aria-label="草稿檢視">
+            <button type="button" class="pjd-dl-tab" data-spr-tab="draft" aria-pressed="true">草稿</button>
+            <button type="button" class="pjd-dl-tab" data-spr-tab="diff" aria-pressed="false"
+                    {{- ' disabled' if not diff.available }}>你改了哪裡
+              {%- if diff.available %} <span class="pjd-dl-c{{ ' pjd-dl-c--you' if diff.changed else ' zero' }}">{{ diff.changed }}</span>{% endif %}</button>
+          </div>
+
+          <form id="spr-save" class="spr-pane" data-spr-pane="draft" method="post"
+                action="/bridge/social-post/{{ episode | urlencode }}/save">
+            <input type="hidden" name="base_sha" value="{{ draft.sha }}">
+            <textarea class="spr-text" name="content" aria-label="FB 宣傳貼文草稿" spellcheck="false"
+                      data-spr-text{{ ' readonly' if published }}>{{ draft.text if unsaved is none else unsaved }}</textarea>
+          </form>
+
+          <div class="spr-pane spr-diff" data-spr-pane="diff" hidden>
+            {% for p in diff.paras %}
+              <p class="spr-p spr-p--{{ p.kind }}">
+                {%- for kind, text in p.segs -%}
+                  {%- if kind == 'del' %}<del>{{ text }}</del>
+                  {%- elif kind == 'ins' %}<ins>{{ text }}</ins>
+                  {%- else %}{{ text }}{% endif -%}
+                {%- endfor -%}
+              </p>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="pjd-dl-empty">還沒有草稿（repurpose/fb.md）。</p>
+        {% endif %}
+      </div>
+    </div>
+
+    {# ── 方向：寫之前對過的 brief ── #}
+    <section class="spr-brief" aria-label="方向">
+      <p class="sho-kicker"><span class="sho-kicker-n">[ 001 ]</span> 方向
+        {%- if brief and brief.date %} <span class="pjd-dl-ep">{{ brief.date }}</span>{% endif %}</p>
+      {% if brief %}
+        {% for s in brief.sections %}
+          <details class="spr-sec"{{ ' open' if s.open }}>
+            <summary><span class="spr-sec-t">{{ s.title }}</span>
+              {%- if s.count %}<span class="spr-sec-n">{{ s.count }}</span>{% endif %}<i aria-hidden="true"></i></summary>
+            <div class="spr-sec-b pjd-notes-b">{{ s.html | safe }}</div>
+          </details>
+        {% endfor %}
+        {% if brief.backups %}
+          <details class="spr-sec">
+            <summary><span class="spr-sec-t">備選角度</span><span class="spr-sec-n">{{ brief.backups | length }}</span><i aria-hidden="true"></i></summary>
+            <div class="spr-sec-b pjd-notes-b"><ul>{% for b in brief.backups %}<li>{{ b }}</li>{% endfor %}</ul></div>
+          </details>
+        {% endif %}
+      {% else %}
+        <p class="pjd-dl-empty">這集沒有對過方向（social_brief.md）。</p>
+      {% endif %}
+    </section>
+
+    {% endif %}
+
+    {% if draft and not published %}
+    <dialog class="action-modal spr-modal" data-spr-dialog aria-label="標記已發布">
+      <form method="post" action="/bridge/social-post/{{ episode | urlencode }}/mark">
+        <input type="hidden" name="done" value="1">
+        <div class="modal-header">標記已發布</div>
+        <div class="modal-body">
+          <label>貼文網址
+            <input type="text" name="url" inputmode="url" autocomplete="off" placeholder="https://www.facebook.com/…">
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-modal-secondary" data-spr-cancel>取消</button>
+          <button type="submit" class="btn-modal-primary">標記已發布</button>
+        </div>
+      </form>
+    </dialog>
+    {% endif %}
+
+  </section>
+  </main>
+
+<script>
+(function () {
+  var ZWSP = '​';
+  var HOLES = [['EP??', 'EP 編號'], ['【連結待補】', '連結']];
+  document.querySelectorAll('[data-spr]').forEach(function (root) {
+    var q = function (s) { return root.querySelector(s); };
+    var text = q('[data-spr-text]');
+
+    // 分頁：草稿／你改了哪裡
+    root.querySelectorAll('[data-spr-tab]').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        root.querySelectorAll('[data-spr-tab]').forEach(function (t) {
+          t.setAttribute('aria-pressed', t === tab ? 'true' : 'false');
+        });
+        root.querySelectorAll('[data-spr-pane]').forEach(function (p) {
+          p.hidden = p.dataset.sprPane !== tab.dataset.sprTab;
+        });
+        if (text && tab.dataset.sprTab === 'draft') fit();
+      });
+    });
+
+    if (!text) return;
+    // 存檔衝突時文字框裡是他還沒存進去的內容：一開始就算有改動
+    var saved = root.hasAttribute('data-spr-unsaved') ? null : text.value;
+    var save = q('[data-spr-save]');
+    var copy = q('[data-spr-copy]');
+
+    function fit() { text.style.height = 'auto'; text.style.height = text.scrollHeight + 2 + 'px'; }
+    function count() {
+      var v = text.value;
+      var paras = v.split('\n').filter(function (l) { var s = l.trim(); return s && s !== ZWSP; });
+      var cjk = v.match(/[一-鿿]/g);
+      var chars = q('[data-spr-chars]'), ps = q('[data-spr-paras]');
+      if (chars) chars.textContent = (cjk ? cjk.length : 0).toLocaleString('en-US');
+      if (ps) ps.textContent = paras.length;
+      var miss = HOLES.filter(function (h) { return v.indexOf(h[0]) !== -1; }).map(function (h) { return h[1]; });
+      var row = q('[data-spr-missing-row]'), cell = q('[data-spr-missing]');
+      if (row && cell) { row.hidden = !miss.length; cell.textContent = miss.join('・'); }
+      var dirty = v !== saved;
+      if (save) save.hidden = !dirty;
+      // 有沒存的修改時，主要動作讓給「儲存」
+      if (copy) copy.classList.toggle('sho-btn--ghost', dirty);
+    }
+    text.addEventListener('input', function () { fit(); count(); });
+    window.addEventListener('resize', fit);
+    fit();
+
+    // 還沒存就離開：瀏覽器自己問一次
+    window.addEventListener('beforeunload', function (e) {
+      if (save && !save.hidden && !root.dataset.sprSubmitting) { e.preventDefault(); e.returnValue = ''; }
+    });
+    var form = text.form;
+    if (form) form.addEventListener('submit', function () { root.dataset.sprSubmitting = '1'; });
+
+    if (copy) copy.addEventListener('click', function () {
+      var done = function () {
+        var label = copy.textContent;
+        copy.textContent = '已複製';
+        setTimeout(function () { copy.textContent = label; }, 1600);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text.value).then(done, function () { text.select(); document.execCommand('copy'); done(); });
+      } else { text.select(); document.execCommand('copy'); done(); }
+    });
+
+    var dialog = q('[data-spr-dialog]'), open = q('[data-spr-publish]'), cancel = q('[data-spr-cancel]');
+    if (dialog && open) {
+      open.addEventListener('click', function () { dialog.showModal(); });
+      if (cancel) cancel.addEventListener('click', function () { dialog.close(); });
+      dialog.addEventListener('click', function (e) { if (e.target === dialog) dialog.close(); });
+    }
+  });
+})();
+</script>
+</body>
+</html>

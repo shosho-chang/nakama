@@ -186,8 +186,8 @@ Orchestrator 必須平行 dispatch 三個互相隔離、不能讀彼此輸出的
 }
 ```
 
-`editorial_master_lineage` 是 mining-input 排除診斷欄位 `status`／`srt_path`／`elapsed_sec` 後的完整
-identity object；不得刪欄、自行重建，也不得把 `elapsed_sec` 這類執行耗時混入 identity。
+`editorial_master_lineage` 是 mining-input 排除 `status`／`srt_path`／`media_path`／`elapsed_sec` 後的完整
+identity object（2026-12-04 毛巾集：三個 miner 都把 `media_path` 帶進去，`--merge-miners` 報 lineage drift）；不得刪欄、自行重建，也不得把 `elapsed_sec` 這類執行耗時混入 identity。
 `source_srt_sha256` raw exact copy 其中的 `master_srt_sha256`。ID 固定以 miner role 開頭，避免
 跨 worker 撞名。`head_trim` 是 cue 內要去除的秒數或 `null`，不是文字。
 
@@ -253,8 +253,11 @@ Validate 成功後才 dispatch；每個 reviewer 必須 blind，不能讀其他 
 | 阿哲 | `review_azhe.long.json` / `review_azhe.short.json` | `{"persona":"azhe","source_sha256":"<該格式 digest>","scores":[{"id":"story-L01","total":0,"rationale":"..."}]}` |
 | 凱文 | `review_kevin.long.json` / `review_kevin.short.json` | 同上，`persona` 換 `kevin` |
 | 淑芬 | `review_shufen.long.json` / `review_shufen.short.json` | 同上，`persona` 換 `shufen` |
-| brand lens | `lens_brand.long.json` / `lens_brand.short.json` | `{"lens":"brand","source_sha256":"...","findings":[{"id":"...","severity":"veto|caution|","issue":"...","mitigation":"..."}]}` |
 | Renee lens | `lens_renee.long.json`（**短片不需要**） | `{"lens":"renee","source_sha256":"...","findings":[{"id":"story-L01","hook_risk":"...","retention_risk":"...","boundary_action":"..."}]}` |
+
+**沒有品牌 lens**：長片派 4 個（阿哲／凱文／淑芬＋Renee），短片派 3 個。修修 2026-10-07 拿掉品牌評審：
+「我既然敢把整個訪談放上去，就代表說整段都沒有問題。」整集訪談本來就完整公開，從裡面切出來的
+精華再做品牌審查不增加任何東西。不要派、不要寫 `lens_brand.*.json`；舊集留著的那幾份 gate 不讀。
 
 ⚠️ **`source_sha256` 綁的是「該格式候選的切片」，不是整個 `candidates.json`。** 用指令拿，不要手算：
 
@@ -273,7 +276,8 @@ Persona `total` 必須 finite 0–100；舊 gate 的三份 scoring file IDs 必�
 作廢並 blind rerun 該 reviewer，不能局部補分。
 
 Shortlist ranking 由既有 code 計算三人中位數；同 variant group 只有最高分佔 rank，其他仍列出；
-Renee 不計分。只有四份 review outputs 都驗證通過才可進下一步。
+Renee 不計分。只有四份 review outputs 都驗證通過才可進下一步（長片：三位 persona＋Renee；
+短片沒有 Renee，三位 persona 即可）。
 
 Persona dispatch 仍是 orchestrator-owned subscription subagent stage；`run_cut_shortlist.py` 是 strict
 review gate，會拒絕缺檔、stale `source_sha256`、partial/extra/duplicate candidate coverage 與 non-finite
@@ -286,7 +290,7 @@ scores。無法產生 exact review outputs 時回報 `HIGHLIGHT_PERSONA_REVIEW_N
 E:\nakama\.venv-v2\Scripts\python.exe scripts\run_cut_shortlist.py "<episode>" --format long
 ```
 
-命令成功產出候選表後才停下，把完整表交給修修選 IDs；此時 `winners.json` 必須仍不存在或維持前一個
+命令成功產出候選表後才停下，把 Vault 選段報告的路徑交給修修選 IDs（表只寫 Vault，不寫 episode 資料夾）；此時 `winners.json` 必須仍不存在或維持前一個
 已知選擇，不得自動 top 3。收到明確 IDs 後才執行：
 
 ```powershell
@@ -301,16 +305,19 @@ LLM 用量最大的一塊；把 HITL 移到**排完之後、製作之前**幾乎
 料在 panel 跑完時就已經齊了。
 
 - 表上有：排名 / id / variant 群組 / 中位數 / 三位分數 / 長度 / 主題，
-  外加每支的 hook 與 lens 細節。同群組落選的 variant **照常列出**（標「同群組落選」），
+  外加每支的 hook。同群組落選的 variant **照常列出**（標「同群組落選」），
   修修可以指名要那個切法
+- 長片與短片挑到同一段沒關係（修修 2026-10-07：「我不在乎長精華跟短精華有沒有重疊」），
+  不要替他把跟長片重疊的短片排除或降級
 - 幾支都可以（預設 3 支）。修修欽點超過預設數量是原始需求，`--pick` 給幾個就寫幾個，
   順序＝rank
 - `winners.json` 只由本 script 寫（schema 由它保證）；既有的 `excluded_group` 保留
 
 ## Explicit legacy forensic inputs（不是 production default）
 
-ADR-056 Formal Subtitle V2 的 projection handoff、`--degraded-release-handoff` 與 `--legacy-v1` 只可在
-使用者明確要求調查歷史 artifact 時使用；不得出現在 fresh episode 的 commands，也不得 silent fallback。
+`--degraded-release-handoff` 與 `--legacy-v1` 只可在使用者明確要求調查歷史 artifact 時使用；不得出現在
+fresh episode 的 commands，也不得 silent fallback。ADR-056 Formal Subtitle V2 的 projection handoff
+（`--projection-id` 等）已於 2026-11-13 隨舊 V2 程式移除，不再是可用的輸入。
 
 ## Step 2.5 — 邊界打磨（物化前，必做）
 
@@ -378,67 +385,21 @@ guest cue/card start 43.0 秒、card end 48.2 秒。
 不需新增視覺模板或一般 human gate。實際 production 順序固定為 camera/Timeline director →
 Director skill → DP skill → same-Director second-pass semantic audit → materializer → titles。
 
-## Step 3.2 — Podcast Highlight visual production truth（ADR-065）
-
-這是 Podcast derivative 的 mandatory adapter；不要拿 standalone Video Production Line 的
-`data/script_video/<ep>/storyboard.yaml` 代打。每個 cut 的 truth root 是：
-
-```text
-<episode>/highlights/visual-pipeline/<id>/
-  PENDING.json
-  CURRENT.json
-  revisions/<revision-id>/
-    DIRECTOR-WORK.json       podcast-highlight-visual-work-packet-v1
-    DIRECTOR-PLAN.json       podcast-highlight-director-plan-v1
-    DP-FULFILLMENT.json      podcast-highlight-dp-fulfillment-v1
-    SEMANTIC-AUDIT.json      podcast-highlight-visual-semantic-audit-v1
-```
+## Step 3.2 — 長片視覺製作 → ADR-066（`longform-cut`）
 
 `run_short_director.py` = camera/Timeline director，**不代表 `brook-director` skill** execution。
-它完成機位與 derived Timeline 後，deterministic runtime 才能以 Editorial Master、winner/materialization
-lineage與 preflight綁定的 exact tight SRT建立 work packet；agent不得自行找 mtime latest。接著由 subscription agent完整讀 `brook-director` skill產
-Director plan；另一個 agent完整讀 `brook-dp` skill履約；再把 fulfillment交回**同一個 Director worker**做
-exact event coverage與語意 audit（Director identity相同、DP identity不同）。普通 `awaiting_director`／`awaiting_dp`／
-`awaiting_semantic_audit` 是 agent-owned next work，只有 ambiguity 才是 HITL。
-
-`DIRECTOR-WORK.candidate.sections` 是上游完整論述地圖。Director 必須先讀它，再讀 tight SRT 校正原句錨點；
-transition event 以 `transition_before=true` 為候選，不是硬性全收。Director 的責任是決定畫面與精確落點，
-不是從零重做整支長 Highlight 的章節分析。
-
-只有 fresh status `ready_to_materialize` 才能把 validated selection轉成 canonical broll recipe。
-`run_short_broll.py` = materializer，**不代表 `brook-dp` skill** execution；它不得自行找素材、猜 intent、
-或用 legacy receipt補過。缺少／stale／invalid 任一 receipt fail closed；既有 `_broll.json` 或素材數量
-達標都不是旁路授權。`run_short_titles.py` = materializer，也只能 consume DP產的 title implementation。
-Contract涵蓋所有 content visuals：Stock／Hero／keyword／quote／chapter／card；結構性 badge／camera correction／guest namecard
-維持各自 deterministic contract。Bridge finished review只展示 fresh receipt
-lineage，不新增正常人類 gate。
-
-> ⛔ **已停用（ADR-066）**：`podcast_highlight_visual_orchestrator.py` 屬 ADR-065 revision-scoped
-> visual DAG，已被 Finished Cut Production 取代。long 的唯一生產路線是
-> `scripts/run_finished_cut_production.py`。下面的指令保留供讀舊 receipt 對照，不要執行。
-
-Codex production route的 exact command（base不帶 request；Save Draft/reject必帶 job內 immutable request）是：
-
-```powershell
-E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_highlight_visual_orchestrator.py "<episode>" `
-  --cut-id <id> [--revision-request "<episode-local immutable request.json>"]
-E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_highlight_visual_pipeline.py status "<episode>" --cut-id <id>
-E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_highlight_visual_pipeline.py verify "<episode>" --cut-id <id>
-```
-
-Orchestrator固定執行 `init → Director proposal/accept-director → 不同 DP proposal/accept-dp →
-resume同一 Director session做 audit/accept-audit → verify`。Claude Code route也必須依同序 dispatch兩個隔離
-subagents，audit回到原 Director handle；accept commands需使用 host觀察到的 worker/execution/session identity，
-不可信任 proposal自報。Exact accept flags見 `brook-director`／`brook-dp`。`accept-audit`成功才切 CURRENT；
-新 PENDING crash/invalid保留上一 CURRENT，同 immutable request retry只 resume同 revision。
+長片的 Director／DP／視覺審查／物化唯一路線是 ADR-066
+`run_finished_cut_production.py --semantic-worker handoff`，實跑手冊見 `longform-cut` skill
+「ADR-066 實跑手冊」。ADR-065 的 revision-scoped visual DAG（`podcast_highlight_visual_orchestrator.py`）
+已停用，本節舊原文移到 `docs/archive/2026-11-14-adr-065-skill-sections.md`，只供讀舊 receipt 對照。
 
 ## Step 4 — 標題（長短片分流，修修 2026-07-26 二修裁決；ADR-054 D4/D13/D16）
 
 **miner 給的標題只是工作代號**（timeline 命名、報告索引用），**不是發布標題**。
 
 **執行權歸屬（ADR-054 D16①，packaging 段已上線）**：標題發想由 **packaging 段**
-（podcast-pipeline 末段）執行——長片走 `title-brainstorm --batch` 完整 7 步（深度
-不可簡化 — D13）、短片 LLM 直出不跑 panel（D4）、產物單一落點 `packages.json`。
+（podcast-pipeline 末段）執行——長片走 `title-brainstorm --batch` 完整 5 步（主張優先；
+2026-12-04 起不跑 persona panel，D13 修訂）、短片 LLM 直出（D4）、產物單一落點 `packages.json`。
 本 skill **不跑 title-brainstorm、不重跑**；miner 只產工作代號。長短片分流的完整
 規則與理由見 `podcast-pipeline` SKILL.md「Packaging 末段」與 ADR-054 D4/D13。
 
@@ -476,8 +437,8 @@ critical 必修才能交付。修法：`line_moves_*.json` 支援三種操作—
 負責（開採出的長片 winners 也在這裡產生）；長片的緊湊化/導播/視覺語彙/
 SFX/QC 全部見 `.claude/skills/longform-cut/SKILL.md`。
 
-新交接由上方 Stage 5 orchestrator 的 mutable state 與 targeted visual review 管理。舊 ADR-065 chain
-只在明確採用 legacy adapter 時由該 adapter 自己處理，不是 orchestrator 的 outer gate。
+長片的語意製作走 ADR-066 Finished Cut Production（見 `longform-cut`「ADR-066 實跑手冊」）；
+上方停用的 Stage 5 orchestrator 與 ADR-065 chain 都不是現行路線。
 
 Script 層部分共用 `run_short_*.py`（`FORMAT_*` 參數表：`short` 欄／`long` 欄）
 ——改共用 script 時兩線測試都要跑。短片線自己的入口是 `run_shortform_*.py`

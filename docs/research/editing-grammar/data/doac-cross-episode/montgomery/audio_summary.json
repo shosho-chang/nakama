@@ -1,0 +1,2361 @@
+{
+ "episode": "doac-20261126-ryan-montgomery",
+ "segments": {
+  "cold_open_end": 121.0,
+  "host_ask_end": 147.417,
+  "source": "triage: host ask from #96, main from #102"
+ },
+ "ads": [
+  [
+   2887,
+   3016
+  ],
+  [
+   4323,
+   4439
+  ]
+ ],
+ "music_by_segment": {
+  "cold_open": {
+   "beds": 7,
+   "sec": 95.4,
+   "music_under_speech_db_median": -29.6,
+   "speech_db_median": -14.0,
+   "duck_db": 15.6
+  },
+  "host_ask+intro": {
+   "beds": 1,
+   "sec": 5.0,
+   "music_under_speech_db_median": -33.6,
+   "speech_db_median": -16.0,
+   "duck_db": 17.6
+  }
+ },
+ "music_beds": [
+  [
+   0.08,
+   12.8,
+   -31.8
+  ],
+  [
+   16.34,
+   27.2,
+   -26.9
+  ],
+  [
+   30.42,
+   43.84,
+   -33.1
+  ],
+  [
+   45.14,
+   89.78,
+   -27.7
+  ],
+  [
+   92.98,
+   95.54,
+   -31.2
+  ],
+  [
+   98.1,
+   101.3,
+   -29.4
+  ],
+  [
+   109.3,
+   117.3,
+   -25.6
+  ],
+  [
+   143.82,
+   148.78,
+   -20.1
+  ]
+ ],
+ "loud_nonvocal_events_by_segment": {
+  "cold_open": 86,
+  "host_ask+intro": 9,
+  "main": 45,
+  "ads": 11
+ },
+ "loud_nonvocal_events": [
+  {
+   "t": 0.06,
+   "seg": "cold_open",
+   "level_db": -30.2,
+   "top": [
+    [
+     "Music",
+     0.54
+    ],
+    [
+     "Speech",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 0.92,
+   "seg": "cold_open",
+   "level_db": -28.0,
+   "top": [
+    [
+     "Music",
+     0.54
+    ],
+    [
+     "Throbbing",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 1.34,
+   "seg": "cold_open",
+   "level_db": -24.2,
+   "top": [
+    [
+     "Music",
+     0.49
+    ],
+    [
+     "Throbbing",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 1.76,
+   "seg": "cold_open",
+   "level_db": -21.2,
+   "top": [
+    [
+     "Music",
+     0.5
+    ],
+    [
+     "Throbbing",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 2.18,
+   "seg": "cold_open",
+   "level_db": -19.1,
+   "top": [
+    [
+     "Music",
+     0.5
+    ],
+    [
+     "Throbbing",
+     0.06
+    ]
+   ]
+  },
+  {
+   "t": 2.62,
+   "seg": "cold_open",
+   "level_db": -19.4,
+   "top": [
+    [
+     "Music",
+     0.55
+    ],
+    [
+     "Throbbing",
+     0.06
+    ]
+   ]
+  },
+  {
+   "t": 3.04,
+   "seg": "cold_open",
+   "level_db": -21.0,
+   "top": [
+    [
+     "Music",
+     0.6
+    ],
+    [
+     "Electronic music",
+     0.05
+    ]
+   ]
+  },
+  {
+   "t": 3.46,
+   "seg": "cold_open",
+   "level_db": -18.9,
+   "top": [
+    [
+     "Music",
+     0.6
+    ],
+    [
+     "Electronic music",
+     0.07
+    ]
+   ]
+  },
+  {
+   "t": 3.9,
+   "seg": "cold_open",
+   "level_db": -23.7,
+   "top": [
+    [
+     "Music",
+     0.58
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 4.32,
+   "seg": "cold_open",
+   "level_db": -22.1,
+   "top": [
+    [
+     "Music",
+     0.54
+    ],
+    [
+     "Throbbing",
+     0.12
+    ]
+   ]
+  },
+  {
+   "t": 4.76,
+   "seg": "cold_open",
+   "level_db": -18.8,
+   "top": [
+    [
+     "Music",
+     0.48
+    ],
+    [
+     "Throbbing",
+     0.14
+    ]
+   ]
+  },
+  {
+   "t": 5.18,
+   "seg": "cold_open",
+   "level_db": -21.3,
+   "top": [
+    [
+     "Music",
+     0.38
+    ],
+    [
+     "Throbbing",
+     0.14
+    ]
+   ]
+  },
+  {
+   "t": 5.6,
+   "seg": "cold_open",
+   "level_db": -19.6,
+   "top": [
+    [
+     "Music",
+     0.39
+    ],
+    [
+     "Throbbing",
+     0.14
+    ]
+   ]
+  },
+  {
+   "t": 6.48,
+   "seg": "cold_open",
+   "level_db": -20.0,
+   "top": [
+    [
+     "Music",
+     0.53
+    ],
+    [
+     "Throbbing",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 6.9,
+   "seg": "cold_open",
+   "level_db": -21.2,
+   "top": [
+    [
+     "Music",
+     0.6
+    ],
+    [
+     "Electronic music",
+     0.07
+    ]
+   ]
+  },
+  {
+   "t": 7.76,
+   "seg": "cold_open",
+   "level_db": -17.6,
+   "top": [
+    [
+     "Music",
+     0.61
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 8.2,
+   "seg": "cold_open",
+   "level_db": -17.0,
+   "top": [
+    [
+     "Music",
+     0.58
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 9.5,
+   "seg": "cold_open",
+   "level_db": -26.8,
+   "top": [
+    [
+     "Music",
+     0.36
+    ],
+    [
+     "Computer keyboard",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 9.9,
+   "seg": "cold_open",
+   "level_db": -24.7,
+   "top": [
+    [
+     "Music",
+     0.37
+    ],
+    [
+     "Patter",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 10.76,
+   "seg": "cold_open",
+   "level_db": -22.5,
+   "top": [
+    [
+     "Music",
+     0.55
+    ],
+    [
+     "Patter",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 11.8,
+   "seg": "cold_open",
+   "level_db": -23.7,
+   "top": [
+    [
+     "Music",
+     0.57
+    ],
+    [
+     "Speech",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 12.9,
+   "seg": "cold_open",
+   "level_db": -23.0,
+   "top": [
+    [
+     "Music",
+     0.16
+    ],
+    [
+     "Animal",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 13.9,
+   "seg": "cold_open",
+   "level_db": -24.5,
+   "top": [
+    [
+     "Music",
+     0.19
+    ],
+    [
+     "Horse",
+     0.07
+    ]
+   ]
+  },
+  {
+   "t": 15.28,
+   "seg": "cold_open",
+   "level_db": -35.1,
+   "top": [
+    [
+     "Music",
+     0.02
+    ],
+    [
+     "Speech",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 16.5,
+   "seg": "cold_open",
+   "level_db": -16.8,
+   "top": [
+    [
+     "Music",
+     0.64
+    ],
+    [
+     "Electronic music",
+     0.15
+    ]
+   ]
+  },
+  {
+   "t": 16.94,
+   "seg": "cold_open",
+   "level_db": -17.7,
+   "top": [
+    [
+     "Music",
+     0.65
+    ],
+    [
+     "Electronic music",
+     0.16
+    ]
+   ]
+  },
+  {
+   "t": 17.96,
+   "seg": "cold_open",
+   "level_db": -20.5,
+   "top": [
+    [
+     "Music",
+     0.61
+    ],
+    [
+     "Electronic music",
+     0.13
+    ]
+   ]
+  },
+  {
+   "t": 18.38,
+   "seg": "cold_open",
+   "level_db": -21.2,
+   "top": [
+    [
+     "Music",
+     0.62
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 18.82,
+   "seg": "cold_open",
+   "level_db": -25.0,
+   "top": [
+    [
+     "Music",
+     0.65
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 19.24,
+   "seg": "cold_open",
+   "level_db": -21.4,
+   "top": [
+    [
+     "Music",
+     0.66
+    ],
+    [
+     "Electronic music",
+     0.13
+    ]
+   ]
+  },
+  {
+   "t": 19.66,
+   "seg": "cold_open",
+   "level_db": -24.4,
+   "top": [
+    [
+     "Music",
+     0.67
+    ],
+    [
+     "Electronic music",
+     0.16
+    ]
+   ]
+  },
+  {
+   "t": 20.08,
+   "seg": "cold_open",
+   "level_db": -21.1,
+   "top": [
+    [
+     "Music",
+     0.67
+    ],
+    [
+     "Electronic music",
+     0.17
+    ]
+   ]
+  },
+  {
+   "t": 20.52,
+   "seg": "cold_open",
+   "level_db": -21.5,
+   "top": [
+    [
+     "Music",
+     0.67
+    ],
+    [
+     "Electronic music",
+     0.17
+    ]
+   ]
+  },
+  {
+   "t": 20.94,
+   "seg": "cold_open",
+   "level_db": -18.7,
+   "top": [
+    [
+     "Music",
+     0.67
+    ],
+    [
+     "Electronic music",
+     0.15
+    ]
+   ]
+  },
+  {
+   "t": 21.38,
+   "seg": "cold_open",
+   "level_db": -21.5,
+   "top": [
+    [
+     "Music",
+     0.61
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 21.8,
+   "seg": "cold_open",
+   "level_db": -21.3,
+   "top": [
+    [
+     "Music",
+     0.27
+    ],
+    [
+     "Speech",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 22.22,
+   "seg": "cold_open",
+   "level_db": -19.1,
+   "top": [
+    [
+     "Music",
+     0.38
+    ],
+    [
+     "Speech",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 23.38,
+   "seg": "cold_open",
+   "level_db": -18.7,
+   "top": [
+    [
+     "Music",
+     0.36
+    ],
+    [
+     "Single-lens reflex camera",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 24.22,
+   "seg": "cold_open",
+   "level_db": -19.8,
+   "top": [
+    [
+     "Music",
+     0.61
+    ],
+    [
+     "Electronic music",
+     0.06
+    ]
+   ]
+  },
+  {
+   "t": 24.82,
+   "seg": "cold_open",
+   "level_db": -22.1,
+   "top": [
+    [
+     "Music",
+     0.61
+    ],
+    [
+     "Electronic music",
+     0.06
+    ]
+   ]
+  },
+  {
+   "t": 25.24,
+   "seg": "cold_open",
+   "level_db": -20.2,
+   "top": [
+    [
+     "Music",
+     0.57
+    ],
+    [
+     "Electronic music",
+     0.05
+    ]
+   ]
+  },
+  {
+   "t": 26.08,
+   "seg": "cold_open",
+   "level_db": -20.9,
+   "top": [
+    [
+     "Music",
+     0.45
+    ],
+    [
+     "Electronic music",
+     0.06
+    ]
+   ]
+  },
+  {
+   "t": 26.52,
+   "seg": "cold_open",
+   "level_db": -17.8,
+   "top": [
+    [
+     "Music",
+     0.39
+    ],
+    [
+     "Electronic music",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 26.94,
+   "seg": "cold_open",
+   "level_db": -16.1,
+   "top": [
+    [
+     "Music",
+     0.33
+    ],
+    [
+     "Steam whistle",
+     0.17
+    ]
+   ]
+  },
+  {
+   "t": 27.82,
+   "seg": "cold_open",
+   "level_db": -13.3,
+   "top": [
+    [
+     "Steam whistle",
+     0.17
+    ],
+    [
+     "Whistle",
+     0.12
+    ]
+   ]
+  },
+  {
+   "t": 30.2,
+   "seg": "cold_open",
+   "level_db": -22.4,
+   "top": [
+    [
+     "Music",
+     0.47
+    ],
+    [
+     "Speech",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 31.72,
+   "seg": "cold_open",
+   "level_db": -16.8,
+   "top": [
+    [
+     "Music",
+     0.47
+    ],
+    [
+     "Throbbing",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 33.98,
+   "seg": "cold_open",
+   "level_db": -17.1,
+   "top": [
+    [
+     "Music",
+     0.69
+    ],
+    [
+     "Electronic music",
+     0.17
+    ]
+   ]
+  },
+  {
+   "t": 38.26,
+   "seg": "cold_open",
+   "level_db": -35.3,
+   "top": [
+    [
+     "Music",
+     0.44
+    ],
+    [
+     "Speech",
+     0.21
+    ]
+   ]
+  },
+  {
+   "t": 38.96,
+   "seg": "cold_open",
+   "level_db": -36.0,
+   "top": [
+    [
+     "Music",
+     0.44
+    ],
+    [
+     "Speech",
+     0.08
+    ]
+   ]
+  },
+  {
+   "t": 39.4,
+   "seg": "cold_open",
+   "level_db": -31.8,
+   "top": [
+    [
+     "Music",
+     0.42
+    ],
+    [
+     "Television",
+     0.05
+    ]
+   ]
+  },
+  {
+   "t": 40.0,
+   "seg": "cold_open",
+   "level_db": -32.0,
+   "top": [
+    [
+     "Music",
+     0.46
+    ],
+    [
+     "Speech",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 41.34,
+   "seg": "cold_open",
+   "level_db": -31.7,
+   "top": [
+    [
+     "Music",
+     0.52
+    ],
+    [
+     "Speech",
+     0.11
+    ]
+   ]
+  },
+  {
+   "t": 42.84,
+   "seg": "cold_open",
+   "level_db": -30.9,
+   "top": [
+    [
+     "Music",
+     0.45
+    ],
+    [
+     "Speech",
+     0.06
+    ]
+   ]
+  },
+  {
+   "t": 43.32,
+   "seg": "cold_open",
+   "level_db": -31.4,
+   "top": [
+    [
+     "Music",
+     0.38
+    ],
+    [
+     "Television",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 44.84,
+   "seg": "cold_open",
+   "level_db": -31.7,
+   "top": [
+    [
+     "Music",
+     0.33
+    ],
+    [
+     "Electronic music",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 45.42,
+   "seg": "cold_open",
+   "level_db": -16.2,
+   "top": [
+    [
+     "Music",
+     0.58
+    ],
+    [
+     "Electronic music",
+     0.05
+    ]
+   ]
+  },
+  {
+   "t": 46.0,
+   "seg": "cold_open",
+   "level_db": -17.8,
+   "top": [
+    [
+     "Music",
+     0.63
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 47.9,
+   "seg": "cold_open",
+   "level_db": -16.9,
+   "top": [
+    [
+     "Music",
+     0.57
+    ],
+    [
+     "Electronic music",
+     0.11
+    ]
+   ]
+  },
+  {
+   "t": 50.24,
+   "seg": "cold_open",
+   "level_db": -17.1,
+   "top": [
+    [
+     "Music",
+     0.57
+    ],
+    [
+     "Electronic music",
+     0.16
+    ]
+   ]
+  },
+  {
+   "t": 52.1,
+   "seg": "cold_open",
+   "level_db": -16.3,
+   "top": [
+    [
+     "Music",
+     0.44
+    ],
+    [
+     "Electronic music",
+     0.07
+    ]
+   ]
+  },
+  {
+   "t": 52.64,
+   "seg": "cold_open",
+   "level_db": -16.8,
+   "top": [
+    [
+     "Music",
+     0.49
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 55.12,
+   "seg": "cold_open",
+   "level_db": -18.9,
+   "top": [
+    [
+     "Music",
+     0.62
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 55.74,
+   "seg": "cold_open",
+   "level_db": -16.5,
+   "top": [
+    [
+     "Music",
+     0.62
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 56.94,
+   "seg": "cold_open",
+   "level_db": -17.5,
+   "top": [
+    [
+     "Music",
+     0.63
+    ],
+    [
+     "Electronic music",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 59.36,
+   "seg": "cold_open",
+   "level_db": -18.3,
+   "top": [
+    [
+     "Music",
+     0.53
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 59.98,
+   "seg": "cold_open",
+   "level_db": -15.8,
+   "top": [
+    [
+     "Music",
+     0.57
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 60.52,
+   "seg": "cold_open",
+   "level_db": -18.4,
+   "top": [
+    [
+     "Music",
+     0.63
+    ],
+    [
+     "Scratching (performance technique)",
+     0.07
+    ]
+   ]
+  },
+  {
+   "t": 61.2,
+   "seg": "cold_open",
+   "level_db": -19.3,
+   "top": [
+    [
+     "Music",
+     0.63
+    ],
+    [
+     "Scratching (performance technique)",
+     0.07
+    ]
+   ]
+  },
+  {
+   "t": 64.12,
+   "seg": "cold_open",
+   "level_db": -17.3,
+   "top": [
+    [
+     "Music",
+     0.61
+    ],
+    [
+     "Electronic music",
+     0.08
+    ]
+   ]
+  },
+  {
+   "t": 64.76,
+   "seg": "cold_open",
+   "level_db": -17.4,
+   "top": [
+    [
+     "Music",
+     0.61
+    ],
+    [
+     "Electronic music",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 65.32,
+   "seg": "cold_open",
+   "level_db": -15.8,
+   "top": [
+    [
+     "Music",
+     0.59
+    ],
+    [
+     "Electronic music",
+     0.12
+    ]
+   ]
+  },
+  {
+   "t": 66.74,
+   "seg": "cold_open",
+   "level_db": -15.4,
+   "top": [
+    [
+     "Music",
+     0.62
+    ],
+    [
+     "Electronic music",
+     0.09
+    ]
+   ]
+  },
+  {
+   "t": 76.08,
+   "seg": "cold_open",
+   "level_db": -16.4,
+   "top": [
+    [
+     "Music",
+     0.47
+    ],
+    [
+     "Flute",
+     0.07
+    ]
+   ]
+  },
+  {
+   "t": 78.72,
+   "seg": "cold_open",
+   "level_db": -28.8,
+   "top": [
+    [
+     "Music",
+     0.53
+    ],
+    [
+     "Speech",
+     0.06
+    ]
+   ]
+  },
+  {
+   "t": 79.54,
+   "seg": "cold_open",
+   "level_db": -29.1,
+   "top": [
+    [
+     "Music",
+     0.64
+    ],
+    [
+     "Speech",
+     0.07
+    ]
+   ]
+  },
+  {
+   "t": 80.32,
+   "seg": "cold_open",
+   "level_db": -27.4,
+   "top": [
+    [
+     "Music",
+     0.63
+    ],
+    [
+     "Speech",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 82.96,
+   "seg": "cold_open",
+   "level_db": -25.6,
+   "top": [
+    [
+     "Music",
+     0.62
+    ],
+    [
+     "Speech",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 83.88,
+   "seg": "cold_open",
+   "level_db": -26.8,
+   "top": [
+    [
+     "Music",
+     0.58
+    ],
+    [
+     "Speech",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 89.5,
+   "seg": "cold_open",
+   "level_db": -15.3,
+   "top": [
+    [
+     "Music",
+     0.29
+    ],
+    [
+     "Singing bowl",
+     0.08
+    ]
+   ]
+  },
+  {
+   "t": 98.96,
+   "seg": "cold_open",
+   "level_db": -24.1,
+   "top": [
+    [
+     "Music",
+     0.36
+    ],
+    [
+     "Singing bowl",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 103.86,
+   "seg": "cold_open",
+   "level_db": -25.7,
+   "top": [
+    [
+     "Music",
+     0.33
+    ],
+    [
+     "Singing bowl",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 104.62,
+   "seg": "cold_open",
+   "level_db": -17.7,
+   "top": [
+    [
+     "Music",
+     0.36
+    ],
+    [
+     "Rain",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 113.92,
+   "seg": "cold_open",
+   "level_db": -21.8,
+   "top": [
+    [
+     "Music",
+     0.49
+    ],
+    [
+     "New-age music",
+     0.05
+    ]
+   ]
+  },
+  {
+   "t": 119.28,
+   "seg": "cold_open",
+   "level_db": -17.5,
+   "top": [
+    [
+     "Music",
+     0.11
+    ],
+    [
+     "Electronic music",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 120.02,
+   "seg": "cold_open",
+   "level_db": -17.5,
+   "top": [
+    [
+     "Music",
+     0.46
+    ],
+    [
+     "Scary music",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 121.18,
+   "seg": "host_ask+intro",
+   "level_db": -14.9,
+   "top": [
+    [
+     "Music",
+     0.27
+    ],
+    [
+     "Whoosh, swoosh, swish",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 143.8,
+   "seg": "host_ask+intro",
+   "level_db": -9.3,
+   "top": [
+    [
+     "Music",
+     0.61
+    ],
+    [
+     "Electronic music",
+     0.11
+    ]
+   ]
+  },
+  {
+   "t": 144.5,
+   "seg": "host_ask+intro",
+   "level_db": -10.2,
+   "top": [
+    [
+     "Music",
+     0.6
+    ],
+    [
+     "Electronic music",
+     0.12
+    ]
+   ]
+  },
+  {
+   "t": 145.44,
+   "seg": "host_ask+intro",
+   "level_db": -10.4,
+   "top": [
+    [
+     "Music",
+     0.53
+    ],
+    [
+     "Electronic music",
+     0.08
+    ]
+   ]
+  },
+  {
+   "t": 146.12,
+   "seg": "host_ask+intro",
+   "level_db": -9.3,
+   "top": [
+    [
+     "Music",
+     0.53
+    ],
+    [
+     "Musical instrument",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 147.5,
+   "seg": "host_ask+intro",
+   "level_db": -14.0,
+   "top": [
+    [
+     "Music",
+     0.67
+    ],
+    [
+     "Electronic music",
+     0.15
+    ]
+   ]
+  },
+  {
+   "t": 148.2,
+   "seg": "host_ask+intro",
+   "level_db": -30.6,
+   "top": [
+    [
+     "Music",
+     0.55
+    ],
+    [
+     "Whistling",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 148.62,
+   "seg": "host_ask+intro",
+   "level_db": -26.5,
+   "top": [
+    [
+     "Music",
+     0.34
+    ],
+    [
+     "Whistling",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 149.82,
+   "seg": "host_ask+intro",
+   "level_db": -34.2,
+   "top": [
+    [
+     "Music",
+     0.24
+    ],
+    [
+     "Whistling",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 249.82,
+   "seg": "main",
+   "level_db": -36.0,
+   "top": [
+    [
+     "Speech",
+     0.41
+    ],
+    [
+     "Sigh",
+     0.09
+    ]
+   ]
+  },
+  {
+   "t": 297.6,
+   "seg": "main",
+   "level_db": -37.6,
+   "top": [
+    [
+     "Speech",
+     0.02
+    ],
+    [
+     "Snort",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 468.62,
+   "seg": "main",
+   "level_db": -28.1,
+   "top": [
+    [
+     "Speech",
+     0.14
+    ],
+    [
+     "Animal",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 714.12,
+   "seg": "main",
+   "level_db": -32.9,
+   "top": [
+    [
+     "Speech",
+     0.34
+    ],
+    [
+     "Clicking",
+     0.12
+    ]
+   ]
+  },
+  {
+   "t": 797.32,
+   "seg": "main",
+   "level_db": -27.4,
+   "top": [
+    [
+     "Speech",
+     0.49
+    ],
+    [
+     "Clicking",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 818.76,
+   "seg": "main",
+   "level_db": -31.2,
+   "top": [
+    [
+     "Speech",
+     0.06
+    ],
+    [
+     "Scissors",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 820.4,
+   "seg": "main",
+   "level_db": -33.8,
+   "top": [
+    [
+     "Speech",
+     0.26
+    ],
+    [
+     "Inside, small room",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 1025.32,
+   "seg": "main",
+   "level_db": -30.8,
+   "top": [
+    [
+     "Speech",
+     0.56
+    ],
+    [
+     "Inside, small room",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 1025.72,
+   "seg": "main",
+   "level_db": -23.2,
+   "top": [
+    [
+     "Speech",
+     0.56
+    ],
+    [
+     "Inside, small room",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 1562.08,
+   "seg": "main",
+   "level_db": -29.5,
+   "top": [
+    [
+     "Speech",
+     0.61
+    ],
+    [
+     "Inside, small room",
+     0.08
+    ]
+   ]
+  },
+  {
+   "t": 1562.88,
+   "seg": "main",
+   "level_db": -23.2,
+   "top": [
+    [
+     "Speech",
+     0.65
+    ],
+    [
+     "Inside, small room",
+     0.11
+    ]
+   ]
+  },
+  {
+   "t": 1633.96,
+   "seg": "main",
+   "level_db": -21.1,
+   "top": [
+    [
+     "Speech",
+     0.7
+    ],
+    [
+     "Clicking",
+     0.12
+    ]
+   ]
+  },
+  {
+   "t": 1772.98,
+   "seg": "main",
+   "level_db": -15.3,
+   "top": [
+    [
+     "Speech",
+     0.36
+    ],
+    [
+     "Male speech, man speaking",
+     0.17
+    ]
+   ]
+  },
+  {
+   "t": 1773.38,
+   "seg": "main",
+   "level_db": -17.6,
+   "top": [
+    [
+     "Speech",
+     0.36
+    ],
+    [
+     "Male speech, man speaking",
+     0.17
+    ]
+   ]
+  },
+  {
+   "t": 2363.68,
+   "seg": "main",
+   "level_db": -34.9,
+   "top": [
+    [
+     "Door",
+     0.02
+    ],
+    [
+     "Cash register",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 2442.36,
+   "seg": "main",
+   "level_db": -34.5,
+   "top": [
+    [
+     "Speech",
+     0.18
+    ],
+    [
+     "Wheeze",
+     0.05
+    ]
+   ]
+  },
+  {
+   "t": 2535.86,
+   "seg": "main",
+   "level_db": -31.6,
+   "top": [
+    [
+     "Cutlery, silverware",
+     0.08
+    ],
+    [
+     "Glass",
+     0.08
+    ]
+   ]
+  },
+  {
+   "t": 2537.52,
+   "seg": "main",
+   "level_db": -32.2,
+   "top": [
+    [
+     "Dishes, pots, and pans",
+     0.09
+    ],
+    [
+     "Cutlery, silverware",
+     0.09
+    ]
+   ]
+  },
+  {
+   "t": 2582.38,
+   "seg": "main",
+   "level_db": -36.6,
+   "top": [
+    [
+     "Speech",
+     0.49
+    ],
+    [
+     "Clicking",
+     0.1
+    ]
+   ]
+  },
+  {
+   "t": 2886.5,
+   "seg": "main",
+   "level_db": -16.5,
+   "top": [
+    [
+     "Single-lens reflex camera",
+     0.22
+    ],
+    [
+     "Crack",
+     0.08
+    ]
+   ]
+  },
+  {
+   "t": 2888.9,
+   "seg": "ads",
+   "level_db": -33.7,
+   "top": [
+    [
+     "Mouse",
+     0.04
+    ],
+    [
+     "Animal",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 2951.0,
+   "seg": "ads",
+   "level_db": -18.6,
+   "top": [
+    [
+     "Single-lens reflex camera",
+     0.35
+    ],
+    [
+     "Crack",
+     0.17
+    ]
+   ]
+  },
+  {
+   "t": 3014.16,
+   "seg": "ads",
+   "level_db": -31.7,
+   "top": [
+    [
+     "Speech",
+     0.08
+    ],
+    [
+     "Scissors",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 3015.48,
+   "seg": "ads",
+   "level_db": -16.6,
+   "top": [
+    [
+     "Single-lens reflex camera",
+     0.28
+    ],
+    [
+     "Crack",
+     0.09
+    ]
+   ]
+  },
+  {
+   "t": 3028.88,
+   "seg": "main",
+   "level_db": -35.8,
+   "top": [
+    [
+     "Scissors",
+     0.02
+    ],
+    [
+     "Coin (dropping)",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 3029.94,
+   "seg": "main",
+   "level_db": -29.0,
+   "top": [
+    [
+     "Scissors",
+     0.04
+    ],
+    [
+     "Inside, small room",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 3036.12,
+   "seg": "main",
+   "level_db": -35.0,
+   "top": [
+    [
+     "Inside, small room",
+     0.02
+    ],
+    [
+     "Speech",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 3036.62,
+   "seg": "main",
+   "level_db": -28.8,
+   "top": [
+    [
+     "Inside, small room",
+     0.03
+    ],
+    [
+     "Speech",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 3038.28,
+   "seg": "main",
+   "level_db": -23.6,
+   "top": [
+    [
+     "Speech",
+     0.41
+    ],
+    [
+     "Clicking",
+     0.14
+    ]
+   ]
+  },
+  {
+   "t": 3039.8,
+   "seg": "main",
+   "level_db": -30.7,
+   "top": [
+    [
+     "Speech",
+     0.35
+    ],
+    [
+     "Inside, small room",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 4079.94,
+   "seg": "main",
+   "level_db": -37.7,
+   "top": [
+    [
+     "Sigh",
+     0.01
+    ],
+    [
+     "Inside, small room",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 4276.8,
+   "seg": "main",
+   "level_db": -26.4,
+   "top": [
+    [
+     "Speech",
+     0.07
+    ],
+    [
+     "Snoring",
+     0.06
+    ]
+   ]
+  },
+  {
+   "t": 4316.38,
+   "seg": "main",
+   "level_db": -36.2,
+   "top": [
+    [
+     "Animal",
+     0.08
+    ],
+    [
+     "Speech",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 4316.84,
+   "seg": "main",
+   "level_db": -34.8,
+   "top": [
+    [
+     "Animal",
+     0.08
+    ],
+    [
+     "Inside, small room",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 4321.78,
+   "seg": "main",
+   "level_db": -15.1,
+   "top": [
+    [
+     "Single-lens reflex camera",
+     0.21
+    ],
+    [
+     "Crack",
+     0.09
+    ]
+   ]
+  },
+  {
+   "t": 4387.12,
+   "seg": "ads",
+   "level_db": -16.8,
+   "top": [
+    [
+     "Single-lens reflex camera",
+     0.17
+    ],
+    [
+     "Crack",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 4412.84,
+   "seg": "ads",
+   "level_db": -37.1,
+   "top": [
+    [
+     "Speech",
+     0.08
+    ],
+    [
+     "Music",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 4414.9,
+   "seg": "ads",
+   "level_db": -28.9,
+   "top": [
+    [
+     "Music",
+     0.07
+    ],
+    [
+     "Speech",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 4415.7,
+   "seg": "ads",
+   "level_db": -21.8,
+   "top": [
+    [
+     "Single-lens reflex camera",
+     0.31
+    ],
+    [
+     "Camera",
+     0.14
+    ]
+   ]
+  },
+  {
+   "t": 4416.28,
+   "seg": "ads",
+   "level_db": -23.0,
+   "top": [
+    [
+     "Single-lens reflex camera",
+     0.33
+    ],
+    [
+     "Camera",
+     0.14
+    ]
+   ]
+  },
+  {
+   "t": 4416.74,
+   "seg": "ads",
+   "level_db": -23.0,
+   "top": [
+    [
+     "Single-lens reflex camera",
+     0.36
+    ],
+    [
+     "Camera",
+     0.13
+    ]
+   ]
+  },
+  {
+   "t": 4437.54,
+   "seg": "ads",
+   "level_db": -16.5,
+   "top": [
+    [
+     "Crack",
+     0.16
+    ],
+    [
+     "Single-lens reflex camera",
+     0.14
+    ]
+   ]
+  },
+  {
+   "t": 4439.56,
+   "seg": "main",
+   "level_db": -28.9,
+   "top": [
+    [
+     "Inside, small room",
+     0.03
+    ],
+    [
+     "Speech",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 4673.1,
+   "seg": "main",
+   "level_db": -30.0,
+   "top": [
+    [
+     "Speech",
+     0.44
+    ],
+    [
+     "Inside, small room",
+     0.05
+    ]
+   ]
+  },
+  {
+   "t": 5215.42,
+   "seg": "main",
+   "level_db": -30.4,
+   "top": [
+    [
+     "Clicking",
+     0.05
+    ],
+    [
+     "Speech",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 5325.14,
+   "seg": "main",
+   "level_db": -22.1,
+   "top": [
+    [
+     "Speech",
+     0.03
+    ],
+    [
+     "Sigh",
+     0.02
+    ]
+   ]
+  },
+  {
+   "t": 5376.3,
+   "seg": "main",
+   "level_db": -37.2,
+   "top": [
+    [
+     "Speech",
+     0.05
+    ],
+    [
+     "Inside, small room",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 5405.34,
+   "seg": "main",
+   "level_db": -33.7,
+   "top": [
+    [
+     "Clicking",
+     0.04
+    ],
+    [
+     "Tick-tock",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 5406.88,
+   "seg": "main",
+   "level_db": -38.0,
+   "top": [
+    [
+     "Speech",
+     0.08
+    ],
+    [
+     "Clicking",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 5409.02,
+   "seg": "main",
+   "level_db": -33.0,
+   "top": [
+    [
+     "Speech",
+     0.17
+    ],
+    [
+     "Inside, small room",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 5410.36,
+   "seg": "main",
+   "level_db": -25.8,
+   "top": [
+    [
+     "Speech",
+     0.14
+    ],
+    [
+     "Inside, small room",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 5564.36,
+   "seg": "main",
+   "level_db": -38.0,
+   "top": [
+    [
+     "Music",
+     0.18
+    ],
+    [
+     "Speech",
+     0.13
+    ]
+   ]
+  },
+  {
+   "t": 5596.88,
+   "seg": "main",
+   "level_db": -29.2,
+   "top": [
+    [
+     "Speech",
+     0.03
+    ],
+    [
+     "Animal",
+     0.03
+    ]
+   ]
+  },
+  {
+   "t": 6040.08,
+   "seg": "main",
+   "level_db": -33.2,
+   "top": [
+    [
+     "Sigh",
+     0.03
+    ],
+    [
+     "Silence",
+     0.01
+    ]
+   ]
+  },
+  {
+   "t": 6155.46,
+   "seg": "main",
+   "level_db": -30.2,
+   "top": [
+    [
+     "Speech",
+     0.52
+    ],
+    [
+     "Inside, small room",
+     0.04
+    ]
+   ]
+  },
+  {
+   "t": 6219.36,
+   "seg": "main",
+   "level_db": -27.9,
+   "top": [
+    [
+     "Speech",
+     0.02
+    ],
+    [
+     "Inside, small room",
+     0.02
+    ]
+   ]
+  }
+ ],
+ "nonvocal_rise_at_cuts": {
+  "plain_cut": {
+   "n": 820,
+   "rise_db_median": 8.8,
+   "share_loud": 0.009
+  },
+  "graphic_entrance": {
+   "n": 89,
+   "rise_db_median": 8.5,
+   "share_loud": 0.011
+  }
+ }
+}

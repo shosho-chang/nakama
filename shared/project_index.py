@@ -10,6 +10,8 @@ Vault schema (``Projects/{name}.md``)::
     type: project
     status: active        # active | archived
     created: 2026-08-31T…Z
+    kind: podcast         # 選填：config/project-templates.yaml 的 key
+    episode: 20261128 毛巾 # 選填：podcast 專案對應的集數資料夾（Project 頁「產出」區）
     ---
     自由書寫的戰線目標／備註（Obsidian 端編輯）。
 
@@ -68,6 +70,9 @@ class ProjectEntry:
     created: str  # ISO string as stored ("" when absent)
     body: str  # free-form markdown notes (may be "")
     kind: str = ""  # project-templates.yaml key; "" = 空專案（無進度軌）
+    # podcast 專案對應的集數資料夾名（PODCAST_EPISODES_ROOT 底下那一層，例如
+    # 「20261128 毛巾」）。Project 頁的「產出」區靠它找到這一集（修修 2026-12-05）。
+    episode: str = ""
 
     @property
     def archived(self) -> bool:
@@ -120,6 +125,7 @@ def _entry_from_path(path: Path) -> Optional[ProjectEntry]:
         created=str(created or ""),
         body=m.group(2).strip(),
         kind=str(fm.get("kind") or "").strip(),
+        episode=unicodedata.normalize("NFC", str(fm.get("episode") or "").strip()),
     )
 
 
@@ -198,6 +204,56 @@ def set_project_status(vault_root: Path, name: str, status: str) -> None:
         raise ProjectError(f"「{name}」不是 project 檔（type != project）。", code="missing")
     fm["status"] = status
     _atomic_write(path, _render(fm, m.group(2)))
+
+
+def set_project_episode(vault_root: Path, name: str, episode: str) -> None:
+    """寫入／清掉 ``episode:``（集數資料夾名），保留 body 與其他欄位。
+
+    只驗名字的形狀（單一層資料夾名）；資料夾在不在是呼叫端的事——VPS 上根本
+    沒有 G 槽，這裡不能假設看得到。"""
+    name = unicodedata.normalize("NFC", str(name or "")).strip()
+    episode = unicodedata.normalize("NFC", str(episode or "")).strip()
+    if episode and (
+        _FILENAME_UNSAFE.search(episode) or episode in {".", ".."} or len(episode) > 120
+    ):
+        raise ProjectError("集數資料夾名不合法。")
+    path = Path(vault_root) / PROJECTS_DIR / f"{name}.md"
+    if _FILENAME_UNSAFE.search(name) or not path.is_file():
+        raise ProjectError(f"找不到戰線「{name}」。", code="missing")
+    raw = path.read_text(encoding="utf-8")
+    m = _FRONTMATTER_RE.match(raw)
+    if not m:
+        raise ProjectError(f"「{name}」缺 frontmatter，請在 Obsidian 檢查。", code="missing")
+    fm = yaml.safe_load(m.group(1)) or {}
+    if not isinstance(fm, dict) or fm.get("type") != "project":
+        raise ProjectError(f"「{name}」不是 project 檔（type != project）。", code="missing")
+    if episode:
+        fm["episode"] = episode
+    else:
+        fm.pop("episode", None)
+    _atomic_write(path, _render(fm, m.group(2)))
+
+
+def delete_project_file(vault_root: Path, name: str, *, recycle_bin_fn=None) -> None:
+    """Send ``Projects/{name}.md`` to the recycle bin (修修 2026-11-12：建錯的專案
+    要能刪). Member tasks are the caller's job — see the router's 刪除專案, which
+    removes them through the same ``weekly_writer.delete_task`` rule first.
+
+    Only a real ``type: project`` file is touched; anything else raises
+    :class:`ProjectError` (``missing``). ``delete_failed`` when the file is still
+    there afterwards (locked by Obsidian / sync), so the page never claims a
+    delete that did not happen."""
+    from shared.discard_service import _send_to_recycle_bin
+
+    name = unicodedata.normalize("NFC", str(name or "")).strip()
+    if not name or _FILENAME_UNSAFE.search(name):
+        raise ProjectError(f"找不到戰線「{name}」。", code="missing")
+    path = Path(vault_root) / PROJECTS_DIR / f"{name}.md"
+    if not path.is_file() or _entry_from_path(path) is None:
+        raise ProjectError(f"找不到戰線「{name}」。", code="missing")
+    (recycle_bin_fn or _send_to_recycle_bin)(path)
+    if path.exists():
+        raise ProjectError(f"「{name}」沒有刪除成功，檔案可能正被佔用。", code="delete_failed")
 
 
 def tasks_for(name: str, tasks: list["WeeklyTask"]) -> list["WeeklyTask"]:

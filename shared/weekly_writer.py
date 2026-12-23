@@ -18,7 +18,7 @@ import re
 import tempfile
 import time
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
@@ -202,9 +202,11 @@ def _sync_estimate_to_plan(fm: dict[str, Any]) -> None:
     """Keep ``預估🍅`` in step with the scheduled ``plan[]`` (修修 option 1): the
     task-level estimate follows the total pomodoros committed to the calendar, so the
     task page (reads ``預估🍅``) and the dashboard / daily bullet (read the plan sum)
-    never diverge. Called by the plan-mutating scheduling writes only — NOT by
-    timeEntries / body saves (those must not touch the estimate). No-op when there is
-    no plan yet (a bare estimate stands until the task is actually scheduled)."""
+    never diverge. Called by EVERY plan-mutating scheduling write — adds/upserts AND
+    removals / relocations (取消這天的安排、取消排程、搬移) — but NOT by timeEntries /
+    body saves (those must not touch the estimate). No-op when the plan is empty (a
+    bare estimate stands until the task is scheduled, and stays as the last estimate
+    when the final entry is removed)."""
     plan = _plan_list(fm)
     if plan:
         fm["預估🍅"] = sum(int(e.get("pomodoros") or 0) for e in plan)
@@ -354,6 +356,26 @@ def add_plan_entry(
     _write_task(path, fm, body)
 
 
+def _stamp_completion(fm: dict[str, Any], done: bool, *, was_done: bool) -> None:
+    """Record WHEN a task was finished (修修 2026-10-23).
+
+    ``shared.task_archiver`` moves a done task to Archive/ 14 days after it was
+    completed, reading ``completedDate`` / ``dateModified``. Without this stamp an
+    old task ticked today still carries its creation-day ``dateModified`` and is
+    swept the very next morning. ``completedDate`` is the TaskNotes plugin's own
+    field (Taipei ``YYYY-MM-DD``); re-ticking an already-done task keeps its
+    original date. Re-opening clears it."""
+    now = datetime.now(TAIPEI_TZ)
+    if done and not was_done:
+        fm["completedDate"] = now.date().isoformat()
+    elif not done:
+        fm.pop("completedDate", None)
+    # same shape the plugin writes: UTC, milliseconds, trailing Z
+    fm["dateModified"] = (
+        now.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    )
+
+
 def set_task_done(vault_root: Path, task_slug: str, done: bool) -> str:
     """Toggle a task's completion from the dashboard checkbox (#2).
 
@@ -373,6 +395,7 @@ def set_task_done(vault_root: Path, task_slug: str, done: bool) -> str:
     if not path.exists():
         raise TaskNotFoundError(f"task not found: {path}")
     fm, body = _read_task(path)
+    _stamp_completion(fm, done, was_done=str(fm.get("status") or "") == "done")
     if done:
         fm["status"] = "done"
         if fm.get("✅") is not None:
@@ -461,6 +484,9 @@ def set_plan_entry_done(vault_root: Path, task_slug: str, day: date, done: bool)
     # roll the day slices up to the task's own done state (see docstring)
     if entries:
         all_done = all(bool(e.get("done")) for e in entries)
+        was_done = str(fm.get("status") or "") == "done"
+        if all_done != was_done:
+            _stamp_completion(fm, all_done, was_done=was_done)
         if all_done:
             fm["status"] = "done"
             if fm.get("✅") is not None:
@@ -830,6 +856,7 @@ def reschedule_task_block(
     if not replaced:
         entries.append(new_entry)
     fm["plan"] = entries
+    _sync_estimate_to_plan(fm)  # 修修 option 1: 預估🍅 follows the schedule
 
     fm["scheduled"] = scheduled
     fm["scheduled_end"] = scheduled_end
@@ -884,6 +911,7 @@ def unschedule_task_block(
     if block_day is not None:
         entries = _plan_list(fm)
         fm["plan"] = [e for e in entries if not (_entry_date(e) == block_day and not e.get("done"))]
+        _sync_estimate_to_plan(fm)  # 修修 option 1: 預估🍅 follows the schedule
     for k in ("scheduled", "scheduled_end", "calendar_event_id"):
         fm.pop(k, None)
     _write_task(path, fm, body)
@@ -917,6 +945,9 @@ def remove_plan_entry(
         return False
 
     fm["plan"] = new_entries
+    # 修修 2026-11-17: removing a day is a plan-mutating scheduling write too — without
+    # this, 取消這天的安排 left 預估🍅 at the old (larger) sum.
+    _sync_estimate_to_plan(fm)
     _write_task(path, fm, body)
     return True
 
@@ -1246,3 +1277,37 @@ def write_weekly(
 
     _write_weekly(path, fm, body)
     return weekly_file_token(vault_root, file_key)
+
+
+def delete_task(vault_root: Path, task_slug: str, *, recycle_bin_fn=None) -> bool:
+    """Delete one task: cancel its linked Google Calendar events best-effort,
+    then send the vault file to the recycle bin.
+
+    The single delete rule shared by the Weekly dashboard / task page and the
+    project page's 「刪除專案」 (which removes every member task the same way).
+    Returns True when the file is gone afterwards — False means the recycle-bin
+    call did not take (e.g. the file is locked) and the caller should say so.
+    """
+    from shared import google_calendar
+    from shared.discard_service import _send_to_recycle_bin
+    from shared.weekly_indexer import WeeklyIndexer
+
+    vault_root = Path(vault_root)
+    task_slug = unicodedata.normalize("NFC", task_slug)
+    task = WeeklyIndexer(vault_root).find_task(task_slug)
+    if task is not None:
+        for entry in task.plan:
+            if entry.is_linked:
+                try:
+                    google_calendar.delete_event(entry.event_id)
+                except Exception:  # noqa: BLE001 — vault delete proceeds regardless
+                    logger.warning(
+                        "delete_task: cal event %s not removed for task %s",
+                        entry.event_id,
+                        task_slug,
+                    )
+
+    path = _task_path(vault_root, task_slug)
+    if path.exists():
+        (recycle_bin_fn or _send_to_recycle_bin)(path)
+    return not path.exists()

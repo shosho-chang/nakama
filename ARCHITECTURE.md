@@ -19,12 +19,12 @@ Owner（修修 · 船長）
   └── Manual / Bridge UI
            ├── Brook ──► blog / FB / IG / 電子報 各平台格式輸出
            │        └──► Video Production Line：B-roll storyboard → FCPXML（DaVinci）（原 Foundry，ADR-050 歸 Brook）
-           └── Sanji（社群 · 規劃中）
+           └── Sanji（Slack 人格；社群營運／遊戲化已移至 freedom-fleet repo，ADR-071）
 ```
 
 > **逐 agent 的功能模組 / 用到的 `scripts/` / 已 skill 化能力**，見 Bridge 內部頁
-> [`/bridge/inventory`](thousand_sunny/templates/bridge/inventory.html)（Agent 能力盤點），
-> 系統 readiness 三 lens 見 [`/progress`](thousand_sunny/templates/bridge/progress.html)。
+> [`/bridge/inventory`](docs/pages/inventory.html)（Agent 能力盤點），
+> 系統 readiness 三 lens 見 [`/progress`](docs/pages/progress.html)。
 
 ---
 
@@ -89,7 +89,7 @@ Obsidian vault 的讀寫介面：
 
 ## Robin：Knowledge Base Agent
 
-系統最核心、最成熟的 Agent。（其餘 agent 多數已有實作 — Zoro / Nami / Brook（含 Video Production Line，原 Foundry，ADR-050）/ Franky / Usopp 皆已 ship 部分能力，Sanji 仍為規劃中 stub；完整狀態見 [`/bridge/inventory`](thousand_sunny/templates/bridge/inventory.html) 與 [`/progress`](thousand_sunny/templates/bridge/progress.html)。）
+系統最核心、最成熟的 Agent。（其餘 agent 多數已有實作 — Zoro / Nami / Brook（含 Video Production Line，原 Foundry，ADR-050）/ Franky / Usopp 皆已 ship 部分能力，Sanji 仍為規劃中 stub；完整狀態見 [`/bridge/inventory`](docs/pages/inventory.html) 與 [`/progress`](docs/pages/progress.html)。）
 
 ### 工作流程
 
@@ -127,7 +127,7 @@ FastAPI + Jinja2，部署為 systemd service（`thousand-sunny.service`）。
 - `robin.py` — KB ingest UI、Reader、KB search（38 routes）
 - `zoro.py` / `bridge_zoro.py` — Keyword research
 - `brook.py` / `repurpose.py` — Article composition、多 channel render
-- `brook_video.py` — B-roll storyboard / FCPXML preview（Brook Video Production Line surface；route `/brook/video`，舊 `/foundry/*` 301 redirect，ADR-050）
+- `video_plan.py` — YouTube 照稿影片的畫面規劃表（`/bridge/video-plan`；Director 交件、修修審；資料在 `PODCAST_EPISODES_ROOT/<episode>/visual_plan.json`，跟 podcast 共用 `G:/Footages`）
 - `franky.py` — `/healthz` 探針 + `/bridge/franky` 健康儀表板
 - `bridge*.py` — Bridge ops 主控台（weekly / projects / digests / models / cost / logs / memory）
 - `progress.py` / `architecture.py` / `inventory.py` — Ops 文件頁（chassis nav，cookie-authed）

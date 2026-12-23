@@ -27,6 +27,7 @@ force_utf8_console()
 # `load_config` walks up to the repo-level `.env`, so this also works from a
 # worktree, which a bare `Path(__file__).parent.parent / ".env"` would not.
 from shared.config import load_config  # noqa: E402
+from shared.llm_context import set_runtime_group  # noqa: E402
 
 load_config()
 
@@ -43,10 +44,10 @@ from thousand_sunny.routers import (  # noqa: E402
     bridge_digests,
     bridge_models,
     bridge_projects,
+    bridge_rental,
     bridge_weekly,
     bridge_zoro,
     brook,
-    brook_video,
     carousel_review,
     centaur_zettel,
     crew,
@@ -55,13 +56,18 @@ from thousand_sunny.routers import (  # noqa: E402
     highlight_review,
     inventory,
     kb_review,
+    llm_lane,
     packaging,
+    podcast_pipeline,
     progress,
     promotion_review,
     publish_calendar,
     publish_review,
     repurpose,
+    social_post_review,
+    video_plan,
     writing_assist,
+    youtube_packaging,
     zoro,
 )
 
@@ -124,6 +130,9 @@ async def _lifespan(app_: FastAPI):
     so uvicorn / systemd surface the crash to the operator (W4) — silent
     fallback would mask the misconfig.
     """
+    # ADR-070：這個 process 是 Bridge（VPS 與桌機的 Thousand Sunny 都是）；S1c 依這個
+    # 值把 Bridge 的 Claude 呼叫切到 L1。process 層級的值，所以在 lifespan 設就涵蓋所有 request。
+    set_runtime_group("bridge")
     run_preflight()
     if not os.getenv("DISABLE_ROBIN"):
         config = load_promotion_wiring_config()
@@ -143,17 +152,20 @@ app.include_router(bridge.router)
 app.include_router(bridge.page_router)
 app.include_router(bridge_digests.page_router)
 app.include_router(bridge_models.router)
+app.include_router(llm_lane.router)
 app.include_router(bridge_projects.page_router)
 app.include_router(packaging.page_router)
+app.include_router(youtube_packaging.page_router)
 app.include_router(highlight_review.page_router)
+app.include_router(video_plan.page_router)
 app.include_router(carousel_review.page_router)
+app.include_router(social_post_review.page_router)
 app.include_router(publish_calendar.page_router)
 app.include_router(publish_review.page_router)
 app.include_router(bridge_weekly.page_router)
 app.include_router(focus_music.page_router)
 app.include_router(bridge_zoro.page_router)
-app.include_router(brook_video.page_router)
-app.include_router(brook_video.legacy_router)
+app.include_router(bridge_rental.page_router)
 app.include_router(repurpose.page_router)
 # Franky /healthz must be mounted unconditionally — UptimeRobot probes this regardless of
 # DISABLE_ROBIN or any other feature flag (ADR-007 §2).
@@ -167,6 +179,9 @@ app.include_router(franky.page_router)
 app.include_router(progress.router)
 app.include_router(architecture.router)
 app.include_router(inventory.page_router)
+# /bridge/podcast-pipeline：Podcast 全流程圖＋開發進度（Ops 下拉，內容在
+# docs/pages/podcast_pipeline.yaml 手工維護，走 docs 快速通道）。
+app.include_router(podcast_pipeline.page_router)
 # Public, indexable crew/system-architecture showcase (linked from shosho.tw).
 app.include_router(crew.router)
 # Public, indexable Centaur Zettelkasten methodology doc (shareable, iterated).

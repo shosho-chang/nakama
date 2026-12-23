@@ -315,7 +315,26 @@
               <input class="sho-input" id="tw-{{ cut.cut_id }}" name="title_max_width"
                      type="number" step="10" min="300" max="1000"
                      value="{{ req.title_max_width if req else 580 }}">
+              {#-- 字級本身只靠滾輪調（跟人物大小同一套操作），不另開格子讓他打數字。
+                   修修 2026-10-27：「我想要像 Cutout 一樣，可以用上下滾動來調大小」。 --#}
+              <input type="hidden" name="title_font_px"
+                     value="{{ req.title_font_px if req else 100 }}">
             </div>
+            {#-- 字重：設計系統只有 LINE Seed TW 一個字族、四個 cut，可選的「字型」就是
+                 這四個（修修 2026-11-06：「我希望字型也可以改」）。每個選項用自己的字重
+                 顯示，看字就知道粗細，不用記 Th/Rg/Bd/Eb。 --#}
+            {% set weight = req.title_font_weight if req else 'bold' %}
+            <fieldset class="field pkg-weight">
+              <legend class="field-label">大字字重</legend>
+              <div class="pkg-weight-options">
+                {% for value, label in [('thin', '細'), ('regular', '標準'), ('bold', '粗'), ('extrabold', '特粗')] %}
+                <label class="pkg-weight-option" data-weight="{{ value }}">
+                  <input type="radio" name="title_font_weight" value="{{ value }}"{% if weight == value %} checked{% endif %}>
+                  <span>{{ label }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </fieldset>
             <div class="field">
               <label class="field-label" for="gc-{{ cut.cut_id }}">來賓抬頭</label>
               <input class="sho-input" id="gc-{{ cut.cut_id }}" name="guest_credit" maxlength="40"
@@ -347,6 +366,11 @@
           <input type="hidden" name="book_cover_opacity" value="{{ req.book_cover_opacity if req else 0.42 }}">
           <input type="hidden" name="book_cover_brightness" value="{{ req.book_cover_brightness if req else 0.38 }}">
           <input type="hidden" name="book_cover_height_pct" value="{{ req.book_cover_height_pct if req else 100 }}">
+          {#-- 書封中心點。跟字塊一樣由拖曳維護（修修 2026-10-11：「書的區塊大小和位置
+               也能讓我自己調整，就像來賓和大字一樣」）；大小就是上面那格 height_pct，
+               由滾輪維護。書封沒有自動對齊，所以不需要「改回自動」那一行。 --#}
+          <input type="hidden" name="book_cover_x_pct" value="{{ req.book_cover_x_pct if req else 50 }}">
+          <input type="hidden" name="book_cover_y_pct" value="{{ req.book_cover_y_pct if req else 50 }}">
 
           {# 排版預覽（修修 2026-08-15：「有辦法讓我直接在 web UI 去做調整嗎？讓我
              可以縮放跟移動位置？」）。舞台是 1280×720 的等比縮小版，CSS 跟
@@ -358,7 +382,7 @@
               <div class="pkg-stage-inner"
                    data-selected-role="{{ 'center' if req and req.composition == 'thumbnail_reaction' else 'host' }}">
                 <img class="st-bg" src="/bridge/packaging/still-asset/bg" alt="">
-                <img class="st-book" alt="書封背景"
+                <img class="st-book st-adjustable" data-role="book" alt="書封背景" draggable="false"
                      {% if req and req.book_cover %}src="/bridge/packaging/{{ episode_slug }}/recipe-asset/{{ req.book_cover.split('/')[-1] }}"{% endif %}>
                 <div class="st-center st-adjustable" data-role="center"
                      {% if not req or req.composition != 'thumbnail_reaction' %}hidden{% endif %}>
@@ -380,6 +404,7 @@
                   <div class="st-title"></div>
                   <div class="st-credit"></div>
                 </div>
+                <span class="st-book-frame" aria-hidden="true"></span>
                 <img class="st-logo" src="/bridge/packaging/still-asset/logo" alt="">
                 <span class="st-grid-line st-grid-line--v1" aria-hidden="true"></span>
                 <span class="st-grid-line st-grid-line--v2" aria-hidden="true"></span>
@@ -407,6 +432,14 @@
                    2026-09-14 想點它卻點不到。加進來之後三者同一套操作。 #}
                 <button class="sho-btn sho-btn--ghost pkg-layer-button" type="button"
                         data-layer-select="text" aria-pressed="false">大字</button>
+                {#-- 書封在人物與字塊底下，直接點點不到——跟其他圖層一樣先按這裡選它，
+                     選中後上層的 pointer-events 會關掉，拖曳與滾輪就落在書封上。
+                     沒有書封（或 N2 中央圖卡）時停用，可用狀態由 syncStageBook 維護。 --#}
+                <button class="sho-btn sho-btn--ghost pkg-layer-button" type="button"
+                        data-layer-select="book" aria-pressed="false"
+                        {% if not (req and req.book_cover) or req.composition == 'thumbnail_reaction' %}disabled{% endif %}>
+                  書封
+                </button>
                 {#-- 原本這裡有「− 縮小／＋ 放大」。修修 2026-09-15：「縮小、放大那兩格
                      也拿掉，因為我都是用滑鼠滾輪。」滾輪對三種圖層（人物／中央圖／大字）
                      本來就都生效，按鈕只是同一件事的第二個入口。 --#}
@@ -608,7 +641,10 @@
       {% endif %}
 
       {# composition gate 與 server 對齊：long 且非 full 才需要 receipt（packaging_approve 的豁免） #}
+      {#-- 修修 2026-12-18：封面預覽要在描述上面——先看封面、再看描述。HTML 表單不能巢狀，描述
+           有自己的儲存表單，所以 Approve 表單只包住封面卡；下面的 Approve 鈕用 form= 屬性送這張表單。 --#}
       <form method="post" action="/bridge/packaging/{{ episode_slug }}/approve" class="pkg-approve-form"
+            id="pkg-approve-{{ cut.cut_id }}"
             data-composition-required="{{ 'true' if cut.cut_id != 'full' else 'false' }}">
         <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
         <fieldset class="pkg-cards" aria-label="選一組封面 Approve">
@@ -619,7 +655,10 @@
             <input type="radio" name="primary_package" value="{{ item.pkg.title_rank }}"
                    {% if approval and approval.approved and approval.primary_package == item.pkg.title_rank %}checked{% endif %}
                    {% if not approval or not approval.approved %}{% if loop.first %}checked{% endif %}{% endif %}>
-            <img src="/bridge/packaging/{{ episode_slug }}/thumbnail/{{ item.pkg.thumbnail_png.split('/')[-1] }}"
+            {#-- 網址的 ?v= 跟著圖檔本身走（router 的 _thumbnail_url）。原本這裡沒有版本號，
+                 瀏覽器可以拿舊圖交差；輪詢回來的網址又是照配方時間戳編的，圖檔還沒同步到時
+                 會把舊圖記在新網址底下（修修 2026-12-11：存完配方，下面的縮圖一直沒換）。 --#}
+            <img src="{{ item.thumbnail_url }}"
                  data-package-thumbnail-rank="{{ item.pkg.title_rank }}"
                  alt="package {{ item.pkg.title_rank }} 封面：{{ item.title.text if item.title else '' }}" loading="lazy">
             <div class="pkg-card-title">{{ item.title.text if item.title else '（缺 rank ' ~ item.pkg.title_rank ~ ' 標題）' }}</div>
@@ -639,6 +678,44 @@
           </label>
           {% endfor %}
         </fieldset>
+      </form>
+
+      {#-- 修修 2026-11-27：「我希望你能把 description 放到 packaging 的頁面裡面」；
+           同日：「把敘述區放在挑封面的下方」；2026-12-18 再移到封面預覽卡的下方。
+           本體存在 release target，跟 /bridge/publish 是同一欄；這裡只是另一個入口。 --#}
+      {% set desc = view.description %}
+      <section class="pkg-title-edit" id="desc-edit-{{ cut.cut_id }}">
+        <div class="pkg-title-edit-head">
+          <h3 class="sho-mono-up">YouTube 影片描述</h3>
+          {% if desc.state == 'no_release' %}
+          <p>成品還沒匯出，匯出（publish_prep）之後這裡才有地方存描述。</p>
+          {% elif desc.locked %}
+          <p>影片已上傳，描述鎖定。</p>
+          {% elif desc.state == 'generating' %}
+          <p>草稿產生中，好了重新整理這頁就會出現。</p>
+          {% elif not desc.text %}
+          <p>還沒有草稿：核准這支之後會自動產生，也可以直接在這裡寫。</p>
+          {% else %}
+          <p>上架時會用這份。章節時間戳要留在行首，YouTube 才認得。</p>
+          {% endif %}
+        </div>
+        {% if desc.state != 'no_release' %}
+        <form method="post" action="/bridge/packaging/{{ episode_slug }}/description" class="pkg-desc-form">
+          <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
+          <label class="field-label" for="d-{{ cut.cut_id }}">描述</label>
+          <textarea class="sho-input pkg-desc-text" id="d-{{ cut.cut_id }}" name="description"
+                    maxlength="5000" data-desc-count="dc-{{ cut.cut_id }}"
+                    {% if desc.locked %}disabled{% endif %}>{{ desc.text }}</textarea>
+          <div class="pkg-desc-foot">
+            <span class="sho-mono pkg-desc-count" id="dc-{{ cut.cut_id }}" aria-live="polite">{{ desc.text|length }} / 5000</span>
+            {% if not desc.locked %}
+            <button class="sho-btn sho-btn--ghost" type="submit">儲存描述</button>
+            {% endif %}
+          </div>
+        </form>
+        {% endif %}
+      </section>
+
 
         {#-- 修修 2026-09-15 第二輪：「你在下面的落選標題把 4 到 5 名放進來，根本一點意義
              都沒有，因為 4 到 5 名就已經在上面有出現了。我要的是 5 名以外的，或許有漏網
@@ -686,9 +763,8 @@
         {% endif %}
 
         <div class="pkg-actions">
-          <button class="sho-btn" type="submit">Approve</button>
+          <button class="sho-btn" type="submit" form="pkg-approve-{{ cut.cut_id }}">Approve</button>
         </div>
-      </form>
 
       {% else %}{# short cut #}
       <form method="post" action="/bridge/packaging/{{ episode_slug }}/title" class="pkg-short-form">
@@ -801,6 +877,23 @@
   }
   .pkg-compose-text { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
   .pkg-fontsize { color: var(--sho-muted); font-variant-numeric: tabular-nums; }
+  .pkg-weight { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .pkg-weight-options { display: flex; flex-wrap: wrap; gap: var(--sho-s-2); }
+  .pkg-weight-option {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    min-width: 64px; min-height: 40px; padding: 0 var(--sho-s-3);
+    border: 1px solid var(--sho-line-2); border-radius: var(--sho-r-2);
+    cursor: pointer; font-size: 18px; color: var(--sho-text);
+    transition: border-color var(--sho-t-fast) var(--sho-ease);
+  }
+  .pkg-weight-option input { position: absolute; opacity: 0; pointer-events: none; }
+  .pkg-weight-option:hover { border-color: var(--sho-accent-line); }
+  .pkg-weight-option:has(input:checked) { border-color: var(--sho-accent); background: var(--sho-accent-soft); }
+  .pkg-weight-option:has(input:focus-visible) { box-shadow: var(--sho-focus); }
+  .pkg-weight-option[data-weight="thin"] { font-weight: 100; }
+  .pkg-weight-option[data-weight="regular"] { font-weight: 400; }
+  .pkg-weight-option[data-weight="bold"] { font-weight: 700; }
+  .pkg-weight-option[data-weight="extrabold"] { font-weight: 800; }
   .pkg-cutout-set { margin-bottom: 14px; }
   .pkg-pool { margin-bottom: 14px; }
   .pkg-pool-list { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
@@ -889,6 +982,17 @@
   .pkg-title-row .sho-input { flex: 1 1 auto; min-width: 0; }
   .pkg-title-row .sho-btn { flex: 0 0 auto; }
   .pkg-title-orig { margin: var(--sho-s-1) 0 0; color: var(--sho-muted); }
+  /* 描述（同 /bridge/publish 那一欄）。尺寸照 publish 頁的 .pub-desc。 */
+  .pkg-desc-text {
+    display: block; width: 100%; box-sizing: border-box;
+    min-height: 300px; resize: vertical; font-size: 13px; line-height: 1.65;
+  }
+  .pkg-desc-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--sho-s-2); margin-top: var(--sho-s-2);
+  }
+  .pkg-desc-count { color: var(--sho-muted); white-space: nowrap; }
+  .pkg-desc-count[data-near] { color: var(--sho-warning); }
   .pkg-actions {
     display: flex; flex-wrap: wrap; align-items: center;
     gap: var(--sho-s-3); margin-top: var(--sho-s-3);
@@ -951,13 +1055,16 @@
     --glow: rgba(243,116,37,0.5); --glow-soft: rgba(243,116,37,0.3); --fade: 9%;
   }
   .st-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+  /* 中心點定位，跟 composition 的 #book-cover 同一套寫法（--book-x/--book-y）。 */
   .st-book {
-    position: absolute; left: 50%; top: 50%; z-index: 2; width: auto; max-width: 50%;
-    height: var(--book-h, 94%); object-fit: contain; transform: translate(-50%, -50%);
+    position: absolute; left: var(--book-x, 50%); top: var(--book-y, 50%); z-index: 2;
+    width: auto; height: var(--book-h, 94%); object-fit: contain;
+    transform: translate(-50%, -50%); cursor: grab;
     opacity: var(--book-opacity, 0.38);
     filter: brightness(var(--book-brightness, 0.52)) saturate(0.78);
   }
   .st-book:not([src]) { display: none; }
+  .st-book:active { cursor: grabbing; }
   .st-center {
     position: absolute; left: var(--center-x, 50%); top: var(--center-y, 50%);
     width: var(--center-w, 53%); height: var(--center-h, 455px); z-index: 4;
@@ -996,13 +1103,15 @@
   /* tokens.css 的 `.sho img { max-width: 100% }` 是 (0,1,1)，蓋過寫在這裡的
      (0,1,0)——所以舞台素材的寬度上限一直不是我們宣告的那個值。加 body.sho 前綴
      才贏得過。人物：兩個 composition 都沒有寬度上限，這裡也不能有。
-     書封：composition 明訂 max-width 50%，被蓋成 100% 等於預覽可以放到成品兩倍寬。 */
+     書封：composition 2026-10-11 拿掉了 max-width（大小交給修修用滾輪決定），
+     這裡也不能有，否則預覽放大到撞牆就凍住、成品卻繼續變大。 */
   body.sho .st-person { max-width: none; }
-  body.sho .st-book { max-width: 50%; }
+  body.sho .st-book { max-width: none; }
   .st-adjustable { pointer-events: none; }
   .pkg-stage-inner[data-selected-role="center"] .st-center,
   .pkg-stage-inner[data-selected-role="host"] .st-host,
   .pkg-stage-inner[data-selected-role="text"] .st-text,
+  .pkg-stage-inner[data-selected-role="book"] .st-book,
   .pkg-stage-inner[data-selected-role="guest"] .st-guest { pointer-events: auto; }
   /* 選中的元件要在舞台上看得出來（修修 2026-08-29：「當我選擇某一個元件要調整的
      時候，它必須要有顯示，我才知道我現在已經選擇了那個元件」）。在此之前只有上面
@@ -1015,6 +1124,16 @@
     outline: 2px solid var(--sho-accent);
     outline-offset: 2px;
   }
+  /* 書封不能直接畫 outline：它自己的 opacity／brightness 會把框一起壓暗，而且四邊
+     大半被人物蓋住——選了等於沒選。改用一個疊在最上層、跟書封同幾何的框，
+     寬度靠 --book-ar（書封原圖長寬比，syncStageBook 載入後寫入）。 */
+  .st-book-frame {
+    display: none; position: absolute; z-index: 8; pointer-events: none;
+    left: var(--book-x, 50%); top: var(--book-y, 50%); height: var(--book-h, 94%);
+    aspect-ratio: var(--book-ar, 0.7); transform: translate(-50%, -50%);
+    outline: 2px solid var(--sho-accent); outline-offset: 2px;
+  }
+  .pkg-stage-inner[data-selected-role="book"] .st-book-frame { display: block; }
   .st-host {
     left: var(--host-x, -2%); bottom: var(--host-y, 0%); height: var(--host-h, 108%);
     object-position: bottom left;
@@ -1131,16 +1250,20 @@
     position: relative; height: 4px; overflow: hidden;
     background: var(--sho-line); border-radius: var(--sho-r-pill);
   }
-  /* 沒人在聽的時候不准動：會動的進度條就是在說「正在處理」。 */
-  .pkg-render-progress[data-attended="false"] .pkg-render-progress-track::after {
-    animation: none; background: var(--sho-warn, var(--sho-muted)); width: 100%;
-  }
-  .pkg-render-progress[data-attended="false"] .pkg-render-progress-state { color: var(--sho-warn, var(--sho-muted)); }
   .pkg-render-progress[data-status="queued"] .pkg-render-progress-track::after,
   .pkg-render-progress[data-status="running"] .pkg-render-progress-track::after {
     content: ""; position: absolute; inset-block: 0; width: 38%;
     background: var(--sho-accent); animation: pkg-render-indeterminate 1.4s linear infinite;
   }
+  /* 下面兩條必須排在「排隊中」那條之後：選擇器權重相同，後寫的才算數。2026-12-11 在
+     瀏覽器量到的實況是相反的——「沒人在聽」寫在前面，被後面的動畫蓋掉，條照樣在跑。 */
+  /* 沒人在聽的時候不准動：會動的進度條就是在說「正在處理」。 */
+  .pkg-render-progress[data-attended="false"] .pkg-render-progress-track::after {
+    animation: none; background: var(--sho-warn, var(--sho-muted)); width: 100%;
+  }
+  .pkg-render-progress[data-attended="false"] .pkg-render-progress-state { color: var(--sho-warn, var(--sho-muted)); }
+  /* 這台只是 gate、看不到桌機的出圖進度：不知道有沒有人在做，就不放任何進度條。 */
+  .pkg-render-progress[data-attended="unknown"] .pkg-render-progress-track::after { content: none; }
   .pkg-render-progress[data-status="done"] { border-color: color-mix(in oklch, var(--sho-success) 45%, var(--sho-line)); }
   .pkg-render-progress[data-status="done"] .pkg-render-progress-track { background: var(--sho-success); }
   .pkg-render-progress[data-status="failed"] { border-color: color-mix(in oklch, var(--sho-error) 45%, var(--sho-line)); }
@@ -1179,11 +1302,19 @@
     for (let i = 1; i <= 3; i += 1) setValue(`big_text_${i}`, recipe?.big_text?.[i - 1] ?? "");
     setValue("highlight_text", recipe?.highlight_text ?? "");
     setValue("title_max_width", recipe?.title_max_width ?? 580);
+    setValue("title_font_px", recipe?.title_font_px ?? 100);
+    // radio 不能走 setValue：querySelector 會拿到第一顆、把它的 value 改掉。
+    const weight = recipe?.title_font_weight ?? "bold";
+    for (const radio of form.querySelectorAll('input[name="title_font_weight"]')) {
+      radio.checked = radio.value === weight;
+    }
     setValue("guest_credit", recipe?.guest_credit ?? "");
     setValue("book_cover", recipe?.book_cover ?? "");
     setValue("book_cover_opacity", recipe?.book_cover_opacity ?? 0.42);
     setValue("book_cover_brightness", recipe?.book_cover_brightness ?? 0.38);
     setValue("book_cover_height_pct", recipe?.book_cover_height_pct ?? 100);
+    setValue("book_cover_x_pct", recipe?.book_cover_x_pct ?? BOOK_DEFAULT.x);
+    setValue("book_cover_y_pct", recipe?.book_cover_y_pct ?? BOOK_DEFAULT.y);
     setValue("composition", recipe?.composition ?? "thumbnail_full");
     setValue("center_visual_asset", recipe?.center_visual_asset ?? "");
     syncCenterPool(form);
@@ -1278,6 +1409,22 @@
   }
 
   const TEXT_DEFAULT = { x: 50, y: 44 };
+  // 書封：中心點 50/50（置中）＋高度 100%，跟 schema 預設一致。
+  const BOOK_DEFAULT = { x: 50, y: 50, height: 100 };
+
+  function bookInputs(stage) {
+    const form = stage.closest("form");
+    return {
+      x: form.querySelector('[name="book_cover_x_pct"]'),
+      y: form.querySelector('[name="book_cover_y_pct"]'),
+      height: form.querySelector('[name="book_cover_height_pct"]'),
+    };
+  }
+
+  function bookNum(field, key) {
+    const parsed = parseFloat(field?.value);
+    return Number.isFinite(parsed) ? parsed : BOOK_DEFAULT[key];
+  }
 
   function textInputs(stage) {
     const form = stage.closest("form");
@@ -1396,20 +1543,63 @@
     fitStageTitle(stage);
   }
 
-  // 跟 composition 同一條規則：行寬超出 title_max_width 就整塊縮字（不換行）。
-  // 少了這段預覽會騙人——修修 2026-08-15 的 7 字大字在 gate 上是 100px，
-  // 實際出圖是 82px，他以為字被裁掉，其實是縮完之後兩端跑到臉底下。
+  // 跟 composition 同一條規則：字級＝title_font_px，行寬超出 title_max_width
+  // 就整塊縮字（不換行）。少了這段預覽會騙人——修修 2026-08-15 的 7 字大字在
+  // gate 上是 100px，實際出圖是 82px，他以為字被裁掉，其實是縮完之後兩端跑到臉底下。
+  function titleFontPx(form) {
+    return parseInt(form.querySelector('[name="title_font_px"]')?.value, 10) || 100;
+  }
+
+  // 跟 composition 的 TITLE_FONT_CUTS 同一張表。預覽多一個 "LINE Seed TW"
+  // （tokens.css 的 woff2，以 weight 對應 cut）當備援：不在出圖那台機器上看 gate 時，
+  // 本機沒裝 TTF 也照樣是 LINE Seed、粗細正確。
+  const TITLE_FONT_CUTS = {
+    thin: ["Thin", 100], regular: ["Regular", 400],
+    bold: ["Bold", 700], extrabold: ["ExtraBold", 800],
+  };
+  function applyTitleWeight(form, box) {
+    const picked = form.querySelector('input[name="title_font_weight"]:checked')?.value;
+    const [cutName, cutWeight] = TITLE_FONT_CUTS[picked] || TITLE_FONT_CUTS.bold;
+    box.style.fontFamily = `"LINE Seed TW_TTF ${cutName}", "LINE Seed TW_TTF", "LINE Seed TW", ` +
+      `"Noto Sans TC", "Microsoft JhengHei", sans-serif`;
+    box.style.fontWeight = cutWeight;
+  }
+
   function fitStageTitle(stage) {
     const form = stage.closest("form");
     const box = stage.querySelector(".st-title");
     const maxW = parseInt(form.querySelector('[name="title_max_width"]')?.value, 10) || 580;
+    const base = titleFontPx(form);
+    applyTitleWeight(form, box);
     stage.querySelector(".st-text").style.width = maxW + "px";
-    box.style.fontSize = "100px";
+    box.style.fontSize = base + "px";
     const w = box.scrollWidth;
-    const size = w > maxW ? Math.floor((100 * maxW) / w) : 100;
-    if (size < 100) box.style.fontSize = size + "px";
+    const size = w > maxW ? Math.floor((base * maxW) / w) : base;
+    if (size < base) box.style.fontSize = size + "px";
     const label = form.querySelector(".pkg-fontsize");
-    if (label) label.textContent = `（字級 ${size}px${size < 100 ? "，已自動縮小" : ""}）`;
+    if (label) label.textContent = `（字級 ${size}px${size < base ? "，已自動縮小" : ""}）`;
+    return size;
+  }
+
+  // 滾輪調大字＝調字級，從「畫面上現在的字級」起跳，不是從存的上限起跳：
+  // 被寬度縮過的長大字（上限 100、實際 82）往上滾一格應該是 84，不是跳到 102。
+  // 字變寬就把寬度框一起撐開（最寬 1000），否則滾上去馬上又被縮回原樣，
+  // 看起來跟沒反應一樣——這正是只有寬度旋鈕時的毛病。
+  const TITLE_FONT_MIN = 60, TITLE_FONT_MAX = 200, TITLE_WIDTH_MAX = 1000;
+  function wheelStageTitle(stage, deltaY) {
+    const form = stage.closest("form");
+    const fontField = form.querySelector('input[name="title_font_px"]');
+    const widthField = form.querySelector('input[name="title_max_width"]');
+    if (!fontField || !widthField) return;
+    const shown = fitStageTitle(stage);
+    const next = Math.min(TITLE_FONT_MAX, Math.max(TITLE_FONT_MIN, shown + (deltaY < 0 ? 2 : -2)));
+    fontField.value = next;
+    const box = stage.querySelector(".st-title");
+    box.style.fontSize = next + "px";
+    const natural = box.scrollWidth;
+    const maxW = parseInt(widthField.value, 10) || 580;
+    if (natural > maxW) widthField.value = Math.min(TITLE_WIDTH_MAX, Math.ceil(natural / 10) * 10);
+    fitStageTitle(stage);
   }
 
   // 換臉時預覽跟著換（radio 的 value 是 vault 相對路徑，取檔名即可）
@@ -1428,8 +1618,14 @@
     const form = stage.closest("form");
     const path = form.querySelector('[name="book_cover"]')?.value || "";
     const image = stage.querySelector(".st-book");
+    const composition = form.querySelector('[name="composition"]')?.value || "thumbnail_full";
+    const bookButton = form.querySelector('[data-layer-select="book"]');
+    if (bookButton) bookButton.disabled = !path || composition === "thumbnail_reaction";
     if (!path) {
       image.removeAttribute("src");
+      if (stage.querySelector(".pkg-stage-inner").dataset.selectedRole === "book") {
+        selectStageLayer(stage, "host");
+      }
       return;
     }
     const file = path.split("/").pop();
@@ -1444,6 +1640,15 @@
     inner.style.setProperty("--book-opacity", val("book_cover_opacity", 0.42));
     inner.style.setProperty("--book-brightness", val("book_cover_brightness", 0.38));
     inner.style.setProperty("--book-h", val("book_cover_height_pct", 100) + "%");
+    inner.style.setProperty("--book-x", val("book_cover_x_pct", BOOK_DEFAULT.x) + "%");
+    inner.style.setProperty("--book-y", val("book_cover_y_pct", BOOK_DEFAULT.y) + "%");
+    const setRatio = () => {
+      if (image.naturalWidth && image.naturalHeight) {
+        inner.style.setProperty("--book-ar", image.naturalWidth / image.naturalHeight);
+      }
+    };
+    if (image.complete) setRatio();
+    else image.addEventListener("load", setRatio, { once: true });
   }
 
   function syncStageComposition(stage, centerUrl = null) {
@@ -1459,8 +1664,11 @@
     if (reaction && centerUrl) center.querySelector(".st-center-image").src = centerUrl;
     const centerButton = form.querySelector('[data-layer-select="center"]');
     if (centerButton) centerButton.disabled = !reaction;
+    const bookButton = form.querySelector('[data-layer-select="book"]');
+    if (bookButton && reaction) bookButton.disabled = true;
     const inner = stage.querySelector(".pkg-stage-inner");
     if (!reaction && inner.dataset.selectedRole === "center") selectStageLayer(stage, "host");
+    if (reaction && inner.dataset.selectedRole === "book") selectStageLayer(stage, "center");
   }
 
   function selectStageLayer(stage, role) {
@@ -1502,6 +1710,14 @@
       e.preventDefault();
       return;
     }
+    if (role === "book") {
+      const book = bookInputs(stage);
+      drag = { stage, role, book, x0: e.clientX, y0: e.clientY,
+               sx: bookNum(book.x, "x"), sy: bookNum(book.y, "y"), s: stage.clientWidth / 1280 };
+      layer.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
     if (role === "text") {
       const text = textInputs(stage);
       const num = (k) => (text[k].value === "" ? TEXT_DEFAULT[k] : parseFloat(text[k].value));
@@ -1534,6 +1750,13 @@
       markManual(drag.stage);
       return;
     }
+    if (drag.role === "book") {
+      // 書封跟字塊一樣是中心點定位：x/y 直接加，不反號、不翻轉。
+      drag.book.x.value = Math.min(100, Math.max(0, drag.sx + dx)).toFixed(2);
+      drag.book.y.value = Math.min(100, Math.max(0, drag.sy + dy)).toFixed(2);
+      syncStageBook(drag.stage);
+      return;
+    }
     if (drag.role === "text") {
       // 字塊是 translate(-50%,-50%) 的中心點定位：x/y 都直接加，沒有 guest 那種
       // 貼右緣的反號，也沒有人物「y 從底部算」的翻轉。
@@ -1558,12 +1781,17 @@
     e.preventDefault();
     const stage = person.closest(".pkg-stage");
     if (person.dataset.role === "text") {
-      const field = stage.closest("form").querySelector('input[name="title_max_width"]');
-      if (field) {
-        const current = parseInt(field.value, 10) || 580;
-        field.value = Math.min(1000, Math.max(300, current + (e.deltaY < 0 ? 8 : -8)));
-        fitStageTitle(stage);
-      }
+      // 以前這裡改的是 title_max_width：只縮不放的規則下，短大字怎麼滾都不會變
+      // （修修 2026-10-27）。現在改字級 title_font_px，寬度框跟著撐開。
+      wheelStageTitle(stage, e.deltaY);
+      return;
+    }
+    if (person.dataset.role === "book") {
+      // 範圍 20–150% 跟 schema（RenderRequestV1.book_cover_height_pct）一致
+      const book = bookInputs(stage);
+      const current = bookNum(book.height, "height");
+      book.height.value = Math.min(150, Math.max(20, current + (e.deltaY < 0 ? 1 : -1))).toFixed(2);
+      syncStageBook(stage);
       return;
     }
     if (person.dataset.role === "center") {
@@ -1613,7 +1841,9 @@
     if (e.target.matches('input[name^="big_text"], input[name="highlight_text"], input[name="guest_credit"]')) {
       syncStageText(stage);
     }
-    if (e.target.matches('input[name="title_max_width"]')) fitStageTitle(stage);
+    if (e.target.matches('input[name="title_max_width"], input[name="title_font_weight"]')) {
+      fitStageTitle(stage);
+    }
   });
   document.addEventListener("change", (e) => {
     if (!e.target.matches('input[name$="_cutout"]')) return;
@@ -1666,13 +1896,20 @@
     panel.dataset.status = payload.status;
     // attended=false → 配方存好了但沒有 watcher 在看，永遠不會被撿走。標成
     // NO WATCHER 並停掉動畫，不要讓一條會動的條假裝有人在處理。
+    //
+    // attended=null → 這台只是 gate，出圖在桌機，進度記在那一台、這裡讀不到。不知道
+    // 就說不知道：不寫「沒有人在做」（2026-12-11 修修對著那句話等，桌機其實已經在出圖），
+    // 也不放會動的條（那是在說「正在處理」，而這台並不知道）。
+    const unknown = payload.attended === null && payload.status === "queued";
     const attended = payload.attended !== false;
-    panel.dataset.attended = String(attended);
+    panel.dataset.attended = unknown ? "unknown" : String(attended);
     panel.hidden = false;
     panel.querySelector(".pkg-render-progress-state").textContent = (
-      attended
-        ? { queued: "排隊中", running: "出圖中", done: "完成", failed: "失敗" }[payload.status]
-        : "沒有人在做"
+      unknown
+        ? "等桌機出圖"
+        : attended
+          ? { queued: "排隊中", running: "出圖中", done: "完成", failed: "失敗" }[payload.status]
+          : "沒有人在做"
     ) || "狀態不明";
     const message = panel.querySelector(".pkg-render-progress-message");
     message.textContent = payload.error ? `${payload.message}：${payload.error}` : payload.message;
@@ -1699,9 +1936,39 @@
     if (payload.status === "done" && payload.thumbnail_url) {
       const rank = panel.dataset.packageRank;
       const image = document.querySelector(`[data-package-thumbnail-rank="${rank}"]`);
-      if (image) image.src = payload.thumbnail_url;
-      message.textContent = `${payload.message}；下面第 ${rank} 張封面已更新。`;
+      // 網址的版本跟著圖檔走，所以「網址跟畫面上那張一樣」＝這台的圖檔還沒換。原本
+      // 一看到 done 就寫「已更新」並停止檢查；gate 與出圖不在同一台時，配方檔比圖檔
+      // 先同步到，那句話就是假的（修修 2026-12-11）。有換才說換了。
+      if (image && image.getAttribute("src") !== payload.thumbnail_url) {
+        image.src = payload.thumbnail_url;
+        panel.dataset.thumbnailSwapped = "true";
+      }
+      if (panel.dataset.thumbnailSwapped === "true") {
+        message.textContent = `${payload.message}；下面第 ${rank} 張封面已更新。`;
+      } else if (panel.dataset.sawPending === "true") {
+        // 配方說出完了、這台的圖還是舊的：右上角不能寫「完成」，那跟下面那張舊圖對不上。
+        panel.querySelector(".pkg-render-progress-state").textContent = "等新圖同步";
+        message.textContent = `${payload.message}，新圖還在同步，到了會自己換上。`;
+      }
     }
+  }
+
+  // done 之後還要再看多久圖檔：每 2 秒一次、最多 2 分鐘。只在這一頁親眼看過「還沒出完」
+  // 的時候才等——單純打開一張早就交付的封面，沒有東西可等。
+  const AFTER_DONE_POLL_MS = 2000;
+  const AFTER_DONE_POLL_MAX = 60;
+
+  function nextRenderPollDelay(panel, payload) {
+    if (payload.status === "queued" || payload.status === "running") {
+      panel.dataset.sawPending = "true";
+      return 1500;
+    }
+    if (payload.status !== "done") return null;
+    if (panel.dataset.sawPending !== "true" || panel.dataset.thumbnailSwapped === "true") return null;
+    const tries = Number(panel.dataset.afterDonePolls || 0);
+    if (tries >= AFTER_DONE_POLL_MAX) return null;
+    panel.dataset.afterDonePolls = String(tries + 1);
+    return AFTER_DONE_POLL_MS;
   }
 
   async function pollRenderStatus(panel) {
@@ -1720,9 +1987,8 @@
       }
       const payload = await response.json();
       showRenderState(panel, payload);
-      if (payload.status === "queued" || payload.status === "running") {
-        window.setTimeout(() => pollRenderStatus(panel), 1500);
-      }
+      const delay = nextRenderPollDelay(panel, payload);
+      if (delay !== null) window.setTimeout(() => pollRenderStatus(panel), delay);
     } catch (_) {
       showRenderState(panel, { status: "queued", message: "Bridge 暫時連線中斷，正在重試" });
       window.setTimeout(() => pollRenderStatus(panel), 2500);
@@ -1767,6 +2033,19 @@
 
 </script>
 {% endif %}
+<script>
+  // 描述字數：YouTube 上限 5000，剩 300 字以內轉琥珀色提醒。
+  for (const area of document.querySelectorAll("textarea[data-desc-count]")) {
+    const counter = document.getElementById(area.dataset.descCount);
+    if (!counter) continue;
+    const sync = () => {
+      counter.textContent = `${area.value.length} / 5000`;
+      counter.toggleAttribute("data-near", area.value.length > 4700);
+    };
+    area.addEventListener("input", sync);
+    sync();
+  }
+</script>
 {% if description_pending and description_state == 'generating' %}
 <script>
   const pollDescription = async () => {

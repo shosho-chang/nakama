@@ -71,7 +71,12 @@ v1.1 = 封面設計系統 v1 接入；v1.0 = ADR-054 D8/D9 首落地。
   （本 skill 就是來補滿的）。
 - podcast 配方另需：`highlights/winners.json`（段落時間窗）、
   `highlights/tighten/director.json`（機位 `cams` 對應）、episode 資料夾
-  （`subs/words.json` + `Audio/` 分軌 + `normalized.wav`）。
+  （speaker timing + `Audio/` 分軌 + `normalized.wav`）。speaker timing 二擇一：
+  舊集數的 `subs/words.json`，或 ADR-063 Memo 集數的
+  `subtitle-release/memo-dual-audit-v1/` release ledger（`sample` 自動讀 ledger
+  hash 驗證過的 Memo evidence tokens，與 short-director 共用
+  `shared/speaker_timing.py`）。兩者皆無、或 evidence 與 ledger 不符 → `sample`
+  SystemExit，停下報明，不繞過。
 
 缺輸入 → 停下報明缺哪個檔，不腦補。
 
@@ -118,6 +123,13 @@ python -c "from shared.thumbnail_playbook import format_playbook_index_for_promp
 | `youtube_book` | Step 0 已 fail loud | — |
 
 ## Step 3 — cutout 抽格（兩個角色，僅 podcast）
+
+**完整節目的 cutout 在開工時就做**（修修 2026-12-18；排程見 `podcast-pipeline`〈S0.1〉）。封存後跑本
+skill 時，`<episode>\packaging\cutouts\cutouts_manifest.json` 通常已經在了：讀它、照 Step 1 的表情需求
+挑，直接從 Step 4 開始，不要重抽。manifest 不在或缺表情才回來做本節。開工時跑本節要分兩段——
+抽格、量表情、挑格是 CPU 工作，一開始就做；`sample` 的來賓機位驗證要讀 release ledger（S6 才有，
+之前會 SystemExit），BiRefNet `finalize` 要 GPU（S3–S5 辨識也在用），這兩步等 S6 release 定稿後才跑。
+開工時還不知道修修會剪掉哪裡，表情格落在後來被剪掉的段落沒關係；大字仍只能引用定稿保留的話。
 
 1. 窗口 = `winners.json` 該 cut 的 start/end；機位檔 + `expected_speaker`
    = `director.json` 的 `cams` 對應。host 反應臉常在來賓說話窗 → `--role host`
@@ -209,7 +221,10 @@ spec 的 variables 見各 composition 檔頭註解。**定案參數表在
 - **N1 作者／新書訪談**：有可驗證的實際書封時，以
   `book_cover_data_url` 置中作低亮度中景，書封必須完整可辨識但不得壓過標題與人臉；
   預設 `book_cover_opacity: 0.38`、`book_cover_brightness: 0.52`、
-  `book_cover_height_pct: 94`。主持人／來賓依然在左右邊緣，不把書封放成取代中央圖的 N2；
+  `book_cover_height_pct: 94`、中心點 `book_cover_x_pct: 50`／`book_cover_y_pct: 50`（置中）。
+  這三格是起點不是定案：修修在 gate〈組封面〉選「書封」圖層就能拖位置、滾輪縮放
+  （2026-10-11），跟來賓、大字同一套操作；書封沒有 solver，存什麼 render 就照抄什麼。
+  主持人／來賓依然在左右邊緣，不把書封放成取代中央圖的 N2；
   只能用出版社、書店或使用者提供的書封，在 run log 記錄來源與 SHA-256。
   若設計是「獨立書本置於背景」，必須把書本外部的白底／掃描留白完整去除並檢查
   alpha 邊緣；不能把帶白色矩形底的原始 JPG 直接調暗後當完成。保留書封本身的白色
@@ -361,6 +376,13 @@ render → `occlusion_check` 兩輪內插收斂 → `face_measure render` gate �
 `rendered_png` 與該 rank 的 package 縮圖。**強表情素材要先備好**（見下節），
 否則他在 gate 上只能從弱表情裡挑。
 
+**眼線預設 y=250px（`EYE_TARGET_PX`，2026-12-11 從 307 改）**：頭高鎖 468px 時，頭頂大約落在
+離上緣 15–25px。修修 2026-12-11（20261208 張旭嵐）：「你的 headspace 都留太多了，你把預設改
+一下」——那一集三張封面照 307 出，頭頂離上緣 60–95px，他把封面 1、2 的兩個人都往上拖。
+250 取自他在 gate 上手調過的 14 張完整節目封面（12 集）：眼線中位數 host 248／guest 254，
+頭頂離上緣 14／19px。初次交付（attach 前的那次 render）用同一個值，不要另外帶 307。
+單集要調：`<packaging>/geometry.json` 的 `eye_target`，或 `--eye-target`。
+
 ### Step 4.8 — 長 highlight composition receipt（沒有就不能 Approve）
 
 每一張長 highlight 必須用 `thumbnail_reaction` render；composition 會透過 loopback callback
@@ -464,6 +486,19 @@ python .claude/skills/thumbnail-brainstorm/scripts/attach_packages.py \
 script 會：PNG 複製進 vault `Attachments/packaging/<slug>/`、cutout 路徑轉
 vault-relative、整檔過 `PackagesFileV1` 驗證（失敗即不落任何一份）、
 working set 與 vault 雙寫（ADR-054 D10）。驗證錯誤讀訊息修 specs，不改 schema。
+
+**N1 的 `render_recipe` 從 spec 的 `render_spec` 抄**：大字、橘框詞、credit、字塊位置
+（`text_center_pct`／`text_top_pct`）、幾何，以及作者訪談的書封
+（`images.book_cover_data_url` → vault-relative `book_cover`，加上
+`book_cover_opacity`／`_brightness`／`_height_pct`）。書封檔必須已在 vault 內，否則 attach 失敗。
+
+**attach 跟桌機 `render_watcher.py` 的交接**（2026-10-09 洪瀞集訂正）：attach 寫的配方帶
+`rendered_png` = 這次交付的 PNG，watcher 看到有成品就不接手，交付的圖原樣保留。
+以前沒帶，watcher 把 attach 的 `requested_at` 當成新配方，立刻用 house style 重解幾何、
+蓋掉三張 PNG 與 `final/cover-full.png`。幾何照樣存進配方，但 `geometry_manual` 維持
+false（那個旗標代表修修自己拖過，agent 不替他設）——所以修修在 gate 上沒拖、只改字
+重出時，版位會回到 solver 的解。**手改配方要重出圖**：`rendered_png` 清成 `null`
+再更新 `requested_at`（只動 `requested_at` 不會觸發）。
 
 ### 目錄分層（修修 2026-08-15：「package 那個資料夾裡面太亂了」）
 

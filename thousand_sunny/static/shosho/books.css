@@ -205,6 +205,11 @@ body.sho .badge {
   color: var(--sho-text-2);
   border: 1px solid var(--sho-line-2);
 }
+/* ADR-072 D6：這本書有劃線或筆記存在這台裝置上，還沒送到伺服器。 */
+body.sho .badge[data-pending] {
+  color: var(--sho-text-2);
+  border-color: var(--sho-accent-line);
+}
 body.sho .badge.original {
   color: var(--sho-success);
   border-color: color-mix(in oklch, var(--sho-success) 35%, transparent);

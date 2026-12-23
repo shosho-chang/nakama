@@ -45,6 +45,13 @@ from shared.config import get_vault_path  # noqa: E402
 
 CANVAS_H, CANVAS_W = 720.0, 1280.0
 TARGET_HEAD_PX = 468.0  # N1 house style：頭高 65% 畫布
+# 眼線落在畫布的 y（720p）。人物沒被拖過時（`geometry_manual` 為 false）頭頂留白由它決定。
+# 修修 2026-12-11（20261208 張旭嵐）：「你的 headspace 都留太多了，你把預設改一下」。
+# 依據是他在 gate 上手調過的 14 張完整節目封面（12 集，20260721 呂冠緯～20261208 張旭嵐），
+# 用配方的 geometry × `cutouts_manifest.json` 地標換算成畫布像素：眼線中位數 host 248／
+# guest 254，頭頂離上緣 14／19px。舊值 307 在張旭嵐集把頭頂壓到 60–95px。
+# 單集要不同的值寫 `<packaging>/geometry.json` 的 `eye_target`，或下 `--eye-target`。
+EYE_TARGET_PX = 250.0
 HOST_HEAD_X, GUEST_HEAD_X = 192.0, 1075.0  # 15% / 84%（設計系統驗收帶）
 BALANCE_TOL = 600
 _DIFF_RE = re.compile(r"左遮 (\d+)px² 右遮 (\d+)px²")
@@ -117,6 +124,9 @@ def _book_cover_layer(req: dict, vault: Path) -> tuple[dict, dict]:
             "book_cover_opacity": float(req.get("book_cover_opacity", 0.42)),
             "book_cover_brightness": float(req.get("book_cover_brightness", 0.38)),
             "book_cover_height_pct": float(req.get("book_cover_height_pct", 100)),
+            # 中心點：gate 上拖過的位置（舊配方沒有這兩格 → 置中，跟以前一樣）
+            "book_cover_x_pct": float(req.get("book_cover_x_pct", 50)),
+            "book_cover_y_pct": float(req.get("book_cover_y_pct", 50)),
         },
         {"book_cover_data_url": str(vault / req["book_cover"])},
     )
@@ -448,7 +458,7 @@ def main() -> int:
     ap.add_argument(
         "--eye-target",
         type=float,
-        default=307.0,
+        default=EYE_TARGET_PX,
         help="眼線落在畫布的 y（px）。**調小 = 兩人一起往上、headroom 變少**（修修 2026-08-14）",
     )
     ap.add_argument(
@@ -619,6 +629,8 @@ def main() -> int:
                 "guest_x_pct": guest["x_pct"],
                 "guest_y_pct": guest["y_pct"],
                 "title_max_width": int(req.get("title_max_width") or 580),
+                "title_font_px": int(req.get("title_font_px") or 100),
+                "title_font_weight": req.get("title_font_weight") or "bold",
                 "logo_height_px": 92,
                 "text_center_pct": center,
                 "text_top_pct": float(req.get("text_top_pct") or 44),
@@ -726,6 +738,30 @@ def main() -> int:
                 raise SystemExit(f"render 失敗：{r.stderr[-500:]}")
         else:
             print("⚠ 橘框留白兩輪仍未收斂——字型可能有異常側距", file=sys.stderr)
+
+    if hl_pad:
+        # text-only 對照圖是在遮蔽迴圈裡出的，那時橘框還是 CSS 保底 padding；上面的
+        # 收斂只重出成品。兩張的橘框邊緣不再重疊，事後拿這組重驗會把橘框位移算成
+        # 遮蔽（2026-10-09 洪瀞集 r1 重驗得 3015／2115 FAIL，迴圈內其實是 0／0）。
+        # 用最終 padding 重出 text-only，_work/ 裡留下的就是跟成品配對的那張。
+        r = _run(
+            [
+                sys.executable,
+                render,
+                "--composition",
+                "thumbnail_full",
+                "--spec",
+                str(build(center, True)),
+                "--out",
+                str(tout),
+            ]
+        )
+        if r.returncode != 0:
+            raise SystemExit(f"render 失敗：{r.stderr[-500:]}")
+        c = _run([sys.executable, occ, str(out), str(tout)])
+        m = _DIFF_RE.search(c.stdout or "")
+        if m:
+            print(f"  最終遮蔽（橘框收斂後）：左遮 {m.group(1)} 右遮 {m.group(2)}")
 
     qa = _run(
         [

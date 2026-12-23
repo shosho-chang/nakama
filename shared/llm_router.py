@@ -61,9 +61,17 @@ MODEL_REGISTRY: tuple[ModelSite, ...] = (
     ModelSite("robin", "kb_search", "claude-haiku-4-5-20251001", "KB 檢索 relevance reason"),
     ModelSite("robin", "project_angle_scan", "claude-haiku-4-5-20251001", "專案 KB-hit 角度掃描"),
     ModelSite("robin", "project_mechanism", "claude-opus-4-7", "專案機制草稿生成"),
-    ModelSite("nami", "default", "claude-sonnet-4-6", "Nami 對話 / 秘書任務"),
+    # Nami 走 Agent SDK：用簡稱 "sonnet" 讓 CLI 自動挑它知道的最新 Sonnet，
+    # 升級 claude-agent-sdk 就跟著換代（修修 2026-09-24 裁決）。見 SDK_MODEL_ALIASES。
+    ModelSite("nami", "default", "sonnet", "Nami 對話 / 秘書任務"),
     ModelSite("zoro", "default", "claude-sonnet-4-6", "Scout 趨勢 / 關鍵字"),
     ModelSite("brook", "default", "claude-sonnet-4-6", "Composer 撰稿輔助"),
+    ModelSite(
+        "brook",
+        "transition_cold_read",
+        "claude-sonnet-4-6",
+        "轉場卡冷讀回收測試（盲讀 + 回收判定）",
+    ),
     ModelSite("sanji", "default", "claude-sonnet-4-6", "社群監控"),
 )
 
@@ -73,6 +81,7 @@ _REGISTRY_BY_KEY: dict[tuple[str, str], ModelSite] = {(s.agent, s.task): s for s
 # N531 — Bridge /bridge/models 下拉的候選 model 清單。新增可選 model 在此加一行；
 # provider 由前綴自動推（見 _PROVIDER_PREFIXES）。只列已 wire 的 provider（見 shared/llm.py）。
 KNOWN_MODELS: tuple[str, ...] = (
+    "sonnet",  # Agent SDK 簡稱（見 SDK_MODEL_ALIASES）
     "claude-opus-4-8",
     "claude-opus-4-7",
     "claude-sonnet-4-6",
@@ -190,6 +199,10 @@ DEFAULT_AUTH: dict[str, str] = {
     "default": "api",
     # tool_use forced api: CLI subprocess can't carry raw tool-use JSON.
     "tool_use": "api",
+    # 背景記憶抽取只准走訂閱（修修 2026-09-24：往後只有「訂閱 / OpenRouter」兩條路，
+    # 不再走 API key）。寫在 code 不靠 .env opt-in；訂閱不可用時 raise，抽取端
+    # 記 warning 跳過，不會 silent 燒 API credit。全面收斂見 issue #1299。
+    "memory_extraction": "subscription_required",
 }
 
 # Prefix → provider。擴 provider 時在這裡加一行，`get_provider` 與
@@ -300,12 +313,28 @@ def _validate_auth_policy(value: str, source: str) -> str:
     return value
 
 
+# Agent SDK（Claude Code CLI）接受的 model 簡稱：CLI 會解析成它那個版本知道的
+# 最新一代，升級 claude-agent-sdk 就自動換代。只有 Agent SDK 路徑認得簡稱；
+# 直接打 Anthropic API 的路徑必須給完整 ID，所以每個簡稱配一個 API 用的替身
+# （刻意是保守的舊 ID：API 路徑的 caller 可能還傳 temperature，新一代會 400）。
+SDK_MODEL_ALIASES: dict[str, str] = {
+    "sonnet": "claude-sonnet-4-6",
+}
+
+
+def api_model_id(model: str) -> str:
+    """直接打 API 前把 SDK 簡稱換成完整 model ID；非簡稱原樣回傳。"""
+    return SDK_MODEL_ALIASES.get(model, model)
+
+
 def get_provider(model: str) -> str:
     """由 model ID 推出 provider（"anthropic" / "xai" / "google" / "openai"）。
 
     Raises:
         ValueError: 無法辨識的 model ID prefix。
     """
+    if model in SDK_MODEL_ALIASES:
+        return "anthropic"
     for prefix, provider in _PROVIDER_PREFIXES:
         if model.startswith(prefix):
             return provider
@@ -321,6 +350,42 @@ def _safe_provider(model: str) -> str:
         return get_provider(model)
     except ValueError:
         return "unknown"
+
+
+# ── ADR-070 D1：model 字串決定 lane ──────────────────────────────────────
+
+# Agent SDK 內附 CLI 認得的 Claude 別名（F3：由 CLI 在本機解析成它那一版的最新 model）。
+CLAUDE_MODEL_ALIASES: frozenset[str] = frozenset({"opus", "sonnet", "haiku", "fable"})
+
+LANE_SUBSCRIPTION = "subscription"  # L1：Claude 訂閱（shared.agent_sdk）
+LANE_OPENROUTER = "openrouter"  # L2：OpenRouter API（shared.openrouter_client）
+
+
+def is_claude_model(model: str | None) -> bool:
+    """Claude 別名（``opus`` / ``sonnet`` / ``haiku`` / ``fable``）或 ``claude-*`` id。"""
+    if not model:
+        return False
+    return model in CLAUDE_MODEL_ALIASES or model.startswith("claude-")
+
+
+def is_openrouter_slug(model: str | None) -> bool:
+    """OpenRouter slug：``vendor/model``（含 ``/``）。"""
+    return bool(model) and "/" in model
+
+
+def lane_for_model(model: str | None) -> str | None:
+    """D1：Claude 別名 / ``claude-*`` → L1 ``subscription``；``vendor/model`` → L2
+    ``openrouter``；其他（``gemini-*``、``grok-*``、裸 ``gpt-*`` 等舊 id）→ ``None``。
+
+    ``None`` 代表這個 model 字串不屬於兩條 lane 任何一條，只能走舊的 ADR-026 路徑
+    （S6 清掉舊 id 後就不會再出現）。這個函式只回答「應該走哪條」，實際會不會切過去
+    由 ``shared.llm.L1_CUTOVER_GROUPS`` 決定。
+    """
+    if is_openrouter_slug(model):
+        return LANE_OPENROUTER
+    if is_claude_model(model):
+        return LANE_SUBSCRIPTION
+    return None
 
 
 def list_model_sites() -> list[dict]:

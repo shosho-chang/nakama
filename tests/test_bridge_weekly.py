@@ -730,6 +730,86 @@ class TestTaskDetail:
         )
         assert "err=log" in r.headers["location"]
 
+    # ── 修修 2026-11-13 bug: timer auto-log wiped an unsaved 筆記 draft ──────────
+    # The live timer now posts /log via fetch (Accept: JSON) so the page never
+    # navigates; the route answers JSON and rotates the 筆記 If-Match token.
+    _JSON = {"Accept": "application/json"}
+
+    def test_log_json_mode_returns_json_not_redirect(self, client, tmp_path):
+        r = client.post(
+            "/bridge/weekly/task/測試任務/log",
+            data={"mode": "pomodoro", "elapsed_seconds": "1500", "week": WEEK_KEY},
+            headers=self._JSON,
+            follow_redirects=False,
+        )
+        assert r.status_code == 200
+        d = r.json()
+        assert d["ok"] is True
+        assert d["minutes"] == 25
+        assert d["est_pomodoros"] == 6
+        assert d["actual_pom"] >= 1
+        assert d["accuracy_pct"] == int(round(100 * d["actual_pom"] / 6))
+        assert len(_time_entries(tmp_path)) == 1
+
+    def test_log_json_rotates_note_token_so_draft_save_still_works(self, client, tmp_path):
+        """The bug's second half: logging rewrites the task file, so the open draft's
+        token goes stale and 儲存筆記 would bounce as a conflict. A clean token is
+        rotated to the post-log hash, and saving the draft with it succeeds."""
+        from shared.weekly_writer import task_file_token
+
+        page_token = task_file_token(tmp_path, "測試任務")
+        d = client.post(
+            "/bridge/weekly/task/測試任務/log",
+            data={"mode": "pomodoro", "week": WEEK_KEY, "expected_token": page_token},
+            headers=self._JSON,
+        ).json()
+        assert d["token"] == task_file_token(tmp_path, "測試任務") != page_token
+        r = client.post(
+            "/bridge/weekly/task/測試任務/body",
+            data={"body": "\n寫到一半的草稿\n", "expected_token": d["token"], "week": WEEK_KEY},
+            follow_redirects=False,
+        )
+        assert "saved=body" in r.headers["location"]
+        raw = _task_path(tmp_path).read_text(encoding="utf-8")
+        assert "寫到一半的草稿" in raw
+        assert len(_time_entries(tmp_path)) == 1  # the log survived the body save
+
+    def test_log_json_withholds_token_when_file_changed_elsewhere(self, client, tmp_path):
+        """If the file drifted since the page loaded (Obsidian edit), the route must NOT
+        hand back a fresh token — the 筆記 conflict guard has to keep firing."""
+        d = client.post(
+            "/bridge/weekly/task/測試任務/log",
+            data={"mode": "pomodoro", "week": WEEK_KEY, "expected_token": "stale-hash"},
+            headers=self._JSON,
+        ).json()
+        assert d["ok"] is True
+        assert "token" not in d
+
+    def test_log_json_errors_are_json(self, client, tmp_path):
+        r = client.post(
+            "/bridge/weekly/task/測試任務/log",
+            data={"mode": "bogus", "week": WEEK_KEY},
+            headers=self._JSON,
+            follow_redirects=False,
+        )
+        assert r.status_code == 400
+        assert r.json()["ok"] is False and r.json()["error"]
+        r = client.post(
+            "/bridge/weekly/task/不存在/log",
+            data={"mode": "pomodoro", "week": WEEK_KEY},
+            headers=self._JSON,
+            follow_redirects=False,
+        )
+        assert r.status_code == 500
+        assert r.json()["ok"] is False
+
+    def test_task_page_timer_logs_in_background(self, client):
+        body = client.get(f"/bridge/weekly/task/測試任務?week={WEEK_KEY}").text
+        assert "data-timer-status" in body
+        assert "'Accept': 'application/json'" in body
+        assert "f.submit();" not in body  # the page-reloading submit is gone
+        assert "beforeunload" in body  # unsaved-draft leave guard
+
     # ── A7 / Slice W — scoped note-body editor ──────────────────────────────
     def test_get_renders_note_editor(self, client):
         body = client.get(f"/bridge/weekly/task/測試任務?week={WEEK_KEY}").text
@@ -1520,6 +1600,33 @@ class TestUnifiedTaskViewsAndDone:
         fm = yaml.safe_load(_task_path(tmp_path).read_text(encoding="utf-8").split("---", 2)[1])
         assert fm["status"] == "to-do"
 
+    def test_done_route_from_task_page_returns_to_task(self, client, tmp_path):
+        # 修修 2026-11-09: the task page's own checkbox posts from_task=1 and lands
+        # back on the task page with a saved banner, not on the dashboard.
+        r = client.post(
+            "/bridge/weekly/task/測試任務/done",
+            data={"done": "1", "week": WEEK_KEY, "from_task": "1"},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        assert r.headers["location"] == (
+            f"/bridge/weekly/task/%E6%B8%AC%E8%A9%A6%E4%BB%BB%E5%8B%99?week={WEEK_KEY}&saved=done"
+        )
+        fm = yaml.safe_load(_task_path(tmp_path).read_text(encoding="utf-8").split("---", 2)[1])
+        assert fm["status"] == "done"
+        page = client.get(r.headers["location"]).text
+        assert "已標記完成" in page
+        assert 'aria-pressed="true"' in page
+        assert 'name="from_task" value="1"' in page
+        r = client.post(
+            "/bridge/weekly/task/測試任務/done",
+            data={"done": "0", "week": WEEK_KEY, "from_task": "1"},
+            follow_redirects=False,
+        )
+        assert r.headers["location"].endswith("&saved=reopened")
+        fm = yaml.safe_load(_task_path(tmp_path).read_text(encoding="utf-8").split("---", 2)[1])
+        assert fm["status"] == "to-do"
+
     def test_done_route_unknown_task(self, client):
         r = client.post(
             "/bridge/weekly/task/不存在/done",
@@ -2234,3 +2341,58 @@ class TestAllTabUsesLifetimePomodoros:
         assert "全期實際" not in row
         # 1 🍅 this week over the 2 planned for it — NOT the 5 lifetime / 8 estimate
         assert "1 / 2🍅" in row
+
+
+class TestAllTabShowsProject:
+    """修修 2026-10-23：「Bridge 上面的任務列表中，沒有把節目的名稱寫上去，而 Obsidian
+    上面的 task 卻有…要不然我不知道該怎麼在 Bridge 上面 manage」——podcast 樣板每集都
+    開「節目錄製／後製與上架」，列上只剩 stage 名，「全部」分頁按排程狀態分區、沒有戰線
+    標題，幾集的任務就長得一模一樣。今日／整週已有戰線標題，不重複標。"""
+
+    def _pin(self, monkeypatch):
+        import shared.weekly_indexer as wi
+
+        monkeypatch.setattr(wi, "today_taipei", lambda: wi.date(2026, 6, 1))
+
+    def _episode_tasks(self, tmp_path):
+        for guest in ("洪瀞", "程世嘉"):
+            proj = f"【Pod】{guest}"
+            (tmp_path / "TaskNotes" / "Tasks" / f"{proj} - 節目錄製.md").write_text(
+                f"---\ntitle: {proj} - 節目錄製\nstatus: to-do\ncategory: work\n"
+                f"projects:\n- '[[{proj}]]'\n預估🍅: 4\nstage: 節目錄製\n"
+                "plan:\n- {date: 2026-06-03, pomodoros: 2}\n---\n",
+                encoding="utf-8",
+            )
+
+    def _row(self, pane: str, proj: str) -> str:
+        slug = f'data-slug="{proj} - 節目錄製"'
+        return pane.split(slug, 1)[1].split("</summary>", 1)[0]
+
+    def test_all_tab_rows_name_their_project(self, client, tmp_path, monkeypatch):
+        self._pin(monkeypatch)
+        self._episode_tasks(tmp_path)
+        body = client.get(f"/bridge/weekly?week={WEEK_KEY}").text
+        all_pane = body.split('data-pane="all"', 1)[1]
+        for guest in ("洪瀞", "程世嘉"):
+            row = self._row(all_pane, f"【Pod】{guest}")
+            assert '<span class="wk-tname">節目錄製</span>' in row
+            assert f'<span class="wk-tproj" title="【Pod】{guest}">【Pod】{guest}</span>' in row
+
+    def test_grouped_tabs_do_not_repeat_the_project(self, client, tmp_path, monkeypatch):
+        self._pin(monkeypatch)
+        self._episode_tasks(tmp_path)
+        body = client.get(f"/bridge/weekly?week={WEEK_KEY}").text
+        week_pane = body.split('data-pane="week"', 1)[1].split('data-pane="all"', 1)[0]
+        assert "wk-pgroup-name" in week_pane  # the group header carries the name there
+        assert 'class="wk-tproj"' not in self._row(week_pane, "【Pod】洪瀞")
+
+    def test_standalone_task_gets_no_project_label(self, client, tmp_path, monkeypatch):
+        self._pin(monkeypatch)
+        (tmp_path / "TaskNotes" / "Tasks" / "買菜.md").write_text(
+            "---\ntitle: 買菜\nstatus: to-do\ncategory: work\n預估🍅: 1\n---\n",
+            encoding="utf-8",
+        )
+        body = client.get(f"/bridge/weekly?week={WEEK_KEY}").text
+        all_pane = body.split('data-pane="all"', 1)[1]
+        row = all_pane.split('data-slug="買菜"', 1)[1].split("</summary>", 1)[0]
+        assert 'class="wk-tproj"' not in row

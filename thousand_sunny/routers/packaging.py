@@ -46,6 +46,7 @@ from shared.background_job import (
     new_job,
 )
 from shared.config import get_db_path, get_vault_path
+from shared.export_paths import export_roots
 from shared.log import get_logger
 from shared.release_store import ensure_target, get_release, register_release, update_target
 from shared.render_timeout import looks_like_render_timeout
@@ -147,6 +148,26 @@ def _render_watcher_state_path() -> Path:
     if configured:
         return Path(configured)
     return Path(__file__).resolve().parents[2] / "logs" / "render-watcher-state.json"
+
+
+def _thumbnail_url(episode_slug: str, thumbnail_png: str) -> str:
+    """Package 封面的網址；`?v=` 跟著**這台機器上那個圖檔本身**變（mtime＋大小）。
+
+    2026-12-11（20261208 張旭嵐）修修在 gate 存配方後，桌機 55 秒就照他的位置出好圖，
+    他那一頁卻一直是舊圖。原本的版本號取自配方的 `requested_at`／watcher 的
+    `rendered_at`，跟圖檔無關——gate 與出圖不在同一台時，`packages.json`（19 KB）比
+    PNG（1 MB）先同步到：頁面看到配方檔就宣布完成、用那個版本號抓了一次，抓到的還是
+    舊圖，而版本號之後不會再變，舊圖就被瀏覽器記在「新版」網址底下。
+    版本跟著圖檔走，圖一到網址就變。整頁載入時的 `<img>` 也用這個，不再是無版本的網址。
+    """
+    try:
+        stat = (get_vault_path() / thumbnail_png).stat()
+        seed = f"{stat.st_mtime_ns}:{stat.st_size}"
+    except OSError:
+        seed = "missing"
+    version = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
+    filename = quote(Path(thumbnail_png).name, safe="")
+    return f"/bridge/packaging/{quote(episode_slug, safe='')}/thumbnail/{filename}?v={version}"
 
 
 def _same_requested_at(left: str, right: str) -> bool:
@@ -559,6 +580,21 @@ def _scan_episodes() -> list[dict]:
             row["error"] = f"Syncthing conflict：{', '.join(conflicts)} — 先解 conflict 再進 gate"
             rows.append(row)
             continue
+        # 主頻道 YouTube 影片（書籍介紹／主題介紹）走 /bridge/youtube-packaging，
+        # 不套 podcast 的 package 數與 approve 規則
+        from thousand_sunny.routers.youtube_packaging import is_youtube_episode
+
+        if is_youtube_episode(ep_dir):
+            row["youtube"] = True
+            try:
+                row["episode"] = json.loads(
+                    (ep_dir / "packages.json").read_text(encoding="utf-8")
+                ).get("episode", ep_dir.name)
+            except (OSError, json.JSONDecodeError):
+                pass
+            row["youtube_rendered"] = (ep_dir / "cover.png").is_file()
+            rows.append(row)
+            continue
         pkg_path = ep_dir / "packages.json"
         if not pkg_path.is_file():
             row["error"] = "缺 packages.json"
@@ -616,7 +652,10 @@ def _board_context(episode_slug: str) -> dict:
             package_views.append(
                 {
                     "pkg": package,
-                    "title": titles_by_rank.get(package.title_rank),
+                    # 卡片顯示的是這包「配方裡選的那條標題」，不是 package 編號同號的標題
+                    # ——修修 2026-12-04（20261128 毛巾）在封面 1 選了標題 #4，卡片還是 #1。
+                    "title": titles_by_rank.get(_package_title_rank(package, editor_recipe)),
+                    "thumbnail_url": _thumbnail_url(episode_slug, package.thumbnail_png),
                     "editor_recipe": editor_recipe,
                     "recipe_state": _recipe_render_state(
                         package.render_recipe, package.thumbnail_png
@@ -659,6 +698,7 @@ def _board_context(episode_slug: str) -> dict:
         candidate_pool = _center_candidates(ep_dir, cut.cut_id)
         view = {
             "cut": cut,
+            "description": _description_view(pkg.episode, cut.cut_id),
             "approval": approval_by_cut.get(cut.cut_id),
             "packages": package_views,
             # 前 5 名都在上面（標題欄位與「用哪一條標題」下拉），再列一次沒有意義
@@ -689,6 +729,36 @@ def _board_context(episode_slug: str) -> dict:
         "cuts": cuts,
         "cut_tabs": _load_cut_tabs(ep_dir, pkg),
         "cutouts": _load_cutout_choices(episode_slug),
+    }
+
+
+_DESCRIPTION_MAX = 5000  # YouTube 描述硬上限（同 publish_review._DESC_MAX）
+_DESCRIPTION_LOCKED_STATUSES = ("uploading", "uploaded", "published")
+
+
+def _release_youtube_target(episode: str, cut_id: str) -> dict | None:
+    release = get_release(episode, cut_id)
+    if release is None:
+        return None
+    return next((t for t in release["targets"] if t["platform"] == "youtube"), None)
+
+
+def _description_view(episode: str, cut_id: str) -> dict:
+    """Gate 上的描述欄（修修 2026-11-27：「我希望你能把 description 放到 packaging 的頁面裡面」）。
+
+    描述本體存在 release target（跟 /bridge/publish 同一欄），這裡只是另一個編輯入口。
+    完整節目的描述在 Editorial Master seal 後就平行寫好，不必等 packaging 核准。
+    """
+    target = _release_youtube_target(episode, cut_id)
+    if target is None:
+        return {"state": "no_release", "text": "", "locked": False}
+    text = str(target.get("description") or "")
+    generating = str(target.get("error") or "").startswith(_DESCRIPTION_GENERATING)
+    return {
+        "state": "generating" if generating and not text.strip() else "ready",
+        "text": text,
+        "locked": target.get("status") in _DESCRIPTION_LOCKED_STATUSES,
+        "publish_url": _publish_url(episode, cut_id),
     }
 
 
@@ -1403,11 +1473,9 @@ def _release_from_receipt(episode: str, cut_id: str) -> dict | None:
         raise HTTPException(status_code=409, detail="publish_prep receipt 缺少唯一 cut")
     row = rows[0]
     file_path = Path(str(row.get("file", ""))).resolve()
-    exports_dir = (episode_dir / "highlights" / "exports").resolve()
-    try:
-        file_path.relative_to(exports_dir)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail="publish_prep receipt 成品路徑越界") from exc
+    roots = [root.resolve() for root in export_roots(episode_dir)]
+    if not any(file_path.is_relative_to(root) for root in roots):
+        raise HTTPException(status_code=409, detail="publish_prep receipt 成品路徑越界")
     if not file_path.is_file() or file_path.stat().st_size != int(row.get("file_bytes", -1)):
         raise HTTPException(status_code=409, detail="publish_prep receipt 與成品檔不一致")
     # 這是**發布資料庫**的 release 身分，跟 ADR-069 的 plan record id 是兩個識別
@@ -1439,17 +1507,32 @@ def _apply_packaging_to_release(
     if target["status"] in {"uploading", "uploaded", "published"}:
         raise HTTPException(status_code=409, detail="影片已進入上傳流程，不能更換 Packaging")
     title_by_rank = {row.rank: row.text for row in cut.titles}
-    if primary_package not in title_by_rank:
-        raise HTTPException(status_code=409, detail="primary package 的標題不存在")
-    fields = {"title": title_by_rank[primary_package]}
+    selected_package = None
     if cut.format == "long":
         selected_package = next(
             (row for row in cut.packages if row.title_rank == primary_package), None
         )
         if selected_package is None:
             raise HTTPException(status_code=409, detail="primary package 不存在")
+    # 上架標題跟卡片一樣，以配方裡選的那條為準（package 編號只是封面 1／2／3）。
+    title_rank = (
+        _package_title_rank(selected_package, selected_package.render_recipe)
+        if selected_package is not None
+        else primary_package
+    )
+    if title_rank not in title_by_rank:
+        raise HTTPException(status_code=409, detail="primary package 的標題不存在")
+    fields = {"title": title_by_rank[title_rank]}
+    if selected_package is not None:
         fields["thumbnail_path"] = selected_package.thumbnail_png
     update_target(target["id"], **fields)
+
+
+def _package_title_rank(package, recipe) -> int:
+    """這包封面配的是哪一條標題：配方有選就用配方的，沒有才退回 package 編號。"""
+    if recipe is not None and getattr(recipe, "title_rank", None):
+        return int(recipe.title_rank)
+    return int(package.title_rank)
 
 
 @page_router.get("", response_class=HTMLResponse)
@@ -1637,6 +1720,16 @@ async def packaging_center_visual(
 _WATCHER_STALE_SEC = 120
 
 
+def _host_has_run_a_watcher(state: dict) -> bool:
+    """這台機器的狀態檔裡有沒有任何 watcher 回報過（不管現在還活不活著）。
+
+    有＝這台是出圖機，watcher 沒回報就是掛了，要講「沒有人在出圖」。
+    沒有＝這台只是 gate（VPS），進度記在別台，這裡本來就看不到。
+    """
+    watchers = state.get("_watchers")
+    return isinstance(watchers, dict) and bool(watchers)
+
+
 def _watcher_covering(state: dict, episode_slug: str, cut_id: str, package_rank: int) -> str | None:
     """有沒有一支還活著的 watcher 守備這個 package？回它最後回報的時間，或 None。
 
@@ -1764,14 +1857,35 @@ async def packaging_render_status(
             # A partial/corrupt state file cannot be trusted as success or failure.
             state = {}
     row = state.get(key) if isinstance(state.get(key), dict) else None
-    if row is None or not _same_requested_at(str(row.get("requested_at", "")), expected):
+    row_matches = row is not None and _same_requested_at(str(row.get("requested_at", "")), expected)
+    if not row_matches and getattr(recipe, "rendered_png", None):
+        # attach 交付的配方本來就帶著成品 PNG，watcher 刻意跳過、永遠不會寫 state 列。
+        # 不在這裡判 done，進度條會永遠「排隊中」，旁邊的配方狀態卻是「已出圖」。
+        row = None
+        status = "done"
+        message = "封面已交付"
+        error = None
+        error_detail = None
+        attended = True
+    elif not row_matches:
         status = "queued"
         # 「排隊中」和「根本沒人在聽」在畫面上長得一模一樣——一條不停跳動的進度條。
         # 修修 2026-08-29 連續三次對著它等，三次都是後者：跑著的 watcher 綁死在
         # 別的 cut 上，這支永遠不會被撿走。動畫還讓人以為正在處理。
         watching = _watcher_covering(state, episode_slug, cut_id, package_rank)
         attended = watching is not None
-        if watching is None:
+        if watching is None and not _host_has_run_a_watcher(state):
+            # 這台從來沒有 watcher 回報過＝它只是 gate，出圖在別台（桌機）。出圖進度只記在
+            # 跑 watcher 那台的 logs/ 裡，這台讀不到——所以「沒有人在出圖」是這台不知道，
+            # 不是真的沒人。2026-12-11 修修存完配方就是對著那句話等，桌機其實 13 秒後就
+            # 接手了。不知道就說不知道：attended 給 None，前端不放會動的進度條。
+            attended = None
+            message = "配方已存。出圖在桌機進行，這裡看不到進度；出完圖同步回來，下面的封面會自己換"
+            error_detail = (
+                f"這台的 render watcher 狀態檔沒有任何 watcher 回報過（{state_path}）。"
+                "出圖進度只記在跑 scripts/render_watcher.py 的那台機器上。"
+            )
+        elif watching is None:
             # 警告本身要留——它在說「你按了也不會有事發生」。但「去起一支 watcher」
             # 的對象不是站在 gate 前面的修修，指令搬進技術細節（2026-09-14 盤點）。
             message = "配方已存，但現在沒有人在出圖——這支不會自己動起來"
@@ -1806,21 +1920,18 @@ async def packaging_render_status(
             # 重啟指令給工程師看，不印在進度條上——但它必須在畫面上拿得到，否則
             # 「要重啟」這句話沒有下一步。
             error_detail = (
-                f"桌機端 render watcher 連續 {streak} 次逾時。停掉目前那支 "
-                "scripts/render_watcher.py 行程再重起"
-                "（開機是由 scripts/start_thousand_sunny.ps1 起的）。\n\n"
+                f"桌機端 render watcher 連續 {streak} 次逾時。在桌機的 PowerShell "
+                r"執行 scripts\restart_thousand_sunny.ps1 重啟"
+                "（Bridge 與兩支 watcher 一起重啟，不會多開一份）。\n\n"
                 f"{raw_error or ''}"
             )
         attended = True
 
     thumbnail_url = None
     if status == "done":
-        version_seed = str(row.get("rendered_at") or expected) if row else expected
-        version = hashlib.sha1(version_seed.encode("utf-8")).hexdigest()[:12]
-        filename = quote(Path(package.thumbnail_png).name, safe="")
-        thumbnail_url = (
-            f"/bridge/packaging/{quote(episode_slug, safe='')}/thumbnail/{filename}?v={version}"
-        )
+        # 版本跟著圖檔走，不跟著配方走（見 _thumbnail_url）。配方說出完了、圖檔還沒同步到
+        # 這台時，這裡回的網址會跟頁面上那張一樣——前端據此知道「還沒換」，繼續等。
+        thumbnail_url = _thumbnail_url(episode_slug, package.thumbnail_png)
     # 進度（queued/running/done/failed）講的是「桌機端這一輪做到哪」，配方三態講的
     # 是「現有封面配不配得上這份配方」。兩者必須由同一次讀檔算出來，否則進度條寫著
     # 「新封面已完成」、旁邊的狀態卻還停在「尚未出圖」，人不知道要信哪一個。
@@ -1861,6 +1972,11 @@ def packaging_board(
 ):
     if not check_auth(nakama_auth):
         return RedirectResponse(f"/login?next=/bridge/packaging/{episode_slug}", status_code=302)
+    from thousand_sunny.routers.youtube_packaging import is_youtube_episode
+
+    ep_dir = _packaging_root() / episode_slug
+    if ep_dir.is_dir() and is_youtube_episode(ep_dir):
+        return RedirectResponse(f"/bridge/youtube-packaging/{episode_slug}", status_code=303)
     ctx = _board_context(episode_slug)
     focused_cut = cut
     pending_cut = None
@@ -2219,11 +2335,15 @@ def packaging_compose(
     big_text_3: str = Form("", max_length=40),
     highlight_text: str = Form("", max_length=40),
     title_max_width: int = Form(580, ge=300, le=1000),
+    title_font_px: int = Form(100, ge=60, le=200),
+    title_font_weight: Literal["thin", "regular", "bold", "extrabold"] = Form("bold"),
     guest_credit: str = Form("", max_length=40),
     book_cover: str = Form("", max_length=_EP_SLUG_MAX * 4),
     book_cover_opacity: float = Form(0.42, ge=0, le=1),
     book_cover_brightness: float = Form(0.38, ge=0, le=1),
     book_cover_height_pct: float = Form(100, ge=20, le=150),
+    book_cover_x_pct: float = Form(50.0, ge=0, le=100),
+    book_cover_y_pct: float = Form(50.0, ge=0, le=100),
     center_visual_asset: str = Form("", max_length=_EP_SLUG_MAX * 4),
     center_width_pct: float | None = Form(None),
     center_height_px: float | None = Form(None),
@@ -2396,11 +2516,15 @@ def packaging_compose(
             big_text=lines,
             highlight_text=hl,
             title_max_width=title_max_width,
+            title_font_px=title_font_px,
+            title_font_weight=title_font_weight,
             guest_credit=guest_credit.strip(),
             book_cover=book_cover.strip() or None,
             book_cover_opacity=book_cover_opacity,
             book_cover_brightness=book_cover_brightness,
             book_cover_height_pct=book_cover_height_pct,
+            book_cover_x_pct=book_cover_x_pct,
+            book_cover_y_pct=book_cover_y_pct,
             center_visual_asset=center_visual_asset.strip() or None,
             center_provenance=center_provenance,
             center_geometry=center_geometry,
@@ -2464,6 +2588,38 @@ def packaging_compose(
         f"/bridge/packaging/{quote(episode_slug, safe='')}"
         f"?cut={quote(cut_id, safe='')}&composed={quote(cut_id, safe='')}"
         f"&package_rank={target_rank}#compose-{cut_id}",
+        status_code=303,
+    )
+
+
+@page_router.post("/{episode_slug}/description")
+def packaging_edit_description(
+    episode_slug: str,
+    cut_id: str = Form(..., max_length=_EP_SLUG_MAX),
+    description: str = Form("", max_length=_DESCRIPTION_MAX + 500),
+    nakama_auth: str | None = Cookie(None),
+):
+    """描述手改字：寫進 release target（同 /bridge/publish 那一欄），不碰 packages.json。"""
+    if not check_auth(nakama_auth):
+        return RedirectResponse("/login?next=/bridge/packaging", status_code=302)
+    ctx = _board_context(episode_slug)
+    if not any(view["cut"].cut_id == cut_id for view in ctx["cuts"]):
+        raise HTTPException(status_code=404, detail=f"cut not found: {cut_id}")
+    target = _release_youtube_target(ctx["pkg"].episode, cut_id)
+    if target is None:
+        raise HTTPException(status_code=409, detail="成品還沒匯出（publish_prep），沒有地方存描述")
+    if target.get("status") in _DESCRIPTION_LOCKED_STATUSES:
+        raise HTTPException(status_code=409, detail="已上傳／上傳中——描述鎖定")
+    text = description.replace("\r\n", "\n").strip()
+    if len(text) > _DESCRIPTION_MAX:
+        raise HTTPException(status_code=422, detail=f"描述 ≤{_DESCRIPTION_MAX} 字")
+    if "{{TODO_" in text:
+        raise HTTPException(status_code=422, detail="描述還有 {{TODO_*}} 佔位符——先填掉")
+    update_target(target["id"], description=text)
+    logger.info("packaging description edit: %s/%s", episode_slug, cut_id)
+    return RedirectResponse(
+        f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut_id, safe='')}"
+        f"#desc-edit-{quote(cut_id, safe='')}",
         status_code=303,
     )
 

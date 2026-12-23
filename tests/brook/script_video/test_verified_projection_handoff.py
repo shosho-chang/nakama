@@ -1,34 +1,19 @@
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
-import os
 import shutil
 import sys
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
-import yaml
 
-from agents.brook.podcast_subtitles.errors import GenerationIsolationError
-from agents.brook.podcast_subtitles.handoff import open_verified_projection
-from agents.brook.script_video import pipeline
 from agents.brook.script_video.editorial_master import EditorialMasterContractError
-from agents.brook.script_video.srt_flattener import flatten_cues, parse_srt
 from agents.brook.script_video.subtitle_handoff import (
-    Stage5SubtitleArtifactConflictError,
     Stage5SubtitleContractError,
     Stage5SubtitleRequest,
     Stage5SubtitleSelection,
-    current_stage5_handoff_path,
-    open_stage5_subtitle,
     select_stage5_subtitle,
-)
-from tests.agents.brook.podcast_subtitles.test_verified_projection_handoff import (
-    _fixture_factory,
-    _project_fixture,
 )
 
 
@@ -330,15 +315,12 @@ def _memo_dual_audit_release_fixture(
     return handoff_path.relative_to(root)
 
 
-def test_official_release_is_default_and_does_not_call_formal_factory(
+def test_official_release_is_the_default_selection(
     tmp_path: Path,
 ) -> None:
     handoff_path = _memo_dual_audit_release_fixture(tmp_path)
 
-    def forbidden_factory(*_args, **_kwargs):
-        raise AssertionError("production default called Formal V2 verifier factory")
-
-    selected = Stage5SubtitleRequest().open(tmp_path, factory=forbidden_factory)
+    selected = Stage5SubtitleRequest().open(tmp_path)
 
     assert handoff_path == Path("subtitle-release/memo-dual-audit-v1/STAGE5-HANDOFF.json")
     assert selected.mode == "memo-dual-audit-v1"
@@ -514,13 +496,6 @@ def test_official_release_replays_same_serializable_identity(tmp_path: Path) -> 
         Stage5SubtitleRequest(
             subtitle_release_handoff="official.json",
             degraded_release_handoff="degraded.json",
-        ),
-        Stage5SubtitleRequest(
-            subtitle_release_handoff="official.json",
-            projection_id="projection",
-            expected_episode_id="episode",
-            expected_generation_id="generation",
-            expected_manifest_sha256="a" * 64,
         ),
     ],
 )
@@ -775,7 +750,7 @@ def test_core_finalize_to_default_stage5_and_resolve_dry_run_exact_copy(
     episode = tmp_path / "fixture-episode"
     episode.mkdir()
     _early_inputs(episode, cue_count=4)
-    request_path = release.init_request(episode, episode_id=episode.name)
+    request_path = release.init_request(episode, episode_id=episode.name, audio_reading=False)
     text_srt, unresolved_raw = _text_inputs(
         episode,
         cue_count=4,
@@ -814,12 +789,7 @@ def test_core_finalize_to_default_stage5_and_resolve_dry_run_exact_copy(
         lambda: (_ for _ in ()).throw(AssertionError("dry-run touched Resolve")),
     )
 
-    selection = Stage5SubtitleRequest().open(
-        episode,
-        factory=lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            AssertionError("production default called Formal V2 verifier factory")
-        ),
-    )
+    selection = Stage5SubtitleRequest().open(episode)
     plan = build_resolve_project.build_project(episode, dry_run=True)
 
     assert selection.mode == "memo-dual-audit-v1"
@@ -971,13 +941,6 @@ def test_degraded_release_handoff_rejects_actual_cue_count_mismatch(
     "request_builder",
     [
         lambda path: Stage5SubtitleRequest(legacy_v1=True, degraded_release_handoff=path),
-        lambda path: Stage5SubtitleRequest(
-            degraded_release_handoff=path,
-            projection_id="projection",
-            expected_episode_id="episode",
-            expected_generation_id="generation",
-            expected_manifest_sha256="a" * 64,
-        ),
     ],
 )
 def test_degraded_release_handoff_is_mutually_exclusive_with_other_modes(
@@ -1043,79 +1006,6 @@ def test_resolve_accepts_degraded_handoff_but_highlight_requires_editorial_maste
     assert stopped.value.code == 2
 
 
-def test_formal_stage5_handoff_materializes_exact_verified_srt_and_lineage(
-    tmp_path: Path,
-) -> None:
-    _module, accepted, projected = _project_fixture(tmp_path, episode_id="episode-stage5")
-
-    handoff = open_stage5_subtitle(
-        episode_root=tmp_path,
-        projection_id=projected.projection_id,
-        expected_episode_id="episode-stage5",
-        expected_generation_id=accepted.generation_id,
-        expected_manifest_sha256=projected.manifest_sha256,
-        factory=_fixture_factory,
-    )
-
-    assert handoff.srt_path.read_bytes() == handoff.verified.srt_bytes
-    assert handoff.srt_path.read_bytes() == projected.srt_bytes
-    assert json.loads(handoff.receipt_path.read_text(encoding="utf-8")) == {
-        "schema_version": 1,
-        "episode_id": "episode-stage5",
-        "generation_id": accepted.generation_id,
-        "manifest_sha256": projected.manifest_sha256,
-        "projection_id": projected.projection_id,
-        "srt_path": str(handoff.srt_path),
-        "srt_sha256": handoff.verified.srt_sha256,
-    }
-
-
-def test_same_verified_projection_handoff_is_idempotent(tmp_path: Path) -> None:
-    _module, accepted, projected = _project_fixture(tmp_path, episode_id="episode-stage5")
-    request = {
-        "episode_root": tmp_path,
-        "projection_id": projected.projection_id,
-        "expected_episode_id": "episode-stage5",
-        "expected_generation_id": accepted.generation_id,
-        "expected_manifest_sha256": projected.manifest_sha256,
-        "factory": _fixture_factory,
-    }
-    first = open_stage5_subtitle(**request)
-    fixed_ns = 1_700_000_000_000_000_000
-    os.utime(first.srt_path, ns=(fixed_ns, fixed_ns))
-    os.utime(first.receipt_path, ns=(fixed_ns, fixed_ns))
-
-    second = open_stage5_subtitle(**request)
-
-    assert second.srt_path.stat().st_mtime_ns == fixed_ns
-    assert second.receipt_path.stat().st_mtime_ns == fixed_ns
-
-
-@pytest.mark.parametrize("artifact", ("srt", "receipt"))
-def test_verified_projection_handoff_rejects_existing_conflicting_bytes(
-    tmp_path: Path,
-    artifact: str,
-) -> None:
-    _module, accepted, projected = _project_fixture(tmp_path, episode_id="episode-stage5")
-    request = {
-        "episode_root": tmp_path,
-        "projection_id": projected.projection_id,
-        "expected_episode_id": "episode-stage5",
-        "expected_generation_id": accepted.generation_id,
-        "expected_manifest_sha256": projected.manifest_sha256,
-        "factory": _fixture_factory,
-    }
-    first = open_stage5_subtitle(**request)
-    target = first.srt_path if artifact == "srt" else first.receipt_path
-    conflicting = b"conflicting immutable artifact\n"
-    target.write_bytes(conflicting)
-
-    with pytest.raises(Stage5SubtitleArtifactConflictError, match="immutable"):
-        open_stage5_subtitle(**request)
-
-    assert target.read_bytes() == conflicting
-
-
 def test_bare_episode_transcript_requires_explicit_legacy_mode(tmp_path: Path) -> None:
     bare_srt = tmp_path / "transcript.srt"
     bare_srt.write_bytes(b"bare legacy subtitle\n")
@@ -1130,55 +1020,11 @@ def test_bare_episode_transcript_requires_explicit_legacy_mode(tmp_path: Path) -
     assert selected.handoff is None
 
 
-def test_explicit_projection_is_forensic_and_never_becomes_production_default(
-    tmp_path: Path,
-) -> None:
-    _module, accepted, projected = _project_fixture(tmp_path, episode_id="episode-stage5")
-    (tmp_path / "transcript.srt").write_bytes(b"ROOT V1 MUST NEVER WIN\n")
-    request = Stage5SubtitleRequest(
-        projection_id=projected.projection_id,
-        expected_episode_id="episode-stage5",
-        expected_generation_id=accepted.generation_id,
-        expected_manifest_sha256=projected.manifest_sha256,
-    )
-
-    explicit = request.open(tmp_path, factory=_fixture_factory)
-    persisted = current_stage5_handoff_path(tmp_path)
-    assert persisted.is_file()
-
-    assert explicit.mode == "verified-v2"
-    assert explicit.srt_path.read_bytes() == projected.srt_bytes
-    with pytest.raises(Stage5SubtitleContractError, match="official Memo Dual-Audit"):
-        Stage5SubtitleRequest().open(tmp_path, factory=_fixture_factory)
-
-
-def test_formal_persisted_handoff_is_ignored_by_production_default(
-    tmp_path: Path,
-) -> None:
-    _module, accepted, projected = _project_fixture(tmp_path, episode_id="episode-stage5")
-    Stage5SubtitleRequest(
-        projection_id=projected.projection_id,
-        expected_episode_id="episode-stage5",
-        expected_generation_id=accepted.generation_id,
-        expected_manifest_sha256=projected.manifest_sha256,
-    ).open(tmp_path, factory=_fixture_factory)
-    current_stage5_handoff_path(tmp_path).write_bytes(b"formal forensic pointer")
-
-    with pytest.raises(Stage5SubtitleContractError, match="official Memo Dual-Audit"):
-        Stage5SubtitleRequest().open(tmp_path, factory=_fixture_factory)
-
-
-def test_highlight_rejects_stage5_projection_as_direct_production_source(
+def test_highlight_rejects_stage5_only_request_as_direct_production_source(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _module, accepted, projected = _project_fixture(tmp_path, episode_id="episode-stage5")
-    request = Stage5SubtitleRequest(
-        projection_id=projected.projection_id,
-        expected_episode_id="episode-stage5",
-        expected_generation_id=accepted.generation_id,
-        expected_manifest_sha256=projected.manifest_sha256,
-    )
+    request = Stage5SubtitleRequest()
     (tmp_path / "transcript.srt").write_bytes(b"ROOT V1 MUST NEVER WIN\n")
     highlights = tmp_path / "highlights"
     highlights.mkdir()
@@ -1217,7 +1063,6 @@ def test_highlight_rejects_stage5_projection_as_direct_production_source(
                 tmp_path,
                 **kwargs,
                 subtitle_request=request,
-                verifier_factory=_fixture_factory,
             )
     assert (highlights / "candidates.json").read_bytes() == original
 
@@ -1226,16 +1071,10 @@ def test_refresh_rejects_stale_lineage_before_resolve_mutation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _module, accepted, projected = _project_fixture(tmp_path, episode_id="episode-stage5")
-    request = Stage5SubtitleRequest(
-        projection_id=projected.projection_id,
-        expected_episode_id="episode-stage5",
-        expected_generation_id=accepted.generation_id,
-        expected_manifest_sha256=projected.manifest_sha256,
-    )
+    request = Stage5SubtitleRequest()
     highlights = tmp_path / "highlights"
     highlights.mkdir()
-    stale = {"subtitle_mode": "verified-v2", "projection_id": "stale"}
+    stale = {"subtitle_mode": "memo-dual-audit-v1", "episode_id": "stale"}
     (highlights / "candidates.json").write_text(
         json.dumps({"subtitle_lineage": stale, "candidates": []}), encoding="utf-8"
     )
@@ -1258,40 +1097,10 @@ def test_refresh_rejects_stale_lineage_before_resolve_mutation(
         run_highlight_cut.refresh_subs(
             tmp_path,
             subtitle_request=request,
-            verifier_factory=_fixture_factory,
         )
 
 
-def test_resolve_build_rejects_wrong_projection_binding_before_media_or_resolve(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _module, accepted, projected = _project_fixture(tmp_path, episode_id="episode-stage5")
-    scripts = Path(__file__).resolve().parents[3] / "scripts"
-    monkeypatch.syspath_prepend(str(scripts))
-    sys.modules.pop("build_resolve_project", None)
-    import build_resolve_project
-
-    def forbidden(*_args, **_kwargs):
-        raise AssertionError("Resolve/media work started before subtitle verification")
-
-    monkeypatch.setattr(build_resolve_project, "find_main_video", forbidden)
-    monkeypatch.setattr(build_resolve_project, "connect_resolve", forbidden)
-
-    with pytest.raises(GenerationIsolationError):
-        build_resolve_project.build_project(
-            tmp_path,
-            subtitle_request=Stage5SubtitleRequest(
-                projection_id=projected.projection_id,
-                expected_episode_id="episode-stage5",
-                expected_generation_id=accepted.generation_id,
-                expected_manifest_sha256="0" * 64,
-            ),
-            verifier_factory=_fixture_factory,
-        )
-
-
-def test_resolve_cli_exposes_formal_identity_and_explicit_legacy_switch(
+def test_resolve_cli_keeps_explicit_legacy_switch_and_drops_projection_identity(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1300,357 +1109,369 @@ def test_resolve_cli_exposes_formal_identity_and_explicit_legacy_switch(
     sys.modules.pop("build_resolve_project", None)
     import build_resolve_project
 
-    formal = build_resolve_project._parse_args(
-        [
-            str(tmp_path),
-            "--projection-id",
-            "projection-123",
-            "--expected-episode-id",
-            "episode-stage5",
-            "--expected-generation-id",
-            "generation-123",
-            "--expected-manifest-sha256",
-            "a" * 64,
-        ]
-    )
     legacy = build_resolve_project._parse_args([str(tmp_path), "--legacy-v1"])
 
-    assert formal.subtitle_request == Stage5SubtitleRequest(
-        projection_id="projection-123",
-        expected_episode_id="episode-stage5",
-        expected_generation_id="generation-123",
-        expected_manifest_sha256="a" * 64,
-    )
     assert legacy.subtitle_request == Stage5SubtitleRequest(legacy_v1=True)
+    with pytest.raises(SystemExit) as stopped:
+        build_resolve_project._parse_args([str(tmp_path), "--projection-id", "projection-123"])
+    assert stopped.value.code == 2
 
 
-def test_highlight_validation_rejects_any_stage5_binding_before_candidate_mutation(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _module, accepted, projected = _project_fixture(tmp_path, episode_id="episode-stage5")
-    candidates = tmp_path / "highlights" / "candidates.json"
-    candidates.parent.mkdir()
-    original = b'{"candidates": []}\n'
-    candidates.write_bytes(original)
-    scripts = Path(__file__).resolve().parents[3] / "scripts"
-    monkeypatch.syspath_prepend(str(scripts))
-    sys.modules.pop("run_highlight_cut", None)
-    import run_highlight_cut
+# --- Memo Dual-Audit release v2 ledger (ADR-063 amendment 2026-12-04) -----------
 
-    with pytest.raises(EditorialMasterContractError, match="Stage5-only"):
-        run_highlight_cut.validate(
-            tmp_path,
-            subtitle_request=Stage5SubtitleRequest(
-                projection_id=projected.projection_id,
-                expected_episode_id="wrong-episode",
-                expected_generation_id=accepted.generation_id,
-                expected_manifest_sha256=projected.manifest_sha256,
-            ),
-            verifier_factory=_fixture_factory,
-        )
-
-    assert candidates.read_bytes() == original
+_V2_DECISIONS = {
+    1: "accept_replacement",
+    2: "retain_memo_original",
+    3: "flag_for_review",
+    4: "retain_memo_original",
+    5: "flag_for_review",
+    6: "retain_memo_original",
+}
 
 
-def test_resolve_dry_run_records_verified_projection_lineage_without_resolve(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _module, accepted, projected = _project_fixture(tmp_path, episode_id="episode-stage5")
-    scripts = Path(__file__).resolve().parents[3] / "scripts"
-    monkeypatch.syspath_prepend(str(scripts))
-    sys.modules.pop("build_resolve_project", None)
-    import build_resolve_project
-
-    video = tmp_path / "program.mp4"
-    video.write_bytes(b"test")
-    monkeypatch.setattr(build_resolve_project, "find_main_video", lambda *_args: video)
-    monkeypatch.setattr(
-        build_resolve_project,
-        "_probe",
-        lambda _path: {"fps": 30.0, "width": 1920, "height": 1080, "duration": 1.0},
-    )
-    monkeypatch.setattr(
-        build_resolve_project,
-        "connect_resolve",
-        lambda: (_ for _ in ()).throw(AssertionError("dry-run touched Resolve")),
-    )
-
-    plan = build_resolve_project.build_project(
-        tmp_path,
-        dry_run=True,
-        subtitle_request=Stage5SubtitleRequest(
-            projection_id=projected.projection_id,
-            expected_episode_id="episode-stage5",
-            expected_generation_id=accepted.generation_id,
-            expected_manifest_sha256=projected.manifest_sha256,
-        ),
-        verifier_factory=_fixture_factory,
-    )
-
-    assert plan["subtitle_mode"] == "verified-v2"
-    assert plan["projection_id"] == projected.projection_id
-    assert plan["generation_id"] == accepted.generation_id
-    assert plan["episode_id"] == "episode-stage5"
-    assert plan["projection_manifest_sha256"] == projected.manifest_sha256
-    assert Path(plan["subtitle_handoff_receipt"]).is_file()
-
-
-# --- Storyboard provenance（main #1179 帶進來的 Verified Projection 對接）--------
-
-
-def _real_fixture_loader(**kwargs):
-    return open_verified_projection(**kwargs, factory=_fixture_factory)
-
-
-def _episode_binding(root: Path, projected, accepted) -> dict:
+def _v2_review_item(cue: int) -> dict[str, object]:
     return {
-        "schema_version": 1,
-        "episode_root": str(root),
-        "projection_id": projected.projection_id,
-        "generation_id": accepted.generation_id,
-        "projection_manifest_sha256": projected.manifest_sha256,
+        "component_id": f"cue-{cue}",
+        "cue_numbers": [cue],
+        "start_ms": cue * 2000,
+        "end_ms": cue * 2000 + 1000,
+        "original": f"official cue {cue}",
+        "candidates": ["候選甲", "候選乙"],
+        "faster_observation": "聽到別的",
+        "qwen_observation": "",
     }
 
 
-def _write_script_episode(
-    ep_dir: Path,
-    *,
-    episode_id: str,
-    binding: dict | None,
-) -> None:
-    ep_dir.mkdir(parents=True)
-    payload: dict = {"id": episode_id, "title": "Verified handoff fixture"}
-    if binding is not None:
-        payload["subtitle_v2_handoff"] = binding
-    (ep_dir / "episode.yaml").write_text(
-        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
-        encoding="utf-8",
-    )
-
-
-def _canned_storyboard_for_srt(srt_bytes: bytes) -> str:
-    flat_text, _char_to_time, _ranges = flatten_cues(parse_srt(srt_bytes.decode("utf-8")))
-    anchor = flat_text[: min(12, len(flat_text))]
-    beats = [
-        {
-            "beat_id": 1,
-            "start_quote": anchor,
-            "end_quote": anchor,
-            "broll_decision": "none",
-            "layout": "full_aroll",
-            "broll": None,
-            "status": {
-                "text_approved": False,
-                "render_status": "pending",
-                "visual_approved": False,
-            },
-            "user_notes": [],
-        }
-    ]
-    return "```yaml\n" + yaml.safe_dump(beats, allow_unicode=True) + "```"
-
-
-def test_plan_uses_real_disk_verifier_and_records_exact_storyboard_provenance(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    episode_id = "episode-stage5-plan"
-    subtitle_root = tmp_path / "subtitle"
-    _module_instance, accepted, projected = _project_fixture(
-        subtitle_root,
-        episode_id=episode_id,
-    )
-    ep_dir = tmp_path / "script-video" / episode_id
-    _write_script_episode(
-        ep_dir,
-        episode_id=episode_id,
-        binding=_episode_binding(subtitle_root, projected, accepted),
-    )
-    assert not (ep_dir / "transcript.srt").exists()
-
-    monkeypatch.setattr(pipeline, "_DATA_ROOT", ep_dir.parent)
-    monkeypatch.setattr(
-        "agents.brook.script_video.subtitle_handoff.open_verified_projection",
-        _real_fixture_loader,
-    )
-    monkeypatch.setattr(
-        "agents.brook.script_video.planner.ask",
-        Mock(return_value=_canned_storyboard_for_srt(projected.srt_bytes)),
-    )
-
-    assert pipeline._cmd_plan(argparse.Namespace(episode=episode_id)) == 0
-
-    provenance = json.loads((ep_dir / "storyboard.provenance.json").read_text(encoding="utf-8"))
-    assert provenance == {
-        "schema_version": 1,
-        "episode_id": episode_id,
-        "projection_id": projected.projection_id,
-        "generation_id": accepted.generation_id,
-        "projection_sha256": projected.projection_sha256,
-        "projection_manifest_sha256": projected.manifest_sha256,
-        "quality_report_sha256": projected.quality_report_sha256,
-        "srt_sha256": projected.srt_sha256,
-        "canonical_hash": projected.manifest.canonical_hash,
-        "profile_hash": projected.manifest.profile_hash,
-        "token_sequence_hash": projected.manifest.token_sequence_hash,
-        "output_hash": projected.manifest.output_hash,
+def _v2_audio_audit() -> dict[str, object]:
+    return {
+        "component_count": 6,
+        "audio_reviewed_count": 6,
+        "accepted_component_count": 1,
+        "retained_component_count": 3,
+        "review_component_count": 2,
+        "major_component_count": 4,
+        "major_audio_reviewed_count": 4,
+        "nonmajor_retained_original_count": 2,
+        "changed_cue_count": 1,
+        "changed_cue_ids": [1],
+        "review_items": [_v2_review_item(3), _v2_review_item(5)],
+        "evidence": [
+            {
+                "component_id": f"cue-{cue}",
+                "cue_numbers": [cue],
+                "decision": decision,
+                "clip": {"path": f"clips/cue-{cue}.wav"},
+                "faster": {"target_observation": "x"},
+                "qwen": {"target_observation": "x"},
+            }
+            for cue, decision in _V2_DECISIONS.items()
+        ],
     }
 
 
-def test_bare_transcript_only_fails_before_verifier_and_planner(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    episode_id = "episode-bare-srt"
-    ep_dir = tmp_path / episode_id
-    _write_script_episode(ep_dir, episode_id=episode_id, binding=None)
-    (ep_dir / "transcript.srt").write_text("legacy, unverified", encoding="utf-8")
-    verifier = Mock(side_effect=AssertionError("verifier must not run without binding"))
-    planner = Mock(side_effect=AssertionError("planner must not run without verification"))
-    monkeypatch.setattr(pipeline, "_DATA_ROOT", tmp_path)
-    monkeypatch.setattr(
-        "agents.brook.script_video.subtitle_handoff.open_verified_projection",
-        verifier,
+_V2_RELEASE_POLICY = {
+    "primary_text_authority": "accepted Memo large-v2",
+    "text_correction": "two independent audits plus strict arbitration",
+    "unresolved_audio": (
+        "Faster plus Qwen dual-ASR evidence required for every unresolved component"
+    ),
+    "audio_acceptance": (
+        "replace Memo only when both engines prefer the same audit candidate (s2tw tolerant match)"
+    ),
+    "memo_unsupported": (
+        "both audits flagged and neither engine supports Memo: keep Memo text, "
+        "flag for human review"
+    ),
+    "otherwise": "retain Memo text",
+}
+
+
+def _rebind_ledger(root: Path, handoff_relative: Path, mutate) -> None:
+    """Mutate the release ledger and re-bind every hash that covers it."""
+    handoff_path = root / handoff_relative
+    handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
+    ledger_path = handoff_path.parent / handoff["release_ledger"]["path"]
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    mutate(ledger)
+    ledger_bytes = _canonical_json(ledger) + b"\n"
+    ledger_path.write_bytes(ledger_bytes)
+    handoff["release_ledger"].update(sha256=_sha256(ledger_bytes), size_bytes=len(ledger_bytes))
+    manifest_path = handoff_path.parent / handoff["export_manifest"]["path"]
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["release_ledger_sha256"] = _sha256(ledger_bytes)
+    entry = next(item for item in manifest["files"] if item["path"] == "release-ledger.json")
+    entry.update(sha256=_sha256(ledger_bytes), size_bytes=len(ledger_bytes))
+    manifest_bytes = _canonical_json(manifest) + b"\n"
+    manifest_path.write_bytes(manifest_bytes)
+    handoff["export_manifest"].update(
+        sha256=_sha256(manifest_bytes), size_bytes=len(manifest_bytes)
     )
-    monkeypatch.setattr("agents.brook.script_video.planner.plan_episode", planner)
-
-    with pytest.raises(SystemExit, match="subtitle_v2_handoff"):
-        pipeline._cmd_plan(argparse.Namespace(episode=episode_id))
-
-    verifier.assert_not_called()
-    planner.assert_not_called()
+    handoff_path.write_text(json.dumps(handoff, ensure_ascii=False), encoding="utf-8")
 
 
-def test_tampered_verified_srt_fails_before_planner(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    episode_id = "episode-tampered-srt"
-    subtitle_root = tmp_path / "subtitle"
-    module, accepted, projected = _project_fixture(subtitle_root, episode_id=episode_id)
-    ep_dir = tmp_path / "script-video" / episode_id
-    _write_script_episode(
-        ep_dir,
-        episode_id=episode_id,
-        binding=_episode_binding(subtitle_root, projected, accepted),
-    )
-    srt_path = module.store.root / "projections" / projected.projection_id / "transcript.srt"
-    srt_path.write_bytes(srt_path.read_bytes() + b"\nforged\n")
+def _to_v2(ledger: dict) -> None:
+    ledger["policy_version"] = "memo-dual-audit-release-v2"
+    ledger["release_policy"] = dict(_V2_RELEASE_POLICY)
+    ledger["audio_audit"] = _v2_audio_audit()
 
-    planner = Mock(side_effect=AssertionError("planner must not see tampered SRT"))
-    monkeypatch.setattr(pipeline, "_DATA_ROOT", ep_dir.parent)
-    monkeypatch.setattr(
-        "agents.brook.script_video.subtitle_handoff.open_verified_projection",
-        _real_fixture_loader,
-    )
-    monkeypatch.setattr("agents.brook.script_video.planner.plan_episode", planner)
 
-    with pytest.raises(Exception, match="artifact hash mismatch"):
-        pipeline._cmd_plan(argparse.Namespace(episode=episode_id))
-    planner.assert_not_called()
+def test_official_release_v1_ledger_still_opens_with_no_review_items(tmp_path: Path) -> None:
+    _memo_dual_audit_release_fixture(tmp_path)
+
+    selected = Stage5SubtitleRequest().open(tmp_path)
+
+    assert selected.handoff.policy_version == "memo-dual-audit-release-v1"
+    assert selected.handoff.review_items == ()
+
+
+def test_official_release_accepts_v2_ledger_and_exposes_review_items(tmp_path: Path) -> None:
+    handoff_relative = _memo_dual_audit_release_fixture(tmp_path)
+    _rebind_ledger(tmp_path, handoff_relative, _to_v2)
+
+    selected = Stage5SubtitleRequest().open(tmp_path)
+
+    assert selected.mode == "memo-dual-audit-v1"
+    assert selected.handoff.policy_version == "memo-dual-audit-release-v2"
+    assert [item["component_id"] for item in selected.handoff.review_items] == ["cue-3", "cue-5"]
+    # Lineage identity is unchanged by the policy version.
+    assert "policy_version" not in selected.identity()
+
+
+def _tamper(field_path: tuple, value):
+    def mutate(ledger: dict) -> None:
+        _to_v2(ledger)
+        target = ledger
+        for key in field_path[:-1]:
+            target = target[key]
+        target[field_path[-1]] = value
+
+    return mutate
 
 
 @pytest.mark.parametrize(
-    ("binding_field", "replacement"),
-    (
-        ("generation_id", "generation-" + "0" * 64),
-        ("projection_manifest_sha256", "0" * 64),
-    ),
+    ("mutate", "message"),
+    [
+        (_tamper(("audio_audit", "audio_reviewed_count"), 5), "audio audit gate"),
+        (_tamper(("audio_audit", "review_component_count"), 1), "audio audit gate"),
+        (_tamper(("audio_audit", "review_items"), [_v2_review_item(3)]), "audio audit gate"),
+        (_tamper(("audio_audit", "changed_cue_ids"), [1, 2]), "audio audit gate"),
+        (
+            _tamper(("audio_audit", "review_items"), [_v2_review_item(3), _v2_review_item(4)]),
+            "review item",
+        ),
+        (_tamper(("audio_audit", "review_items", 0, "component_id"), "cue-9"), "review item"),
+        (_tamper(("audio_audit", "review_items", 0, "start_ms"), -1), "review item"),
+        (_tamper(("audio_audit", "evidence", 0, "decision"), "flag_for_review"), "evidence"),
+        (_tamper(("audio_audit", "unexpected"), 0), "audio audit schema"),
+        (_tamper(("release_policy", "otherwise"), "accept anything"), "policy drift"),
+        (_tamper(("policy_version",), "memo-dual-audit-release-v9"), "contract/status"),
+    ],
 )
-def test_wrong_generation_or_manifest_binding_fails_before_planner(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    binding_field: str,
-    replacement: str,
-) -> None:
-    episode_id = f"episode-wrong-{binding_field}"
-    subtitle_root = tmp_path / "subtitle"
-    _module_instance, accepted, projected = _project_fixture(
-        subtitle_root,
-        episode_id=episode_id,
-    )
-    binding = _episode_binding(subtitle_root, projected, accepted)
-    binding[binding_field] = replacement
-    ep_dir = tmp_path / "script-video" / episode_id
-    _write_script_episode(ep_dir, episode_id=episode_id, binding=binding)
+def test_official_release_rejects_tampered_v2_ledger(tmp_path: Path, mutate, message: str) -> None:
+    handoff_relative = _memo_dual_audit_release_fixture(tmp_path)
+    _rebind_ledger(tmp_path, handoff_relative, mutate)
 
-    planner = Mock(side_effect=AssertionError("planner must not see wrong lineage"))
-    monkeypatch.setattr(pipeline, "_DATA_ROOT", ep_dir.parent)
-    monkeypatch.setattr(
-        "agents.brook.script_video.subtitle_handoff.open_verified_projection",
-        _real_fixture_loader,
-    )
-    monkeypatch.setattr("agents.brook.script_video.planner.plan_episode", planner)
-
-    with pytest.raises(Exception):
-        pipeline._cmd_plan(argparse.Namespace(episode=episode_id))
-    planner.assert_not_called()
+    with pytest.raises(Stage5SubtitleContractError, match=message):
+        Stage5SubtitleRequest().open(tmp_path)
 
 
-def test_projection_episode_must_equal_script_video_episode_binding(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    subtitle_root = tmp_path / "subtitle"
-    _module_instance, accepted, projected = _project_fixture(
-        subtitle_root,
-        episode_id="source-episode",
-    )
-    ep_dir = tmp_path / "script-video" / "consumer-episode"
-    _write_script_episode(
-        ep_dir,
-        episode_id="consumer-episode",
-        binding=_episode_binding(subtitle_root, projected, accepted),
-    )
-    planner = Mock(side_effect=AssertionError("planner must not see cross-episode SRT"))
-    monkeypatch.setattr(pipeline, "_DATA_ROOT", ep_dir.parent)
-    monkeypatch.setattr(
-        "agents.brook.script_video.subtitle_handoff.open_verified_projection",
-        _real_fixture_loader,
-    )
-    monkeypatch.setattr("agents.brook.script_video.planner.plan_episode", planner)
+def test_official_release_rejects_v1_audio_audit_under_v2_policy(tmp_path: Path) -> None:
+    handoff_relative = _memo_dual_audit_release_fixture(tmp_path)
 
-    with pytest.raises(Exception, match="episode"):
-        pipeline._cmd_plan(argparse.Namespace(episode="consumer-episode"))
-    planner.assert_not_called()
+    def mutate(ledger: dict) -> None:
+        ledger["policy_version"] = "memo-dual-audit-release-v2"
+        ledger["release_policy"] = dict(_V2_RELEASE_POLICY)
+
+    _rebind_ledger(tmp_path, handoff_relative, mutate)
+
+    with pytest.raises(Stage5SubtitleContractError, match="audio audit schema"):
+        Stage5SubtitleRequest().open(tmp_path)
 
 
-def test_emit_reverifies_handoff_and_rejects_storyboard_provenance_drift(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    episode_id = "episode-emit-drift"
-    subtitle_root = tmp_path / "subtitle"
-    _module_instance, accepted, projected = _project_fixture(
-        subtitle_root,
-        episode_id=episode_id,
-    )
-    ep_dir = tmp_path / "script-video" / episode_id
-    _write_script_episode(
-        ep_dir,
-        episode_id=episode_id,
-        binding=_episode_binding(subtitle_root, projected, accepted),
-    )
-    monkeypatch.setattr(pipeline, "_DATA_ROOT", ep_dir.parent)
-    monkeypatch.setattr(
-        "agents.brook.script_video.subtitle_handoff.open_verified_projection",
-        _real_fixture_loader,
-    )
-    monkeypatch.setattr(
-        "agents.brook.script_video.planner.ask",
-        Mock(return_value=_canned_storyboard_for_srt(projected.srt_bytes)),
-    )
-    assert pipeline._cmd_plan(argparse.Namespace(episode=episode_id)) == 0
+# --- Memo Dual-Audit release v3 ledger (candidate default + Reader C) -------------
 
-    provenance_path = ep_dir / "storyboard.provenance.json"
-    provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
-    provenance["srt_sha256"] = "0" * 64
-    provenance_path.write_text(json.dumps(provenance), encoding="utf-8")
-    emitter = Mock(side_effect=AssertionError("emit must not run after provenance drift"))
-    monkeypatch.setattr("agents.brook.script_video.fcpxml_emitter.emit", emitter)
+_V3_DECISIONS = {
+    1: "accept_replacement",
+    2: "retain_memo_original",
+    3: "flag_for_review",
+    4: "accept_audio_reading",
+    5: "flag_for_review",
+    6: "retain_memo_original",
+}
+_V3_REASONS = {
+    "accept_replacement": "dual_asr_consensus",
+    "accept_audio_reading": "reader_high_confidence",
+    "flag_for_review": "memo_unsupported",
+    "retain_memo_original": "dual_asr_conflict",
+}
 
-    with pytest.raises(Exception, match="provenance"):
-        pipeline._cmd_emit(argparse.Namespace(episode=episode_id, fcpxml_version="1.10"))
-    emitter.assert_not_called()
+
+def _v3_review_item(cue: int, *, candidate_shown: bool) -> dict[str, object]:
+    item = _v2_review_item(cue)
+    item.update(
+        shown_text="候選甲" if candidate_shown else item["original"],
+        shown_source="audit_candidate" if candidate_shown else "memo",
+        reading_proposed="讀法" if candidate_shown else None,
+        reading_confidence="medium" if candidate_shown else "low",
+    )
+    return item
+
+
+def _v3_reading(cue: int) -> dict[str, object]:
+    applied = _V3_DECISIONS[cue] == "accept_audio_reading"
+    proposed = {3: "讀法", 4: "聽到的讀法"}.get(cue)
+    return {
+        "component_id": f"cue-{cue}",
+        "cue_numbers": [cue],
+        "proposed": proposed,
+        "confidence": "high" if applied else ("medium" if proposed else "low"),
+        "audio_supported": applied,
+        "applied": applied,
+    }
+
+
+def _v3_audio_audit() -> dict[str, object]:
+    return {
+        "component_count": 6,
+        "audio_reviewed_count": 6,
+        "accepted_component_count": 1,
+        "reading_accepted_component_count": 1,
+        "retained_component_count": 2,
+        "review_component_count": 2,
+        "review_candidate_shown_count": 1,
+        "major_component_count": 4,
+        "major_audio_reviewed_count": 4,
+        "nonmajor_retained_original_count": 2,
+        "changed_cue_count": 3,
+        "changed_cue_ids": [1, 3, 4],
+        "review_items": [
+            _v3_review_item(3, candidate_shown=True),
+            _v3_review_item(5, candidate_shown=False),
+        ],
+        "audio_reading": {
+            "input_packet_sha256": "a" * 64,
+            "reading_sha256": "b" * 64,
+            "reader": "reader-c",
+            "reading_count": 5,
+            "readings": [_v3_reading(cue) for cue in (2, 3, 4, 5, 6)],
+        },
+        "evidence": [
+            {
+                "component_id": f"cue-{cue}",
+                "cue_numbers": [cue],
+                "decision": decision,
+                "reason_code": _V3_REASONS[decision],
+                "clip": {"path": f"clips/cue-{cue}.wav"},
+                "faster": {"target_observation": "x"},
+                "qwen": {"target_observation": "x"},
+            }
+            for cue, decision in _V3_DECISIONS.items()
+        ],
+    }
+
+
+_V3_RELEASE_POLICY = {
+    **{key: value for key, value in _V2_RELEASE_POLICY.items() if key != "memo_unsupported"},
+    "audio_reading": (
+        "Reader C reads every component not accepted by dual-ASR; a high-confidence "
+        "single-cue reading replaces the text only when at least one engine's full clip "
+        "transcript heard it within tolerance and no farther than Memo (strictly closer, "
+        "unless that engine is outside Memo's own tolerance)"
+    ),
+    "memo_unsupported": (
+        "both audits flagged and neither engine supports Memo: show the audit candidate "
+        "closest to both engines (single cue; otherwise Memo) and flag for human review"
+    ),
+}
+
+
+def _v3_fixture(root: Path) -> tuple[Path, dict[str, object]]:
+    handoff_relative = _memo_dual_audit_release_fixture(root)
+    reading = root / "evidence" / "audio_reading.bin"
+    reading.write_bytes(b"audio_reading")
+    reading_ref = {
+        "path": "evidence/audio_reading.bin",
+        "sha256": _sha256(b"audio_reading"),
+        "size_bytes": len(b"audio_reading"),
+    }
+    return handoff_relative, reading_ref
+
+
+def _to_v3(reading_ref: dict[str, object], tamper=None):
+    def mutate(ledger: dict) -> None:
+        ledger["policy_version"] = "memo-dual-audit-release-v3"
+        ledger["release_policy"] = dict(_V3_RELEASE_POLICY)
+        ledger["audio_audit"] = _v3_audio_audit()
+        ledger["inputs"]["audio_reading"] = dict(reading_ref)
+        if tamper is not None:
+            tamper(ledger)
+
+    return mutate
+
+
+def test_official_release_accepts_v3_ledger_with_shown_text(tmp_path: Path) -> None:
+    from scripts import podcast_subtitle_release as release
+
+    assert _V3_RELEASE_POLICY == release.RELEASE_POLICY_V3
+    handoff_relative, reading_ref = _v3_fixture(tmp_path)
+    _rebind_ledger(tmp_path, handoff_relative, _to_v3(reading_ref))
+
+    selected = Stage5SubtitleRequest().open(tmp_path)
+
+    assert selected.handoff.policy_version == "memo-dual-audit-release-v3"
+    shown = [(item["component_id"], item["shown_source"]) for item in selected.handoff.review_items]
+    assert shown == [("cue-3", "audit_candidate"), ("cue-5", "memo")]
+
+
+def _set(path: tuple, value):
+    def tamper(ledger: dict) -> None:
+        target = ledger
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+
+    return tamper
+
+
+_READINGS = ("audio_audit", "audio_reading", "readings")
+
+
+@pytest.mark.parametrize(
+    ("tamper", "message"),
+    [
+        (lambda ledger: ledger["inputs"].pop("audio_reading"), "input schema drift"),
+        (_set((*_READINGS, 2, "confidence"), "medium"), "audio reading drift"),
+        (_set((*_READINGS, 2, "audio_supported"), False), "audio reading drift"),
+        (_set((*_READINGS, 0, "applied"), True), "audio reading drift"),
+        (_set((*_READINGS, 0, "component_id"), "cue-1"), "audio reading drift"),
+        (_set(("audio_audit", "audio_reading", "reading_count"), 4), "audio reading drift"),
+        (_set(("audio_audit", "audio_reading", "reader"), ""), "audio reading drift"),
+        (_set(("audio_audit", "changed_cue_ids"), [1, 4]), "audio audit gate"),
+        (_set(("audio_audit", "review_candidate_shown_count"), 0), "audio audit gate"),
+        (_set(("audio_audit", "evidence", 3, "reason_code"), "dual_asr_conflict"), "evidence"),
+        (_set(("audio_audit", "review_items", 0, "shown_text"), "沒人提過"), "review item"),
+        (_set(("audio_audit", "review_items", 1, "shown_text"), "改過"), "review item"),
+        (_set(("audio_audit", "review_items", 0, "reading_proposed"), "別的"), "review item"),
+        (_set(("audio_audit", "review_items", 1, "shown_source"), "reader"), "review item"),
+        (_set(("audio_audit",), _v2_audio_audit()), "audio audit schema"),
+    ],
+)
+def test_official_release_rejects_tampered_v3_ledger(tmp_path: Path, tamper, message: str) -> None:
+    handoff_relative, reading_ref = _v3_fixture(tmp_path)
+    _rebind_ledger(tmp_path, handoff_relative, _to_v3(reading_ref, tamper))
+
+    with pytest.raises(Stage5SubtitleContractError, match=message):
+        Stage5SubtitleRequest().open(tmp_path)
+
+
+_MAOJIN_V2_HANDOFF = Path(r"G:\Footages\20261128 毛巾")
+
+
+@pytest.mark.skipif(
+    not (_MAOJIN_V2_HANDOFF / "subtitle-release/memo-dual-audit-v1/STAGE5-HANDOFF.json").is_file(),
+    reason="read-only 毛巾 v2 release only exists on the local production host",
+)
+def test_finished_maojin_v2_release_still_validates_read_only() -> None:
+    selected = Stage5SubtitleRequest().open(_MAOJIN_V2_HANDOFF)
+    assert selected.handoff.policy_version == "memo-dual-audit-release-v2"
+    assert len(selected.handoff.review_items) == 10

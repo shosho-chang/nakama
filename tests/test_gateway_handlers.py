@@ -657,7 +657,13 @@ def test_delete_task_removes_file():
     iter_responses = [
         _fake_response(
             "tool_use",
-            [_tool_use_block("delete_task", {"title": "看牙醫"}, id_="toolu_dt1")],
+            [
+                _tool_use_block(
+                    "delete_task",
+                    {"title": "看牙醫", "confirm_path": "TaskNotes/Tasks/看牙醫.md"},
+                    id_="toolu_dt1",
+                )
+            ],
         ),
         _fake_response("end_turn", [_text_block("🗑️ 已刪除")]),
     ]
@@ -699,6 +705,126 @@ def test_delete_task_not_found():
     assert "找不到" in result.text
 
 
+def _run_delete_task(tool_input: dict, files: list, contents: dict):
+    """跑一次 delete_task，回傳 (tool_result 內容, delete_page mock)。"""
+    iter_responses = [
+        _fake_response("tool_use", [_tool_use_block("delete_task", tool_input, id_="toolu_dtx")]),
+        _fake_response("end_turn", [_text_block("ok")]),
+    ]
+    with (
+        patch("gateway.handlers.nami.ask_with_tools", side_effect=iter_responses) as ask,
+        patch("gateway.handlers.nami.set_current_agent"),
+        patch("gateway.handlers.nami.list_files", return_value=files),
+        patch("gateway.handlers.nami.read_page", side_effect=lambda p: contents.get(p)),
+        patch("gateway.handlers.nami.delete_page", return_value=True) as mock_del,
+        patch("gateway.handlers.nami.emit"),
+        patch("gateway.handlers.nami.kb_log"),
+    ):
+        NamiHandler().handle("delete_task", "刪 task", "U1")
+    tool_result = str(ask.call_args_list[1])
+    return tool_result, mock_del
+
+
+def _task_md(title: str) -> str:
+    return f"---\ntitle: {title}\n---\n\n"
+
+
+def test_delete_task_without_confirm_path_only_previews():
+    """沒帶 confirm_path：只回報找到哪個檔，不刪（2026-11 審計補的程式層二次確認）。"""
+    fake_file = SimpleNamespace(name="看牙醫.md", stem="看牙醫")
+    contents = {"TaskNotes/Tasks/看牙醫.md": _task_md("看牙醫")}
+
+    result, mock_del = _run_delete_task({"title": "看牙醫"}, [fake_file], contents)
+
+    mock_del.assert_not_called()
+    assert "還沒刪" in result
+    assert "confirm_path=TaskNotes/Tasks/看牙醫.md" in result
+
+
+def test_delete_task_wrong_confirm_path_does_not_delete():
+    fake_file = SimpleNamespace(name="看牙醫.md", stem="看牙醫")
+    contents = {"TaskNotes/Tasks/看牙醫.md": _task_md("看牙醫")}
+
+    _, mock_del = _run_delete_task(
+        {"title": "看牙醫", "confirm_path": "TaskNotes/Tasks/別的.md"}, [fake_file], contents
+    )
+
+    mock_del.assert_not_called()
+
+
+def test_delete_task_ambiguous_title_deletes_nothing():
+    """「牙醫」同時對到兩個 task：不挑第一個刪，列出來問。"""
+    files = [
+        SimpleNamespace(name="看牙醫.md", stem="看牙醫"),
+        SimpleNamespace(name="預約牙醫.md", stem="預約牙醫"),
+    ]
+    contents = {
+        "TaskNotes/Tasks/看牙醫.md": _task_md("看牙醫"),
+        "TaskNotes/Tasks/預約牙醫.md": _task_md("預約牙醫"),
+    }
+
+    result, mock_del = _run_delete_task(
+        {"title": "牙醫", "confirm_path": "TaskNotes/Tasks/看牙醫.md"}, files, contents
+    )
+
+    mock_del.assert_not_called()
+    assert "有 2 個" in result
+
+
+def test_delete_task_exact_title_wins_over_substring_hits():
+    files = [
+        SimpleNamespace(name="看牙醫.md", stem="看牙醫"),
+        SimpleNamespace(name="看牙醫-複診.md", stem="看牙醫-複診"),
+    ]
+    contents = {
+        "TaskNotes/Tasks/看牙醫.md": _task_md("看牙醫"),
+        "TaskNotes/Tasks/看牙醫-複診.md": _task_md("看牙醫-複診"),
+    }
+
+    _, mock_del = _run_delete_task(
+        {"title": "看牙醫", "confirm_path": "TaskNotes/Tasks/看牙醫.md"}, files, contents
+    )
+
+    mock_del.assert_called_once_with("TaskNotes/Tasks/看牙醫.md")
+
+
+def test_delete_project_without_confirm_path_lists_files_and_deletes_nothing():
+    iter_responses = [
+        _fake_response(
+            "tool_use",
+            [_tool_use_block("delete_project", {"title": "建立專案"}, id_="toolu_dp0")],
+        ),
+        _fake_response("end_turn", [_text_block("ok")]),
+    ]
+    proj_file = SimpleNamespace(name="建立專案.md", stem="建立專案")
+    task_file = SimpleNamespace(name="建立專案---Filming.md", stem="建立專案---Filming")
+    read_map = {
+        "Projects/建立專案.md": _task_md("建立專案"),
+        "TaskNotes/Tasks/建立專案---Filming.md": (
+            "---\ntitle: 建立專案 - Filming\nprojects:\n- '[[建立專案]]'\n---\n\n"
+        ),
+    }
+
+    def fake_list_files(dir_: str, suffix: str = ".md"):
+        return [proj_file] if "Projects" in dir_ else [task_file]
+
+    with (
+        patch("gateway.handlers.nami.ask_with_tools", side_effect=iter_responses) as ask,
+        patch("gateway.handlers.nami.set_current_agent"),
+        patch("gateway.handlers.nami.list_files", side_effect=fake_list_files),
+        patch("gateway.handlers.nami.read_page", side_effect=lambda p: read_map.get(p)),
+        patch("gateway.handlers.nami.delete_page", return_value=True) as mock_del,
+        patch("gateway.handlers.nami.emit"),
+        patch("gateway.handlers.nami.kb_log"),
+    ):
+        NamiHandler().handle("delete_project", "把建立專案給砍掉", "U1")
+
+    mock_del.assert_not_called()
+    tool_result = str(ask.call_args_list[1])
+    assert "還沒刪" in tool_result
+    assert "建立專案---Filming.md" in tool_result
+
+
 # ── Agent loop: delete_project tool ──────────────────────────────────
 
 
@@ -709,7 +835,11 @@ def test_delete_project_with_tasks():
             [
                 _tool_use_block(
                     "delete_project",
-                    {"title": "建立專案", "include_tasks": True},
+                    {
+                        "title": "建立專案",
+                        "include_tasks": True,
+                        "confirm_path": "Projects/建立專案.md",
+                    },
                     id_="toolu_dp1",
                 )
             ],
@@ -1436,11 +1566,11 @@ def test_delete_calendar_event_keeps_other_plan_entries():
     existing = _fake_cal_event(id_="evt_a", title="寫稿")  # the 6/3 event
     fake_task_file = SimpleNamespace(name="寫稿.md", stem="寫稿")
     task_content = (
-        "---\ntitle: 寫稿\nstatus: to-do\nplan:\n"
+        "---\ntitle: 寫稿\nstatus: to-do\n預估🍅: 5\nplan:\n"
         "  - date: 2026-06-03\n    pomodoros: 2\n    start: 2026-06-03T09:00:00+08:00\n"
         "    end: 2026-06-03T10:00:00+08:00\n    calendar_event_id: evt_a\n"
-        "  - date: 2026-06-05\n    pomodoros: 2\n    start: 2026-06-05T09:00:00+08:00\n"
-        "    end: 2026-06-05T10:00:00+08:00\n    calendar_event_id: evt_b\n"
+        "  - date: 2026-06-05\n    pomodoros: 3\n    start: 2026-06-05T09:00:00+08:00\n"
+        "    end: 2026-06-05T10:30:00+08:00\n    calendar_event_id: evt_b\n"
         "---\n"
     )
 
@@ -1468,6 +1598,8 @@ def test_delete_calendar_event_keeps_other_plan_entries():
     assert len(remaining) == 1
     assert remaining[0]["calendar_event_id"] == "evt_b"
     assert remaining[0]["date"] == "2026-06-05"
+    # 預估🍅 follows the remaining plan (5 = 2 + 3 → 3), same rule as the Bridge writes
+    assert new_fm["預估🍅"] == 3
 
 
 def test_delete_calendar_event_task_not_found_silent():
@@ -2991,3 +3123,30 @@ def test_create_calendar_event_without_project_stays_standalone():
 
     assert mock_write.call_args.args[0] == "TaskNotes/Tasks/跟 Angie 開會.md"
     assert "projects" not in mock_write.call_args.args[1]
+
+
+def test_find_task_by_title_ignores_task_file_without_frontmatter():
+    """2026-11-08 事故回歸：沒有 frontmatter 的 task 檔（title 為空）不可讓任何標題
+    都被判成撞名。vault 實況：「寫《財富階梯》書籍介紹逐字稿-v2-4700字.md」是直接
+    貼的逐字稿，排「回覆課程留言」「W46 電子報」全部被擋。"""
+    no_fm = SimpleNamespace(name="寫《財富階梯》書籍介紹逐字稿-v2-4700字.md")
+    null_title = SimpleNamespace(name="null-title.md")
+    real = SimpleNamespace(name="寫《財富階梯》書籍介紹逐字稿.md")
+    pages = {
+        f"TaskNotes/Tasks/{no_fm.name}": "標題:攀爬財富階梯\n\n我猜在看這集節目的你……",
+        f"TaskNotes/Tasks/{null_title.name}": "---\ntitle:\nstatus: to-do\n---\n",
+        f"TaskNotes/Tasks/{real.name}": (
+            "---\ntitle: 寫《財富階梯》書籍介紹逐字稿\nstatus: to-do\n---\nbody\n"
+        ),
+    }
+    with (
+        patch("gateway.handlers.nami.list_files", return_value=[no_fm, null_title, real]),
+        patch("gateway.handlers.nami.read_page", side_effect=lambda rel: pages.get(rel)),
+    ):
+        handler = NamiHandler()
+        for unrelated in ("回覆課程留言", "回覆財富階梯 A copy", "W46 電子報"):
+            assert handler._find_task_by_title(unrelated) is None, unrelated
+        # 真正同名的 task 仍要被抓到
+        hit = handler._find_task_by_title("寫《財富階梯》書籍介紹逐字稿")
+        assert hit is not None
+        assert hit[0] == f"TaskNotes/Tasks/{real.name}"

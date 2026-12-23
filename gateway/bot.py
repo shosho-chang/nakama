@@ -18,11 +18,13 @@ import re
 import threading
 from typing import TYPE_CHECKING, Callable
 
+from gateway.access import DENY_MESSAGE, is_allowed
 from gateway.conversation_state import get_store
 from gateway.formatters import format_agent_response
 from gateway.handlers import get_handler
 from gateway.handlers.base import HandlerResponse
-from gateway.router import route_mention, route_slash_command
+from gateway.router import RouteResult, route_mention, route_slash_command
+from gateway.slack_files import with_attachments
 from shared.config import load_config
 from shared.log import get_logger
 
@@ -42,6 +44,18 @@ def _get_allowed_channels() -> set[str]:
     cfg = load_config()
     channels = cfg.get("gateway", {}).get("slack", {}).get("channels", {})
     return {v for v in channels.values() if v}
+
+
+# 這些 agent 拿「使用者原文」（只去掉 <@bot> mention），不拿 router 處理過的 text。
+# router 會把整段裡所有 agent 別名刪掉（例如文案裡的「Sanji」），Sanji 建活動要逐字照抄文案。
+RAW_TEXT_AGENTS = {"sanji"}
+_MENTION_TOKEN_RE = re.compile(r"<@[A-Z0-9]+>")
+
+
+def _handler_text(agent_name: str, raw_text: str, route: RouteResult) -> str:
+    if agent_name in RAW_TEXT_AGENTS:
+        return _MENTION_TOKEN_RE.sub("", raw_text or "").strip()
+    return route.text
 
 
 def _register_continuation(
@@ -96,6 +110,10 @@ def _make_slash_command_handler() -> Callable:
         logger.info(f"Slash command: {cmd_name} '{text}' from {user_id}")
 
         route = route_slash_command(cmd_name, text)
+        if not is_allowed(route.agent, user_id):
+            logger.info(f"Slash command {cmd_name} denied for {user_id} (agent={route.agent})")
+            respond(DENY_MESSAGE)
+            return
         handler = get_handler(route.agent)
 
         if not handler:
@@ -104,6 +122,10 @@ def _make_slash_command_handler() -> Callable:
 
         if not handler.can_handle(route.intent):
             redirect = handler.suggest_redirect(route.intent)
+            if redirect and not is_allowed(redirect, user_id):
+                logger.info(f"Slash redirect to {redirect} denied for {user_id}")
+                respond(DENY_MESSAGE)
+                return
             if redirect:
                 redirect_handler = get_handler(redirect)
                 if redirect_handler:
@@ -125,7 +147,7 @@ def _make_mention_handler(agent_name: str) -> Callable:
     """每個 bot 各自的 @mention handler。agent_name 由 closure 綁死 — 訊息到這條
     connection 就等於該 agent 被 mention，不再靠 keyword routing。"""
 
-    def _handle(event, say):
+    def _handle(event, say, client):
         text = event.get("text", "")
         user_id = event.get("user", "")
         channel = event.get("channel", "")
@@ -134,15 +156,31 @@ def _make_mention_handler(agent_name: str) -> Callable:
 
         logger.info(f"[{agent_name}] Mention in {channel}: '{text}' from {user_id}")
 
+        if not is_allowed(agent_name, user_id):
+            logger.info(f"[{agent_name}] Mention denied for {user_id}")
+            say(DENY_MESSAGE, thread_ts=msg_thread_ts or event_ts)
+            return
+
         handler = get_handler(agent_name)
         if not handler:
             say(f"Agent `{agent_name}` 尚未上線。", thread_ts=msg_thread_ts)
             return
 
+        # 頻道裡 @Sanji「3 做完了」「待辦」：先給 handler 攔截，回在該則訊息的 thread
+        if _preempt_mention(agent_name, handler, text, user_id, say, msg_thread_ts or event_ts):
+            return
+
         # agent 已由 bot 身份決定，但仍用 router 做 intent 分類（例如 Nami 靠
         # intent="create_project" 進 bootstrap flow）；忽略 route.agent
         route = route_mention(text)
-        result = handler.handle(route.intent, route.text, user_id)
+        # 附件信件（Gmail → Slack）在 routing 之後才接上，不讓信件內文影響分類
+        body = with_attachments(
+            _handler_text(agent_name, text, route),
+            event,
+            client,
+            include_images=(agent_name == "sanji"),
+        )
+        result = handler.handle(route.intent, body, user_id)
         fallback, blocks = format_agent_response(agent_name, result.text, route.intent)
 
         if msg_thread_ts:
@@ -180,9 +218,12 @@ def _make_thread_message_handler(agent_name: str) -> Callable:
             f"user={user_id} channel={channel}"
         )
 
+        is_dm = event.get("channel_type") == "im"
         conv = get_store().get(thread_ts) if thread_ts else None
-        # DM 時 thread_ts 可能沒有；嘗試從 user_id + 本 bot 的 agent_name 找最新
-        if not conv and user_id:
+        # DM 時 thread_ts 可能沒有；嘗試從 user_id + 本 bot 的 agent_name 找最新。
+        # 只限私訊：頻道裡的話不在那個 thread 就不是在回 Sanji（2026-11-17 曉宣在頻道
+        # 問修修事情、附截圖，被接進她還沒結束的建活動流程，截圖變成封面主圖）
+        if not conv and user_id and is_dm:
             conv = get_store().get_latest_for_user_and_agent(user_id, agent_name)
             if conv:
                 logger.info(
@@ -191,8 +232,12 @@ def _make_thread_message_handler(agent_name: str) -> Callable:
                 )
                 thread_ts = conv.thread_ts
 
-        is_dm = event.get("channel_type") == "im"
         if (not thread_ts or thread_ts == msg_ts or conv is None) and not is_dm:
+            return
+
+        # 私訊先給 handler 攔截的機會（Sanji：會議紀錄核准／修改、行動項目「做完了」），
+        # 攔下來就不進多輪流程、也不當新請求
+        if is_dm and _preempt_dm(agent_name, event, say, conv):
             return
 
         if conv is None:
@@ -200,15 +245,33 @@ def _make_thread_message_handler(agent_name: str) -> Callable:
                 return
             # DM 第一則訊息：無 active conversation → 當成新請求，路由到**本 bot 對應的 agent**
             text = event.get("text", "").strip()
-            if not text:
+            if not text and not event.get("files"):
                 return
             logger.info(f"[{agent_name}] DM new conversation: user={user_id} text='{text[:50]}'")
+
+            if not is_allowed(agent_name, user_id):
+                logger.info(f"[{agent_name}] DM denied for {user_id}")
+                say(DENY_MESSAGE)
+                return
 
             handler = get_handler(agent_name)
             if handler is None:
                 return
-            route = route_mention(text)  # intent 分類用；agent 鎖本 bot
-            result = handler.handle(route.intent, route.text, user_id)
+            # intent 分類用；agent 鎖本 bot。只轉附件、沒打字時不送 router（空字串會打 Haiku）
+            route = (
+                route_mention(text)
+                if text
+                else RouteResult(agent=agent_name, intent="general", text="", confidence="exact")
+            )
+            body = with_attachments(
+                _handler_text(agent_name, text, route),
+                event,
+                client,
+                include_images=(agent_name == "sanji"),
+            )
+            if not body:
+                return
+            result = handler.handle(route.intent, body, user_id)
             fallback, blocks = format_agent_response(agent_name, result.text, route.intent)
             say(text=fallback, blocks=blocks)
             _register_continuation(
@@ -226,6 +289,9 @@ def _make_thread_message_handler(agent_name: str) -> Callable:
         if conv.agent_name != agent_name:
             # 其他 bot 的 thread，不要搶
             return
+        # 開串之後才被移出白名單的人，不再接續
+        if not is_allowed(agent_name, user_id):
+            return
 
         handler = get_handler(conv.agent_name)
         if handler is None:
@@ -236,6 +302,7 @@ def _make_thread_message_handler(agent_name: str) -> Callable:
             f"[{agent_name}] Thread continuation: thread={thread_ts} flow={conv.flow_name} "
             f"user={user_id} text='{text[:50]}...'"
         )
+        text = with_attachments(text, event, client, include_images=(agent_name == "sanji"))
 
         try:
             result = handler.continue_flow(conv.flow_name, conv.state, text, user_id)
@@ -256,6 +323,44 @@ def _make_thread_message_handler(agent_name: str) -> Callable:
             get_store().update(thread_ts, result.continuation.state)
 
     return _handle
+
+
+def _preempt_mention(agent_name, handler, text, user_id, say, thread_ts) -> bool:
+    clean = _MENTION_TOKEN_RE.sub("", text or "").strip()
+    if not clean:
+        return False
+    try:
+        result = handler.preempt_mention(clean, user_id)
+    except Exception:
+        logger.exception(f"[{agent_name}] preempt_mention failed; falling back to normal routing")
+        return False
+    if result is None:
+        return False
+    fallback, blocks = format_agent_response(agent_name, result.text, "general")
+    say(text=fallback, blocks=blocks, thread_ts=thread_ts)
+    return True
+
+
+def _preempt_dm(agent_name: str, event: dict, say: Callable, conv) -> bool:
+    text = (event.get("text") or "").strip()
+    user_id = event.get("user", "")
+    if not text or not is_allowed(agent_name, user_id):
+        return False
+    handler = get_handler(agent_name)
+    if handler is None:
+        return False
+    in_flow = conv is not None and conv.agent_name == agent_name and conv.user_id == user_id
+    try:
+        result = handler.preempt_dm(text, user_id, in_flow=in_flow)
+    except Exception:  # noqa: BLE001 — 攔截失敗就照原本流程，不讓私訊沒回應
+        logger.exception(f"[{agent_name}] preempt_dm failed")
+        return False
+    if result is None:
+        return False
+    logger.info(f"[{agent_name}] DM preempted: user={user_id} text='{text[:50]}'")
+    fallback, blocks = format_agent_response(agent_name, result.text, "general")
+    say(text=fallback, blocks=blocks)
+    return True
 
 
 def _create_bot_app(agent_name: str, bot_token: str) -> App:

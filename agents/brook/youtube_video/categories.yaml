@@ -1,0 +1,301 @@
+# YouTube 照稿影片的畫面分類清單——唯一來源。
+#
+# 規格：docs/plans/2026-11-15-youtube-script-video-rough-cut-and-director.md §3.3
+# 修修：「A，DP這 16 種功能，我每一個都會跟你合作討論一個 skill 出來……我希望這個DP
+# 可以動用到的 skill 是會越來越擴增的」——新增一類＝這裡加一筆＋做一個 DP 子 skill。
+#
+# 欄位：
+#   id        穩定代號（規劃表存這個，不要改）
+#   number    規格表上的編號；自動元素沒有編號
+#   name      Bridge 下拉顯示的名稱
+#   when      什麼時候用（Director 判斷依據）
+#   dp        DP 怎麼做
+#   kind      overlay＝疊在畫面上、不改時間；insert＝插入時間軸、把後面往後推
+#   layout    full＝固定滿版；overlay＝固定疊在畫面上；either＝由 Director 選；none＝不上畫面
+#   required  規劃表必填欄位（暫定，做各分類 skill 時再修）
+#   readiness ready＝做得出來；partial＝部分做得出來；unverified＝還沒查證；
+#             user＝由修修提供素材；future＝未來；none＝不需製作
+#   auto      true＝依稿上標記自動產生，Director 不能手選
+#   density   是否算進「每分鐘畫面數」（§3.7：只算 Director 主動選的畫面）
+#   covers    是否算「有畫面」（最長空白段的計算）
+
+categories:
+  - id: chapter_card
+    number: 1
+    name: 章節卡
+    when: 稿上每個 `##` 自動產生，Director 不判斷
+    dp: HyperFrames（video/compositions/chapter_card）；skill youtube-chapter-card
+    kind: insert
+    layout: full
+    required: [onscreen_text]
+    readiness: ready
+    auto: true
+    density: false
+    covers: true
+
+  - id: concept_title
+    number: 2
+    name: 重點概念 title
+    when: 修修強調的重要概念（卡上只放概念名稱本身，一行）
+    dp: HyperFrames（video/compositions/concept_title）；skill youtube-concept-title
+    kind: overlay
+    layout: overlay
+    required: [onscreen_text]
+    readiness: ready
+    auto: false
+    density: true
+    covers: true
+
+  - id: person
+    number: 3
+    name: 人物彈入
+    when: 講到人名
+    dp: HyperFrames（video/compositions/person_pop）；skill youtube-person；照片來源規則見規格 §3.8
+    kind: overlay
+    layout: overlay
+    required: [source]
+    readiness: ready
+    auto: false
+    density: true
+    covers: true
+
+  - id: book_cover
+    number: 4
+    name: 書封
+    when: 講到書名時由 Director 判斷，不限次數
+    dp: HyperFrames（video/compositions/book_cover_frame）；skill youtube-book-cover
+    kind: overlay
+    layout: overlay
+    required: [dp_instruction]
+    readiness: ready
+    auto: false
+    density: true
+    covers: true
+
+  - id: explainer
+    number: 5
+    name: 解釋動畫
+    when: 要解釋數字、比例、變化、算式、對照的段落（如六個階層）；比喻情境用漫畫
+    dp: >-
+      圖表：DP 選圖表（橫條、直條、圓環、點陣、圓餅、大數字、折線、刻度、算式、對比）、寫規格檔，
+      程式檢查版面後渲（visuals/explainer.py）；漫畫：照分鏡表手做、修修看過預覽後，
+      規格檔寫要接哪幾頁，同一支程式接頁、帶音效交件（只能選滿版）。skill youtube-explainer
+    kind: overlay
+    layout: either
+    required: [description, dp_instruction]
+    # 圖表、漫畫都能交件（漫畫頁本身還是照分鏡表手做）
+    readiness: ready
+    auto: false
+    density: true
+    covers: true
+
+  - id: stock
+    number: 6
+    name: Stock footage
+    when: 適合用實拍素材加強的段落
+    dp: >-
+      Director 寫描述，DP 上 Envato 抓 16:9 實拍、搬進集數資料夾 assets/stock/、寫規格檔（每鏡用哪個檔、
+      從第幾秒取多長，單鏡 ≤3 秒），程式檢查後原檔直接鋪上 Resolve（visuals/stock.py）；skill youtube-stock
+    kind: overlay
+    # 修修 2026-11-26：「只做滿版」「原始素材直接上 Resolve」
+    layout: full
+    required: [dp_instruction]
+    readiness: ready
+    auto: false
+    density: true
+    covers: true
+
+  - id: doc_highlight
+    number: 7
+    name: 論文／文件 highlighter
+    when: 引用論文、文件、報導。出處＝畫面左下印的名稱（不放網址）；給 DP 的指示＝文件網址或檔名、第幾頁、照講的順序列出要劃的字或數字
+    dp: HyperFrames（video/compositions/doc_highlight），文件滿版＋黃色螢光筆隨旁白一步步劃；skill youtube-doc-highlight
+    kind: overlay
+    layout: full
+    required: [dp_instruction, source]
+    readiness: ready
+    auto: false
+    density: true
+    covers: true
+
+  - id: quote_card
+    number: 8
+    name: 金句卡
+    when: 整句原話
+    dp: HyperFrames（video/compositions/quote_dim）；skill youtube-quote-card
+    kind: overlay
+    layout: full
+    required: [onscreen_text]
+    readiness: ready
+    auto: false
+    density: true
+    covers: true
+
+  - id: own_material
+    number: 9
+    name: 修修自己的素材
+    when: 需要修修提供的畫面（例：課程畫面）
+    dp: 修修提供
+    kind: overlay
+    layout: either
+    required: [description]
+    readiness: user
+    auto: false
+    density: true
+    covers: true
+
+  - id: old_video
+    number: 10
+    name: 自家舊片導流
+    when: 提到自己做過的相關影片
+    # 修修 2026-11-26 選 B：沿用書封細橘框的角落小卡，多一塊「延伸觀看」字塊（與梗圖共用元件）
+    dp: 修修頻道那支影片的縮圖搬進 assets/inset/、寫規格檔，角落小卡＋「延伸觀看」（skill youtube-inset）
+    kind: overlay
+    layout: overlay
+    required: [dp_instruction]
+    readiness: ready
+    auto: false
+    density: true
+    covers: true
+
+  - id: others_clip
+    number: 11
+    name: 他人影片引用
+    when: 介紹某人時引用他的訪談或演講
+    dp: 下載指定片段＋出處；上時間軸靜音、下載保留原聲
+    kind: overlay
+    layout: either
+    required: [dp_instruction]
+    readiness: ready  # 2026-11-17 做好（skill youtube-others-clip、visuals/others_clip.py）
+    auto: false
+    density: true
+    covers: true
+
+  - id: screen_recording
+    number: 12
+    name: 螢幕錄影
+    when: 示範操作
+    dp: 修修提供
+    kind: overlay
+    layout: either
+    required: [description]
+    readiness: user
+    auto: false
+    density: true
+    covers: true
+
+  - id: meme
+    number: 13
+    name: 梗圖
+    when: 需要幽默感的地方
+    # 修修 2026-11-26 選 B：沿用書封細橘框的角落小卡（與舊片導流共用元件，不加字塊）
+    dp: 梗圖搬進 assets/inset/、寫規格檔，角落小卡（skill youtube-inset）
+    kind: overlay
+    layout: overlay
+    required: [dp_instruction]
+    readiness: ready
+    auto: false
+    density: true
+    covers: true
+
+  - id: aroll
+    number: 14
+    name: 不上畫面
+    when: 維持 A-roll
+    dp: 不需製作
+    kind: overlay
+    layout: none
+    required: []
+    readiness: none
+    auto: false
+    density: false
+    covers: false
+
+  - id: avatar
+    number: 15
+    name: Avatar 動畫
+    when: 未來
+    dp: 生成動畫模型
+    kind: overlay
+    layout: either
+    required: [dp_instruction]
+    readiness: future
+    auto: false
+    density: true
+    covers: true
+
+  - id: montage
+    number: 16
+    name: 關鍵字 montage
+    when: 一個關鍵字值得用很多人說它的片段來強調
+    dp: 搜 YouTube 字幕找關鍵字，每處下載 1–2 秒保留原聲，排序、前加 riser
+    kind: insert
+    layout: full
+    required: [dp_instruction]
+    readiness: unverified
+    auto: false
+    density: true
+    covers: true
+
+  - id: punch_in
+    number: 17
+    name: 推近（punch-in）
+    when: 露出來的跳接剪點（規格 §3.6）
+    dp: A-roll 放大，剪點前後空白約 3–4 frame（暫定）
+    kind: overlay
+    layout: none
+    required: []
+    readiness: unverified
+    auto: false
+    density: false
+    covers: false
+
+  - id: side_bullets
+    number: 18
+    name: 重點條列
+    when: 一條一條講的總結或步驟（例：《財富階梯》最後的五個重點）；畫面上的字一行一條
+    dp: HyperFrames（video/compositions/side_bullets），臉由畫面搬移讓到左 1/3；skill youtube-side-bullets
+    kind: overlay
+    layout: overlay
+    required: [onscreen_text]
+    readiness: ready
+    auto: false
+    density: true
+    covers: true
+
+  # ── 依稿上標記自動產生（規格 §3.4、§3.5）────────────────────────────
+  - id: section_title
+    name: 小標題遮罩
+    when: 稿上每個 `###` 自動產生，放在該段第一句
+    dp: HyperFrames（video/compositions/section_title）；skill youtube-section-title
+    kind: overlay
+    layout: full
+    required: [onscreen_text]
+    readiness: ready
+    auto: true
+    density: false
+    covers: true
+
+  - id: channel_intro
+    name: 頻道動畫＋Jingle
+    when: 插在 Hook 與「嗨大家」頻道自介之間
+    dp: 修修提供（尚未提供）
+    kind: insert
+    layout: full
+    required: []
+    readiness: user
+    auto: true
+    density: false
+    covers: true
+
+  - id: outro_transition
+    name: Outro 轉場
+    when: 稿上 `## Outro`
+    dp: 模糊 slide transition＋swoosh（做法待從舊版本找出）
+    kind: overlay
+    layout: full
+    required: []
+    readiness: unverified
+    auto: true
+    density: false
+    covers: false

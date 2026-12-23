@@ -1,0 +1,138 @@
+/* ══ FB 宣傳貼文審核頁（修修 2026-12-06）══════════════════════════════════════
+   左欄是貼文本身，右欄是狀態與動作（sticky），下面是寫之前對過的方向。
+   沿用 Project 頁的 .pjd-* 產出列元件與 Bridge 的 .sho-btn／dialog.action-modal；
+   這裡只放這頁才有的版面。髮絲線分隔、不包卡片，顏色只上在文字與線上。 */
+
+body.sho .spr-grid {
+  display: grid; grid-template-columns: minmax(0, 1fr) 15.5rem;
+  grid-template-areas: "main rail"; gap: 0 44px; align-items: start; margin-top: 18px;
+}
+body.sho .spr-main { grid-area: main; min-width: 0; }
+body.sho .spr-rail { grid-area: rail; position: sticky; top: 16px; }
+
+/* ── 右欄 ── */
+body.sho .spr-now { display: flex; flex-direction: column; gap: 2px; padding-bottom: 14px; }
+body.sho .spr-now .pjd-dl-trk { margin-top: 8px; }
+body.sho .spr-pub { font-size: 12.5px; color: var(--sho-text-2); line-height: 1.6; }
+
+body.sho .spr-facts,
+body.sho .spr-angle { margin: 0; padding: 10px 0; border-top: 1px solid var(--sho-line); }
+body.sho .spr-facts > div,
+body.sho .spr-angle > div {
+  display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); gap: 0 10px;
+  align-items: baseline; padding: 3px 0;
+}
+body.sho .spr-facts > div[hidden] { display: none; }
+body.sho .spr-facts dt,
+body.sho .spr-angle dt {
+  font-family: var(--sho-font-mono); font-size: 10.5px; font-weight: 600;
+  letter-spacing: 0.1em; color: var(--sho-muted);
+}
+body.sho .spr-facts dd,
+body.sho .spr-angle dd { margin: 0; font-size: 13px; line-height: 1.6; color: var(--sho-text); }
+body.sho .spr-facts dd { font-variant-numeric: tabular-nums; font-weight: 600; }
+body.sho .spr-angle dd { text-wrap: pretty; }
+body.sho .spr-facts dd.spr-warn { color: var(--sho-warning); }
+body.sho .spr-angle dd.spr-none { color: var(--sho-muted); }
+
+body.sho .spr-acts {
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 0;
+  border-top: 1px solid var(--sho-line);
+}
+body.sho .spr-acts form { margin: 0; display: flex; }
+body.sho .spr-acts .sho-btn { width: 100%; text-align: center; }
+body.sho .spr-acts .sho-btn[hidden] { display: none; }
+
+/* ── 左欄：草稿 ── */
+body.sho .spr-main .pjd-dl-tabs { margin-top: 0; }
+body.sho .spr-main .pjd-dl-tab:disabled { cursor: default; opacity: 0.5; }
+body.sho .spr-pane { margin: 0; }
+body.sho .spr-pane[hidden] { display: none; }
+body.sho .spr-text {
+  display: block; width: 100%; min-height: 24rem; margin-top: 16px; padding: 20px 22px;
+  border: 1px solid var(--sho-line); border-radius: var(--sho-r-1);
+  background: var(--sho-bg); color: var(--sho-text);
+  font: inherit; font-size: 15.5px; line-height: 1.8; resize: none; overflow: hidden;
+  transition: border-color var(--sho-t-fast) var(--sho-ease);
+}
+body.sho .spr-text:hover { border-color: var(--sho-line-2); }
+body.sho .spr-text:focus-visible { outline: none; border-color: var(--sho-accent-line); }
+body.sho .spr-text[readonly] { background: transparent; color: var(--sho-text-2); }
+
+/* 你改了哪裡：刪掉的劃線變淡，新增的底下一條橘線；整段新增／刪除在行首標 ＋／− */
+body.sho .spr-diff { margin-top: 16px; padding: 20px 22px 20px 30px; border-top: 1px solid transparent; }
+body.sho .spr-p {
+  position: relative; margin: 0 0 1.1em; font-size: 15.5px; line-height: 1.8;
+  color: var(--sho-text); overflow-wrap: anywhere;
+}
+body.sho .spr-p--same { color: var(--sho-muted); }
+body.sho .spr-p del { color: var(--sho-muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+body.sho .spr-p ins {
+  color: var(--sho-ink); text-decoration: underline; text-decoration-color: var(--sho-accent);
+  text-decoration-thickness: 2px; text-underline-offset: 5px;
+}
+body.sho .spr-p--add::before,
+body.sho .spr-p--del::before {
+  position: absolute; left: -20px; top: 0; font-weight: 700; color: var(--sho-muted);
+}
+body.sho .spr-p--add::before { content: "+"; color: var(--sho-accent); }
+body.sho .spr-p--del::before { content: "−"; }
+
+/* ── 方向 ── */
+body.sho .spr-brief { margin: 40px 0 8px; }
+body.sho .spr-brief > .sho-kicker { margin: 0 0 10px; }
+body.sho .spr-sec { border-top: 1px solid var(--sho-line); }
+body.sho .spr-sec:last-of-type { border-bottom: 1px solid var(--sho-line); }
+body.sho .spr-sec > summary {
+  display: flex; align-items: baseline; gap: 10px; padding: 12px 0; cursor: pointer;
+  list-style: none; font-size: 14.5px; font-weight: 700; color: var(--sho-ink);
+}
+body.sho .spr-sec > summary::-webkit-details-marker { display: none; }
+body.sho .spr-sec > summary:hover .spr-sec-t { text-decoration: underline; text-decoration-color: var(--sho-line-2); text-underline-offset: 4px; }
+body.sho .spr-sec > summary:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+body.sho .spr-sec-n { font-size: 12.5px; font-weight: 400; color: var(--sho-muted); font-variant-numeric: tabular-nums; }
+body.sho .spr-sec > summary i {
+  margin-left: auto; width: 14px; text-align: center; font-style: normal; font-weight: 400;
+  color: var(--sho-muted);
+}
+body.sho .spr-sec > summary i::before { content: "+"; }
+body.sho .spr-sec[open] > summary i::before { content: "−"; }
+body.sho .spr-sec-b { padding: 0 0 16px; overflow-x: auto; }
+body.sho .spr-sec-b > :not(table) { max-width: 46rem; }
+body.sho .spr-sec-b h3 { margin: 14px 0 6px; font-size: 14px; color: var(--sho-ink); }
+body.sho .spr-sec-b p,
+body.sho .spr-sec-b ul,
+body.sho .spr-sec-b ol { margin: 0 0 10px; }
+body.sho .spr-sec-b ul,
+body.sho .spr-sec-b ol { padding-left: 1.4em; }
+body.sho .spr-sec-b li { margin: 2px 0; }
+body.sho .spr-sec-b blockquote {
+  margin: 12px 0 6px; padding: 0 0 0 14px; border-left: 1px solid var(--sho-line-2);
+  color: var(--sho-ink);
+}
+body.sho .spr-sec-b code { font-family: var(--sho-font-mono); font-size: 12px; color: var(--sho-text-2); }
+body.sho .spr-sec-b table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+body.sho .spr-sec-b th {
+  text-align: left; font-family: var(--sho-font-mono); font-size: 10.5px; font-weight: 600;
+  letter-spacing: 0.1em; color: var(--sho-muted); padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--sho-line-2);
+}
+body.sho .spr-sec-b td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--sho-line); vertical-align: top; }
+body.sho .spr-sec-b tr:last-child td { border-bottom: 0; }
+body.sho .spr-sec-b td:first-child { color: var(--sho-ink); min-width: 11rem; }
+
+/* ── 標記已發布 ── */
+body.sho dialog.spr-modal { width: min(30rem, calc(100vw - 32px)); min-width: 0; }
+body.sho .spr-modal .modal-body input[type="text"] { margin-top: 6px; font-size: 13px; }
+body.sho .spr-modal .modal-body input[type="text"]:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+
+@media (max-width: 820px) {
+  body.sho .spr-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "rail" "main"; }
+  body.sho .spr-rail { position: static; margin-bottom: 22px; }
+  body.sho .spr-acts { flex-direction: row; flex-wrap: wrap; }
+  body.sho .spr-acts .sho-btn,
+  body.sho .spr-acts form { flex: 1 1 0; width: auto; }
+  body.sho .spr-text { padding: 16px; }
+  body.sho .spr-diff { padding: 16px 0 16px 20px; }
+  body.sho .spr-sec-b td:first-child { min-width: 7rem; }
+}

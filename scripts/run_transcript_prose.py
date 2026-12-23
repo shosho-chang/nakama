@@ -49,11 +49,40 @@ script 不做。不想要標點就下 ``--keep-spaces``。
 兩軌 mic 的能量差）。訪談結束後的收工閒聊是重災區，用 ``--outtakes-from``
 另存 `transcript_outtakes.md`，不混進主稿。
 
+## 沒有詞級時間戳的集數（``--timing cues``，2026-12-06）
+
+上面那張表的停頓是從 `subs/words.json`（WhisperX 詞級時間戳）估的。ADR-063 之後
+字幕改走 Memo，只釋出**句級**時間，那份檔不再產生——而這支腳本原本硬性要求它，
+結果 9 月以後的集數都洗不出逐字稿。現在沒有詞級檔就自動改成「每個 cue 自己當
+時間單位」，不必為了逐字稿重跑一次 ASR：
+
+| | 詞級（``words``）| 句級（``cues``）|
+|---|---|---|
+| 講者 | 逐詞判，cue 內時長加權多數決 | cue 換回來源時鐘後整句判（`trust_decisive_cues`）|
+| cue 之間的標點 | est_gap ≥0.3s 逗號、≥0.6s 句號 | 邊界預設逗號；兩軌 mic 實測靜音 ≥0.3s 句號 |
+| cue 內的半形空格 | 落在詞邊界才給逗號 | 同左 |
+
+句級模式為什麼邊界預設給逗號：Memo 的句級時間戳首尾相接，cue 之間量不到停頓；
+但句級 cue 本身多半就是一個子句。兩種模式的差距是量出來的——拿同時有詞級檔與
+Memo 字幕的兩集各跑一次（20260721 呂冠緯、20260722 李海碩）：
+
+- **講者**：兩種模式的字數一致率 99.2%／98.1%。剩下的幾乎都落在兩人同時出聲的
+  cue，那些本來就會被列進 `transcript_prose_suspect.json`。
+- **標點**：以李海碩那集經語意標點 pass 的定稿當答案，同講者的 cue 邊界上
+  「該不該有標點」詞級是準確 0.94／召回 0.49，句級是 0.87／0.91；「是不是句號」
+  兩種都不準（詞級 0.46／0.48，句級 0.37／0.37）——停頓長短本來就分不出逗號和
+  句號，要讀得順還是得接 `run_transcript_punctuate.py`。
+
+句級模式的已知弱點：一個 cue 裡兩個人都講了話（搶話、應聲疊在句尾）切不開，
+整句只能給一個人。詞級模式靠 `run_speaker_split` 先把這種 cue 切開，句級沒有那
+一步。有詞級檔時預設仍用詞級（``--timing auto``）。
+
 用法：
     python scripts/run_transcript_prose.py "G:/footages/20260723 謝伯讓" --guest 謝伯讓
     python scripts/run_transcript_prose.py <episode> --guest X --swap      # 軌序相反
     python scripts/run_transcript_prose.py <episode> --guest X --no-vault  # 只寫 episode 內
     python scripts/run_transcript_prose.py <episode> --guest X --outtakes-from 1:01:36
+    python scripts/run_transcript_prose.py <episode> --guest X --timing cues  # 有詞級檔也用句級
 """
 
 from __future__ import annotations
@@ -64,6 +93,7 @@ import logging
 import re
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -118,6 +148,36 @@ _BIND_BACKWARD = tuple("的 地 得 了 嗎 呢 吧 們 個 過 著".split())
 # 連接詞降級的保底：連續這麼多字沒有句號就強制留一個，否則整段變成
 # 三百字的逗號長串（第二輪 review 抓到我上一版改過頭）。
 PERIOD_FLOOR_CHARS = 80
+
+
+@dataclass(frozen=True)
+class PauseScale:
+    """停頓秒數 → 標點／分段的門檻。兩種時間來源量到的「停頓」不是同一個尺度。"""
+
+    comma: float
+    period: float
+    paragraph: float
+
+
+# 詞級（words.json）：est_gap 估的是「上一個詞發音結束到下一個詞開始」。
+WORD_PAUSES = PauseScale(comma=COMMA_GAP, period=PERIOD_GAP, paragraph=PARA_GAP)
+
+# 句級（沒有 words.json，cue 自己當時間單位）：量的是**兩軌 mic 同時趴在噪音底的
+# 實測靜音**，不含句尾拉長音，所以數字比 est_gap 小，不能共用上面那組門檻。
+# 門檻用 20260722 李海碩 定的（該集有語意標點 pass 的定稿可以當答案，同講者的 cue
+# 邊界 3,579 個）：
+#   comma = 0     句級 cue 多半就是一個子句——定稿裡 85.5% 的 cue 邊界帶標點，
+#                 所以邊界預設就是逗號（仍過 `_binds` 黏著詞閘）。
+#   period = 0.3  靜音長度對「這裡是不是句號」的鑑別力很弱（0.15–0.8s 的準確度都
+#                 在 0.32–0.46 之間），所以挑**密度**對的：≥0.3s 佔邊界 24%，
+#                 定稿的句號／換段佔 22%。
+CUE_PERIOD_SILENCE = 0.3
+CUE_PARA_SILENCE = 0.5
+CUE_PAUSES = PauseScale(comma=0.0, period=CUE_PERIOD_SILENCE, paragraph=CUE_PARA_SILENCE)
+# cue 邊界的時間戳不是停頓發生的時間點（實測常差 ±0.15s）：找與邊界前後這麼寬的
+# 視窗有交集的靜音段，取最長的一段（整段都算，可以延伸出視窗）。
+CUE_SILENCE_WINDOW = 0.3
+_SAME_SEGMENT_TOL = 0.05  # 來源間隔與成品間隔差在這之內＝兩個 cue 之間沒有被剪
 
 # 講者判定可疑的 cue：兩軌 mic 的能量差太小 = 兩人同時在講，Viterbi 只能
 # 挑一個。門檻 6dB 是實測定的——全片 |margin| 中位數 18.6dB，而第二輪
@@ -210,8 +270,18 @@ def _forward_fill(cue_speakers: list[int | None]) -> list[int | None]:
     return out
 
 
-def cue_margins_db(cues: list[tuple[float, float, str]], envelopes) -> list[float | None]:
+def cue_margins_db(
+    cues: list[tuple[float, float, str]],
+    envelopes,
+    spans: list[list[tuple[float, float]]] | None = None,
+) -> list[float | None]:
     """每個 cue 期間兩軌 mic 的能量差（各自扣掉自身噪音底）。|值| 越小＝越可疑。
+
+    ``spans`` 是每個 cue 在**來源時鐘**上的音檔區間（`cue_source_spans`）。mic 分軌
+    在來源時鐘，cue 用 Editorial Master 時是成品時鐘——不換算就直接量，量到的是
+    別的時間點的聲音。2026-12-06 實測（20260721 呂冠緯／20260722 李海碩）：直接用
+    成品時鐘量，能量差的正負號與講者判定只有 63%／65% 一致，換回來源時鐘是 98%。
+    不給 ``spans`` 就當 cue 本來就在來源時鐘（legacy transcript.srt）。
 
     第一版量的是「Viterbi 判完之後詞級標籤的分歧」——那是**機器的自我懷疑**，
     不是聲音的模糊度：整個 cue 被判給錯的人時分歧為 0，正好把最嚴重的一類
@@ -225,15 +295,182 @@ def cue_margins_db(cues: list[tuple[float, float, str]], envelopes) -> list[floa
 
     db = 20 * np.log10(envelopes + 1e-9)
     floors = np.percentile(db, 10, axis=1)
+    if spans is None:
+        spans = [[(t0, t1)] for t0, t1, _text in cues]
     out: list[float | None] = []
-    for t0, t1, _text in cues:
-        f0 = max(0, int(t0 / FRAME_SEC))
-        f1 = min(db.shape[1], int(t1 / FRAME_SEC) + 1)
-        if f1 <= f0:
+    for pieces in spans:
+        frames = []
+        for t0, t1 in pieces:
+            f0 = max(0, int(t0 / FRAME_SEC))
+            f1 = min(db.shape[1], int(t1 / FRAME_SEC) + 1)
+            if f1 > f0:
+                frames.append(db[:, f0:f1])
+        if not frames:
             out.append(None)
             continue
-        level = db[:, f0:f1].mean(axis=1) - floors
+        level = np.concatenate(frames, axis=1).mean(axis=1) - floors
         out.append(float(level[0] - level[1]))
+    return out
+
+
+def _master_to_source_spans(cmap, t0: float, t1: float) -> list[tuple[float, float]]:
+    """成品時鐘的一段 → 來源音檔（normalized.wav 時鐘）上的區間清單。"""
+    from shared.editorial_conform import ConformMapError, project_master_range
+
+    try:
+        pieces = project_master_range(cmap, t0, t1, source_key="audio")
+    except ConformMapError:
+        # 跨在片頭片尾或主體空隙上的 cue：只取落在主體區段裡的那一部分。
+        pieces = []
+        for seg in cmap["segments"]:
+            lo = max(t0, float(seg["master_start_sec"]))
+            hi = min(t1, float(seg["master_end_sec"]))
+            if hi - lo <= _PAD:
+                continue
+            try:
+                pieces.extend(project_master_range(cmap, lo, hi, source_key="audio"))
+            except ConformMapError:
+                continue
+    return [(float(p["source_start_sec"]), float(p["source_end_sec"])) for p in pieces]
+
+
+def cue_source_spans(
+    cues: list[tuple[float, float, str]], cmap=None
+) -> list[list[tuple[float, float]]]:
+    """每個 cue 在來源時鐘上對應的音檔區間；跨刀口的 cue 會有多段。
+
+    沒有 conform map（legacy transcript.srt）＝ cue 本來就在來源時鐘。
+    """
+    if cmap is None:
+        return [[(t0, t1)] for t0, t1, _text in cues]
+    return [_master_to_source_spans(cmap, t0, t1) for t0, t1, _text in cues]
+
+
+def cue_tokens(
+    cues: list[tuple[float, float, str]], spans: list[list[tuple[float, float]]]
+) -> list[dict]:
+    """cue 自己當講者判定的時間單位（沒有詞級時間戳時用）。
+
+    跨刀口的 cue 取它**最長**的那一段來源音檔——`assign_word_speakers` 一個 token
+    只收一個區間，而被剪掉的那一刀通常很短。完全落在主體之外的 cue 沒有時間，
+    交給 `assign_word_speakers` 承接前一位。
+    """
+    tokens: list[dict] = []
+    for (_t0, _t1, text), pieces in zip(cues, spans):
+        if not pieces:
+            tokens.append({"word": text, "start": None, "end": None})
+            continue
+        start, end = max(pieces, key=lambda span: span[1] - span[0])
+        tokens.append({"word": text, "start": start, "end": end})
+    return tokens
+
+
+def trust_decisive_cues(
+    cue_speakers: list[int | None],
+    margins: list[float | None],
+    spans: list[list[tuple[float, float]]],
+) -> list[int | None]:
+    """被鄰段整句吞掉的 cue，改回它自己那段聲音指的人（只用在句級模式）。
+
+    `assign_word_speakers` 給每個 token 的證據權重上限是 0.6 秒（防長詞獨裁），所以
+    一個句級 token 的證據最多 12dB × 0.6 = 7.2，永遠付不起「切過去再切回來」的
+    兩次切換成本（2 × SWITCH_PENALTY = 12）——夾在對方長段落中間的一整句話，不管
+    兩軌能量差多明確都翻不了。詞級模式沒這個問題：一句話是好幾個詞，證據會累加。
+
+    所以對能量差明確（≥ MIXED_MARGIN_DB，也就是不會被列進可疑清單的那種）的 cue，
+    用**不設上限的時長**重算一次證據量，付得起兩次切換就改判。「對」「沒錯」這種
+    零點幾秒的應聲付不起，維持併在對方的段落裡——與詞級模式的取捨一致。
+
+    實測（20260721 呂冠緯／20260722 李海碩）：改判 6／17 個 cue，其中 5／13 個與
+    詞級模式的判定相同，例如夾在來賓段落中間的「而且我知道裡面有很多很硬的書」。
+    """
+    from shared.speaker_assign import EVIDENCE_CLAMP_DB, SWITCH_PENALTY
+
+    budget = 2 * SWITCH_PENALTY
+    out = list(cue_speakers)
+    for k, (margin, pieces) in enumerate(zip(margins, spans)):
+        if margin is None or abs(margin) < MIXED_MARGIN_DB:
+            continue
+        loud = 0 if margin > 0 else 1
+        if out[k] == loud:
+            continue
+        seconds = sum(end - start for start, end in pieces)
+        if min(abs(margin), EVIDENCE_CLAMP_DB) * seconds >= budget:
+            out[k] = loud
+    return out
+
+
+def _silent_runs(envelopes):
+    """兩軌 mic 同時趴在噪音底的連續區段 → (起始 frame, 結束 frame) 兩個陣列。
+
+    「趴在噪音底」沿用 `speaker_assign` 的定義（各軌噪音底 + SILENCE_FLOOR_DB），
+    不另訂一套。
+    """
+    import numpy as np
+
+    from shared.speaker_assign import SILENCE_FLOOR_DB
+
+    db = 20 * np.log10(envelopes + 1e-9)
+    floors = np.percentile(db, 10, axis=1)
+    silent = (db[0] < floors[0] + SILENCE_FLOOR_DB) & (db[1] < floors[1] + SILENCE_FLOOR_DB)
+    edges = np.diff(np.concatenate(([0], silent.astype(np.int8), [0])))
+    return np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+
+
+def _longest_silence(
+    runs, lo: float, hi: float, *, clip_lo: float | None = None, clip_hi: float | None = None
+) -> float:
+    """與 [lo, hi] 有交集的靜音段裡最長的一段（秒）。
+
+    整段都算，可以延伸出視窗——除非給了 clip（刀口那一側不能把被剪掉的靜音算進來）。
+    """
+    import numpy as np
+
+    from shared.speaker_assign import FRAME_SEC
+
+    starts, ends = runs
+    f0 = int(lo / FRAME_SEC)
+    f1 = int(hi / FRAME_SEC) + 1
+    c0 = None if clip_lo is None else int(clip_lo / FRAME_SEC)
+    c1 = None if clip_hi is None else int(clip_hi / FRAME_SEC) + 1
+    best = 0
+    i = int(np.searchsorted(ends, f0, side="right"))  # 第一段結束在視窗起點之後的靜音
+    while i < len(starts) and starts[i] < f1:
+        start = int(starts[i]) if c0 is None else max(int(starts[i]), c0)
+        end = int(ends[i]) if c1 is None else min(int(ends[i]), c1)
+        best = max(best, end - start)
+        i += 1
+    return best * FRAME_SEC
+
+
+def cue_boundary_silences(
+    cues: list[tuple[float, float, str]],
+    spans: list[list[tuple[float, float]]],
+    envelopes,
+) -> list[float]:
+    """每個 cue **之前**的實測靜音（秒）；第一個 cue、或量不到的一律 0。
+
+    句級字幕的時間戳首尾相接（20261128 毛巾：2,802 個間隔有 2,775 個是 0），從
+    時間戳看不出停頓，所以直接去量聲音。
+    """
+    runs = _silent_runs(envelopes)
+    out = [0.0] * len(cues)
+    for k in range(1, len(cues)):
+        if not spans[k - 1] or not spans[k]:
+            continue
+        prev_end = spans[k - 1][-1][1]
+        next_start = spans[k][0][0]
+        master_gap = cues[k][0] - cues[k - 1][1]
+        if abs((next_start - prev_end) - master_gap) <= _SAME_SEGMENT_TOL:
+            lo, hi = min(prev_end, next_start), max(prev_end, next_start)
+            out[k] = _longest_silence(runs, lo - CUE_SILENCE_WINDOW, hi + CUE_SILENCE_WINDOW)
+        else:
+            # 兩個 cue 之間被剪了一刀：兩側各量各的，被剪掉的那段靜音不算。
+            tail = _longest_silence(runs, prev_end - CUE_SILENCE_WINDOW, prev_end, clip_hi=prev_end)
+            head = _longest_silence(
+                runs, next_start, next_start + CUE_SILENCE_WINDOW, clip_lo=next_start
+            )
+            out[k] = max(tail, head)
     return out
 
 
@@ -297,11 +534,11 @@ def _chars_since_period(buf: str) -> int:
     return len(buf) - last - 1
 
 
-def _separator(buf: str, nxt: str, gap: float) -> str:
+def _separator(buf: str, nxt: str, gap: float, scale: PauseScale = WORD_PAUSES) -> str:
     """兩個 cue 之間該放什麼標點：停頓長度決定，再過兩道語法閘。"""
-    if gap >= PERIOD_GAP:
+    if gap >= scale.period:
         sep = "。"
-    elif gap >= COMMA_GAP:
+    elif gap >= scale.comma:
         sep = "，"
     else:
         return ""
@@ -350,18 +587,24 @@ def build_paragraphs(
     words: list[dict],
     *,
     keep_spaces: bool = False,
+    gaps: list[float] | None = None,
+    scale: PauseScale = WORD_PAUSES,
 ) -> list[tuple[int, str]]:
     """cue 序列 → [(speaker_index, 段落文字)]。純函式（不碰音檔），可直接測。
 
     同一講者連續的 cue 併成一段；講者換人一定換段；同一人講太久（停頓夠長
     且段落已 ≥PARA_MIN_CHARS）再分段。
+
+    停頓預設由詞級時間戳估（``cue_ranges`` + ``words``）。沒有詞級時間戳時改給
+    ``gaps``（每個 cue 之前的停頓秒數，`cue_boundary_silences`）與對應的 ``scale``，
+    此時 ``cue_ranges`` / ``words`` 不會被讀。
     """
     paragraphs: list[tuple[int, str]] = []
     cur_spk: int | None = None
     buf = ""
     prev_word: dict | None = None
 
-    for (_t0, _t1, raw_text), spk, idx in zip(cues, cue_speakers, cue_ranges):
+    for k, ((_t0, _t1, raw_text), spk) in enumerate(zip(cues, cue_speakers)):
         text = raw_text.strip()
         if not text:
             continue
@@ -371,12 +614,17 @@ def build_paragraphs(
         if spk is None:
             continue  # 開頭就無證據（純環境音）——沒有講者可掛，跳過
 
-        first_word = words[idx[0]] if idx else None
-        last_word = words[idx[-1]] if idx else prev_word
-        gap = _gap_between(prev_word, first_word)
+        if gaps is None:
+            idx = cue_ranges[k]
+            first_word = words[idx[0]] if idx else None
+            last_word = words[idx[-1]] if idx else prev_word
+            gap = _gap_between(prev_word, first_word)
+        else:
+            last_word = None
+            gap = gaps[k]
 
-        sep = _separator(buf, text, gap) if buf else ""
-        long_enough = (gap >= PARA_GAP and len(buf) >= PARA_MIN_CHARS) or (
+        sep = _separator(buf, text, gap, scale) if buf else ""
+        long_enough = (gap >= scale.paragraph and len(buf) >= PARA_MIN_CHARS) or (
             len(buf) >= HARD_PARA_CHARS
         )
         if spk != cur_spk:
@@ -486,9 +734,9 @@ def _project_words_to_master(
     return out_words, out_speakers
 
 
-def _load_speakers(episode_dir: Path, words: list[dict]):
-    """回傳 (詞級講者判定, envelopes)——envelopes 後面要拿來量 cue 可疑度。"""
-    from shared.speaker_assign import assign_word_speakers, detect_mic_tracks, load_envelopes
+def _load_envelopes(episode_dir: Path):
+    """兩軌 mic 的能量包絡（來源時鐘）——講者判定、停頓、cue 可疑度都量它。"""
+    from shared.speaker_assign import detect_mic_tracks, load_envelopes
 
     audio_dir = next(
         (d for d in episode_dir.iterdir() if d.is_dir() and d.name.lower() == "audio"), None
@@ -503,8 +751,19 @@ def _load_speakers(episode_dir: Path, words: list[dict]):
         )
     logger.info(f"mic 軌序（= speaker index）: {[p.name for p in mics]}")
     reference = episode_dir / "normalized.wav"
-    envelopes = load_envelopes(mics, reference=reference if reference.exists() else None)
-    return assign_word_speakers(words, envelopes), envelopes
+    return load_envelopes(mics, reference=reference if reference.exists() else None)
+
+
+def _timing_mode(timing: str, words_path: Path) -> str:
+    """``auto`` → 有詞級檔就用詞級，沒有就讓 cue 自己當時間單位。"""
+    if timing == "cues":
+        return "cues"
+    if words_path.exists():
+        return "words"
+    if timing == "words":
+        raise FileNotFoundError(f"找不到 {words_path}（先跑 subtitle-gen，或改用 --timing cues）")
+    logger.info("沒有 %s——改用句級時間（每個 cue 自己當時間單位）", words_path.name)
+    return "cues"
 
 
 def parse_timecode(value: str) -> float:
@@ -529,52 +788,75 @@ def run(
     slug: str | None = None,
     outtakes_from: float | None = None,
     dry_run: bool = False,
+    timing: str = "auto",
 ) -> dict:
     # 用哪一份逐字稿由 shared.episode_transcript 決定：有 Editorial Master 就用它
     # （ADR-064：被剪掉的內容不該出現在衍生產物裡），沒有才退回 transcript.srt。
     source = resolve_transcript_srt(episode_dir)
     srt_path = source.srt_path
-    words_path = episode_dir / WORDS_NAME
     if not srt_path.exists():
         raise FileNotFoundError(f"找不到 {srt_path}（先跑 subtitle-correct）")
-    if not words_path.exists():
-        raise FileNotFoundError(f"找不到 {words_path}（先跑 subtitle-gen）")
+    mode = _timing_mode(timing, episode_dir / WORDS_NAME)
 
-    words = json.loads(words_path.read_text(encoding="utf-8"))["words"]
+    from shared.speaker_assign import assign_word_speakers
+
     cues = _parse_srt(srt_path.read_text(encoding="utf-8"))
-    # 講者判定必須在**來源時鐘**上做——mic 分軌就是那個時鐘。
-    speakers, envelopes = _load_speakers(episode_dir, words)
-    # 但 cue 可能在 Editorial Master 的時鐘上（成品剪過，跟來源差幾十秒）。
-    # 兩邊不投影就對起來，講者會整片錯散——不是全域交換，是零星錯位，
-    # 讀起來還很通順，所以特別難發現。
     cue_numbers = list(range(1, len(cues) + 1))
-    if source.origin == "editorial_master":
-        cmap = _load_conform_map(episode_dir)
-        words, speakers = _project_words_to_master(cmap, words, speakers)
-        # 片頭片尾的 cue 在投影後沒有任何講者證據，留著只會被鄰段吸收。
+    # cue 可能在 Editorial Master 的時鐘上（成品剪過，跟來源差幾十秒），而 mic 分軌
+    # 在來源時鐘。conform map 是兩者之間唯一的正式對應；兩邊不換算就對起來，講者
+    # 會整片錯散——不是全域交換，是零星錯位，讀起來還很通順，所以特別難發現。
+    cmap = _load_conform_map(episode_dir) if source.origin == "editorial_master" else None
+    if cmap is not None:
+        # 片頭片尾沒有機位也沒有 mic 分軌，留著只會被鄰段吸收。
         cues, cue_numbers = _drop_intro_outro_cues(cmap, cues)
+    spans = cue_source_spans(cues, cmap)
+    envelopes = _load_envelopes(episode_dir)
+    margins = cue_margins_db(cues, envelopes, spans)
 
-    ranges = _cue_word_ranges(cues, words)
-    cue_speakers = _forward_fill(([_cue_speaker(idx, speakers, words) for idx in ranges]))
+    gaps: list[float] | None = None
+    scale = WORD_PAUSES
+    words: list[dict] = []
+    if mode == "words":
+        words = json.loads((episode_dir / WORDS_NAME).read_text(encoding="utf-8"))["words"]
+        # 講者判定必須在**來源時鐘**上做，判完再把詞投影到 cue 的時鐘。
+        speakers = assign_word_speakers(words, envelopes)
+        if cmap is not None:
+            words, speakers = _project_words_to_master(cmap, words, speakers)
+        ranges = _cue_word_ranges(cues, words)
+        cue_speakers = _forward_fill([_cue_speaker(idx, speakers, words) for idx in ranges])
+    else:
+        # 沒有詞級時間戳：每個 cue 換回來源時鐘後自己當一個判定單位。
+        ranges = [[] for _ in cues]
+        smoothed = assign_word_speakers(cue_tokens(cues, spans), envelopes)
+        cue_speakers = _forward_fill(trust_decisive_cues(smoothed, margins, spans))
+        gaps = cue_boundary_silences(cues, spans, envelopes)
+        scale = CUE_PAUSES
 
     # 訪談結束後的收工閒聊：兩人快速搶話，講者判定本來就不可靠，而且內容
     # 不屬於訪談本體——另存 outtakes，不混進主稿（時間點由 --outtakes-from
     # 明確給定，不做自動偵測：那需要判斷「訪談講完了沒」，是語意問題）。
     cut = len(cues) if outtakes_from is None else sum(1 for c in cues if c[0] < outtakes_from)
-    slices = [(cues[:cut], cue_speakers[:cut], ranges[:cut])]
-    if cut < len(cues):
-        slices.append((cues[cut:], cue_speakers[cut:], ranges[cut:]))
-
-    built = [build_paragraphs(c, s, r, words, keep_spaces=keep_spaces) for c, s, r in slices]
+    bounds = [(0, cut)] + ([(cut, len(cues))] if cut < len(cues) else [])
+    built = [
+        build_paragraphs(
+            cues[a:b],
+            cue_speakers[a:b],
+            ranges[a:b],
+            words,
+            keep_spaces=keep_spaces,
+            gaps=None if gaps is None else gaps[a:b],
+            scale=scale,
+        )
+        for a, b in bounds
+    ]
     paragraphs = built[0]
     if not paragraphs:
-        raise SystemExit("洗不出任何段落——檢查 transcript.srt 與 words.json 是否同一集")
+        raise SystemExit("洗不出任何段落——檢查字幕與音檔（或 words.json）是否同一集")
 
     names = {0: guest, 1: host} if swap else {0: host, 1: guest}
     body = render_markdown(paragraphs, names)
     outtakes_body = render_markdown(built[1], names) if len(built) > 1 else None
 
-    margins = cue_margins_db(cues, envelopes)
     mixed = [
         {
             # 原始 SRT 的 cue 編號——片頭片尾被拿掉之後，位置索引不再等於編號。
@@ -617,6 +899,7 @@ def run(
     lengths = sorted(len(t) for _s, t in paragraphs)
     return {
         "status": "dry-run" if dry_run else "written",
+        "timing": mode,
         "cues": len(cues),
         "paragraphs": len(paragraphs),
         "longest_paragraph": lengths[-1],
@@ -699,6 +982,13 @@ def main(argv: list[str] | None = None) -> int:
         help="訪談結束的時間碼（如 1:01:36）——之後的收工閒聊另存 transcript_outtakes.md",
     )
     parser.add_argument("--dry-run", action="store_true", help="只報告不寫檔")
+    parser.add_argument(
+        "--timing",
+        choices=("auto", "words", "cues"),
+        default="auto",
+        help="時間來源：words=subs/words.json 詞級時間戳；cues=每個 cue 自己當時間單位"
+        "（不需要 words.json）；auto（預設）=有詞級檔用詞級，沒有就用 cues",
+    )
     args = parser.parse_args(argv)
 
     episode_dir = Path(args.episode)
@@ -716,6 +1006,7 @@ def main(argv: list[str] | None = None) -> int:
         slug=args.slug,
         outtakes_from=parse_timecode(args.outtakes_from) if args.outtakes_from else None,
         dry_run=args.dry_run,
+        timing=args.timing,
     )
     result["elapsed_sec"] = round(time.time() - started, 1)
     print(json.dumps(result, ensure_ascii=False, indent=2))
