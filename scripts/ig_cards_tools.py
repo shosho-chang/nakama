@@ -34,6 +34,7 @@ from pydantic import ValidationError  # noqa: E402
 from agents.brook.podcast_carousel_agent import (  # noqa: E402
     FINAL_POST,
     HOST,
+    comment_keyword,
     ep_number,
     episode_title,
     guest_name,
@@ -89,7 +90,8 @@ def materialise(episode_dir: Path, revision: str, guest_title: str) -> tuple[Pat
     episode_dir = episode_dir.resolve()
     work = _work(episode_dir, revision)
     final = episode_dir / FINAL_POST
-    number = ep_number(final.read_text(encoding="utf-8")) if final.is_file() else None
+    post = final.read_text(encoding="utf-8") if final.is_file() else ""
+    number = ep_number(post)
     if number is None:
         raise ValueError("定稿的貼文裡沒有 EP 編號")
     if not guest_title.strip():
@@ -113,6 +115,13 @@ def materialise(episode_dir: Path, revision: str, guest_title: str) -> tuple[Pat
     pages = [
         _materialise_page(page, transcript=transcript, episode=episode, host=HOST)
         for page in draft.pages
+    ]
+    keyword = comment_keyword(post)
+    pages = [
+        page.model_copy(update={"comment_keyword": keyword})
+        if keyword and page.role == "cta"
+        else page
+        for page in pages
     ]
     spec = PodcastCarouselCopySpecV1(
         episode_id=episode_dir.name,

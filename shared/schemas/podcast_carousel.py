@@ -7,7 +7,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _REVISION_RE = re.compile(r"^r[0-9]{3,}$")
@@ -348,6 +355,15 @@ class CTAPage(_BasePage):
         "spotify",
         "youtube",
     )
+    #: 定稿貼文有「留言「X」」時由程式帶入：「搜尋…」那一行改成請讀者留言
+    comment_keyword: str | None = Field(default=None, min_length=1, max_length=12)
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_keyword(self, handler):
+        data = handler(self)
+        if data.get("comment_keyword") is None:
+            data.pop("comment_keyword", None)  # 沒用到時跟舊的 copy_spec 一字不差，雜湊才不會變
+        return data
 
     @model_validator(mode="after")
     def _valid_cta(self) -> CTAPage:

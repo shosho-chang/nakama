@@ -7,7 +7,7 @@
 - EP<<number>>；來賓：<<guest>>；主持人：<<host>>
 - 修修定稿的 FB 貼文：`<<episode>>/repurpose/.final/fb.md`
 - 你的工作夾（只能寫這裡）：`<<work>>`
-
+<<previous>>
 ## 先讀
 1. `skills/ig-cards/references/writing.md`：圖卡文字怎麼寫，全部的寫法都在這一份
 2. 定稿貼文全文（重點和順序都照它），再讀 `<<work>>/brief.md`（草稿 JSON 的規格，附整份帶 block ID 的逐字稿）
@@ -19,6 +19,7 @@
 ## 步驟
 1. 照 writing.md 的〈做法〉把貼文濃縮成卡片，寫成草稿 `<<work>>/draft.json`（格式見 brief.md 的「輸出」）。
    每一頁的 evidence_ids 只能用逐字稿裡真的有的 block ID；貼文的佔位字（`EP??`、`【連結待補】`）不能上卡。
+   貼文請讀者留言關鍵字的那一句，由程式放到最後一張，你不用寫。
 2. 來賓頭銜（封面上名字底下那一行）照定稿貼文介紹來賓的寫法；貼文沒有，才用逐字稿裡對來賓的
    原話介紹。不能自己想，找不到就停（寫 blocked.md）。
 3. 把草稿變成帶證據的文案（這個指令照抄，只改頭銜）：

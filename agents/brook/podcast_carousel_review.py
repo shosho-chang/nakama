@@ -42,8 +42,8 @@ REVIEWED_SPEC = "reviewed_spec.v1.json"
 DECISIONS = "decisions.json"
 PANEL = "panel_result.v1.json"
 CONTEXT_BLOCKS = 2
-#: 換照片、換橘色重點不是改字，不用再查出處
-_NOT_COPY = {"cutout", "guest_cutout", "host_cutout", "emphasis"}
+#: 換照片、換橘色重點不是改字，留言關鍵字是程式從定稿貼文帶的，都不用再查出處
+_NOT_COPY = {"cutout", "guest_cutout", "host_cutout", "emphasis", "comment_keyword"}
 _FINDING_FIELDS = {
     "finding_id",
     "severity",

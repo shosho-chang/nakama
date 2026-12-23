@@ -136,6 +136,50 @@ class TestReady:
         assert agent.next_revision(episode) == "r005"
 
 
+class TestSmallEditOfTheFinalPost:
+    """貼文只改一句再定稿：沒受影響的卡照抄上一版，不要九張全部重寫。"""
+
+    def _done(self, episode: Path, revision: str, *, rendered: bool = True) -> Path:
+        ig = episode / "ig-carousel"
+        _write(ig / "editorial" / revision / "draft.json", "{}")
+        _write(ig / "editorial" / revision / agent.POST_COPY)
+        if rendered:
+            _write(ig / "revisions" / revision / "pages" / "01.png")
+        work = ig / "editorial" / "r009"
+        work.mkdir(parents=True, exist_ok=True)
+        return work
+
+    def _text(self, episode: Path, work: Path) -> str:
+        return agent.instructions(agent.Policy(episode, work, work.name), number=127)
+
+    def test_newest_rendered_version_is_the_one_to_copy_from(self, episode):
+        self._done(episode, "r001")
+        self._done(episode, "r002")
+        work = self._done(episode, "r003", rendered=False)
+        assert agent.previous_revision(work).name == "r002"
+        text = self._text(episode, work)
+        assert "/r002/post.md" in text and "照抄" in text and "<<" not in text
+
+    def test_first_version_says_nothing_about_a_previous_one(self, episode):
+        work = episode / "ig-carousel" / "editorial" / "r001"
+        work.mkdir(parents=True)
+        assert agent.previous_revision(work) is None
+        assert "## 上一版" not in self._text(episode, work)
+
+
+@pytest.mark.parametrize(
+    ("line", "keyword"),
+    [
+        ("想聽完整節目的話，在底下留言「第二曲線」，我把連結傳給你。", "第二曲線"),
+        ("留言關鍵字「斷捨離」我就傳給你", "斷捨離"),
+        ("很多人在底下留言說，他也想要「第二曲線」。", None),
+        ("他的「第二曲線」", None),
+    ],
+)
+def test_comment_keyword_comes_from_the_final_post(line, keyword):
+    assert agent.comment_keyword(f"EP127｜標題\n{line}\n") == keyword
+
+
 class TestPolicy:
     @pytest.fixture
     def policy(self, episode: Path, tmp_path: Path) -> agent.Policy:

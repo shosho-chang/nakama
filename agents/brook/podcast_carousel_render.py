@@ -368,6 +368,11 @@ _WORD_WRAP_SCRIPT = r"""
       node.append(line);
     });
   };
+  // 定稿貼文請讀者留言關鍵字時，最後一張跟著說同一件事
+  const askForComment=()=>{
+    const line=canvas.querySelector(".search");
+    if(line&&page.comment_keyword)line.textContent=`留言「${page.comment_keyword}」，我把節目連結傳給你`;
+  };
   const wrapByWord=(item)=>{
     const node=item.node;
     if(node.dataset.fitLocked==="true")return;
@@ -593,7 +598,9 @@ def _write_render_input(
     )
     if canonical_editor:
         rendered = rendered.replace(
-            "{window.applyEditorPatch?.();", "{splitPromise();window.applyEditorPatch?.();", 1
+            "{window.applyEditorPatch?.();",
+            "{splitPromise();askForComment();window.applyEditorPatch?.();",
+            1,
         )
         rendered = rendered.replace(
             "let size=item.node.dataset.fitStart",

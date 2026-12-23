@@ -44,11 +44,14 @@ EPISODE_TITLE = Path("final") / "title-full.txt"
 REVIEWER = "carousel-reviewer"
 #: 寫明版本：只寫 "opus" 時 SDK 內附的 CLI 會對到舊版（2026-12-22 兩次都跑成 claude-opus-5）
 MODEL = "claude-opus-5-6"
+#: 工作夾裡留一份這一版照的定稿貼文
+POST_COPY = "post.md"
 DEFAULT_TEMPLATE = Path(
     r"E:\Company\02_品牌資源_BrandAssets\Shosho Abnormal Universe Design System"
     r"\templates\ig-carousel-episode"
 )
 _EP = re.compile(r"\bEP\s?(\d{1,4})\b")
+_COMMENT = re.compile(r"留言[^「」\n]{0,4}「([^「」\n]{1,12})」")
 _REVISION = re.compile(r"^r(\d{3,})$")
 _REVIEW_FILE = re.compile(r"^(review_[a-z_]+|recheck_\d+)\.json$")
 _AGENT_FILES = {"draft.json", "decisions.json", "blocked.md"}
@@ -71,6 +74,12 @@ def ep_number(post: str) -> Optional[int]:
     """定稿貼文裡的 EP 編號（他在定稿時填的，貼文開頭會變成 ``EP127``）。"""
     match = _EP.search(post)
     return int(match.group(1)) if match else None
+
+
+def comment_keyword(post: str) -> Optional[str]:
+    """貼文請讀者留言的關鍵字（「在底下留言「第二曲線」，我把連結傳給你」）；沒有就 None。"""
+    match = _COMMENT.search(post)
+    return match.group(1).strip() if match else None
 
 
 def guest_name(episode_dir: Path) -> str:
@@ -126,6 +135,7 @@ def prepare(episode_dir: Path, revision: str, *, post: str, number: int) -> Path
     - ``brief.md``：寫草稿的完整規格（沿用 ``podcast_carousel_copy._build_prompt``，
       editorial direction 就是他定稿的貼文，裡面附整份帶 block ID 的逐字稿）
     - ``evidence.md``：只有帶 block ID 的逐字稿，給 reviewer 讀
+    - ``post.md``：這一版照的定稿貼文，下一版拿來比對改了哪裡
     """
     episode_dir = Path(episode_dir)
     work = episode_dir / "ig-carousel" / "editorial" / revision
@@ -147,6 +157,7 @@ def prepare(episode_dir: Path, revision: str, *, post: str, number: int) -> Path
         editorial_direction=post,
     )
     (work / "brief.md").write_text(brief, encoding="utf-8", newline="\n")
+    (work / POST_COPY).write_text(post, encoding="utf-8", newline="\n")
     (work / "evidence.md").write_text(
         transcript.prompt_text() + "\n", encoding="utf-8", newline="\n"
     )
@@ -289,6 +300,34 @@ def hook_for(policy: Policy) -> Callable[..., Awaitable[dict[str, Any]]]:
 # ── 工作說明 ───────────────────────────────────────────────────────────────────
 
 
+def previous_revision(work_dir: Path) -> Optional[Path]:
+    """上一版的工作夾：有出成圖、也留著那時的貼文與草稿才算；沒有就 None（整組重寫）。"""
+    rendered = work_dir.parents[1] / "revisions"
+    done = [
+        d
+        for d in work_dir.parent.iterdir()
+        if _REVISION.match(d.name)
+        and d.name < work_dir.name
+        and (d / POST_COPY).is_file()
+        and (d / "draft.json").is_file()
+        and any((rendered / d.name / "pages").glob("*.png"))
+    ]
+    return max(done, key=lambda d: d.name, default=None)
+
+
+def _previous_note(work_dir: Path) -> str:
+    before = previous_revision(work_dir)
+    if before is None:
+        return ""
+    folder = str(before).replace("\\", "/")
+    return (
+        "\n## 上一版\n"
+        f"這一集做過一版：那時的貼文是 `{folder}/{POST_COPY}`，草稿是 `{folder}/draft.json`。\n"
+        "先比對兩份貼文改了哪裡。沒有受影響的卡，從上一版的草稿照抄，一個字都不改；"
+        "只重寫貼文改到的那幾張。\n"
+    )
+
+
 def instructions(policy: Policy, *, number: int) -> str:
     """給代理的工作說明。它看不到這個對話，所以每一步要做什麼、檔名、指令都寫死在這裡。"""
     ep = policy.episode_dir
@@ -309,6 +348,7 @@ def instructions(policy: Policy, *, number: int) -> str:
         "python": py,
         "reviewer": REVIEWER,
         "lenses": lenses,
+        "previous": _previous_note(work),
     }
     text = _PROMPT.read_text(encoding="utf-8").split("-->\n", 1)[1]
     return re.sub(r"<<(\w+)>>", lambda m: values[m.group(1)], text)
