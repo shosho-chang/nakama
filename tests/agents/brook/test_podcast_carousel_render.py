@@ -670,3 +670,60 @@ def test_highlight_box_does_not_strand_the_words_before_it(tmp_path: Path, empha
     if emphasis == "第二曲線":  # 框夠短，字就夠大，也不會頂到節目名或箭頭
         assert hook.fit.status == "fit", hook.fit.notes
         assert hook.fit.regions["hook.question"] >= 90
+
+
+def _dark_lines(path: Path) -> list[tuple[int, int, int]]:
+    """開場內文每一行的（上緣, 下緣, 最右邊），看深色字；背景的大問號比較淺，不算。"""
+    with Image.open(path).convert("RGB") as image:
+        rows = [
+            [x for x in range(60, 1030) if max(image.getpixel((x, y))) < 90]
+            for y in range(640, 960)
+        ]
+    lines: list[list[int]] = []
+    blank = True
+    for y, row in enumerate(rows, start=640):
+        if row and blank:
+            lines.append([y, y, 0])
+        if row:
+            lines[-1][1:] = [y, max(lines[-1][2], row[-1])]
+        blank = not row
+    return [tuple(line) for line in lines if line[1] - line[0] > 14]
+
+
+@pytest.mark.skipif(
+    not CHROME.is_file() or not DESIGN_TEMPLATE.is_dir(),
+    reason="system Chrome and local Design System required",
+)
+def test_opening_promise_is_its_own_paragraph(tmp_path: Path):
+    """修修 2026-12-23：第 2 張的內文要給承諾。最後一句自成一段，只有一句的舊卡不變。"""
+    cutouts = tmp_path / "cutouts"
+    cutouts.mkdir()
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "guest.png")
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "host.png")
+
+    def gaps(name: str, bridge: str) -> list[int]:
+        payload = _spec().model_dump(mode="json")
+        page = next(page for page in payload["pages"] if page["role"] == "hook")
+        page.update(
+            question="只用下班的時間，真的做得出一份事業嗎？", emphasis="一份事業", bridge=bridge
+        )
+        manifest = render_carousel(
+            spec=PodcastCarouselCopySpecV1.model_validate(payload),
+            package_root=tmp_path / name,
+            template_dir=DESIGN_TEMPLATE,
+            cutouts_dir=cutouts,
+            chrome=CHROME,
+        )
+        hook = next(page for page in manifest.pages if page.role == "hook")
+        assert hook.fit.status == "fit", hook.fit.notes
+        lines = _dark_lines(hook.image.path)
+        return [after[0] - before[0] for before, after in zip(lines, lines[1:])]
+
+    first = "傑克飛還在上班的時候，就利用下班時間幫客戶做網站，到現在已經服務超過三百家企業"
+    promise = (
+        "如果你也正在上班，但又想開始自己的副業，他這一路上的 5 個心法，一定可以給你很多收穫喔。"
+    )
+    two = gaps("two", f"{first}。{promise}")
+    assert len(two) == 3 and two[1] > max(two[0], two[2]) + 8, two
+    one = gaps("one", f"{first}，{promise}")
+    assert max(one) - min(one) < 8, one

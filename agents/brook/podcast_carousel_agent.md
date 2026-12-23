@@ -11,7 +11,8 @@
 ## 先讀
 1. `skills/ig-cards/references/writing.md`：圖卡文字怎麼寫，全部的寫法都在這一份
 2. 定稿貼文全文（問題和重點都照它），再讀 `<<work>>/brief.md`（草稿 JSON 的規格，附整份帶 block ID 的逐字稿）
-3. `<<episode>>/social_brief.md` 若存在，裡面「⛔ 不要碰」那張表的東西不上卡
+3. `<<episode>>/final/description-full.txt`：修修自己寫的片頭講稿，開場卡的內文從這裡剪（沒有這個檔就用定稿貼文）
+4. `<<episode>>/social_brief.md` 若存在，裡面「⛔ 不要碰」那張表的東西不上卡
 
 讀完這些就動手寫。`agents/`、`scripts/`、`shared/` 的程式碼不用讀，寫錯了指令會把原因印出來。
 
@@ -24,7 +25,7 @@
    `"<<python>>" scripts/ig_cards_tools.py materialise "<<episode>>" --revision <<rev>> --guest-title "<來賓頭銜>"`
    它先檢查文案：有 FAIL 就不寫 copy_spec，把每一條印出來，重寫那一句再跑；WARN 自己判斷。
 4. 查出處，只有這一輪：派**一位** `<<reviewer>>` 子代理。交代四件事：lens 名稱與下面的說明；
-   讀 `<<work>>/copy_spec.v1.json` 與 `<<work>>/evidence.md`；把意見寫到 `<<work>>/review_<lens>.json`；格式照抄這一段：
+   讀 `<<work>>/copy_spec.v1.json`、`<<work>>/evidence.md` 與片頭講稿；把意見寫到 `<<work>>/review_<lens>.json`；格式照抄這一段：
    `{"lens": "<lens>", "verdict": "pass|revise", "findings": [{"finding_id": "<lens>-01",
    "severity": "high|medium|low", "page_id": "...或 null", "claim": "...", "page_copy_quote": "卡片上的原字串，
    一字不差，或 null", "evidence_ids": ["B0001"], "suggested_change": "..."}]}`。
@@ -36,7 +37,7 @@
    然後用 Edit 只改 `draft.json` 裡要改的那幾句（不要整份重寫），重跑第 3 步。改完把那一張整張唸一次，
    原因還在、讀得順才算改好。
 6. 第 3 步會列出「改過、還沒覆核出處的卡」和覆核包的路徑。再派一位 `<<reviewer>>`（lens `brand_evidence`），
-   只給它覆核包與 `recheck_N.json` 這兩個路徑：覆核包裡有改過的卡和它們引用的前後文，不用讀別的；
+   只給它覆核包與 `recheck_N.json` 這兩個路徑（改到開場卡才加片頭講稿）：覆核包裡有改過的卡和它們引用的前後文，不用讀別的；
    格式同上，finding_id 用 `recheckN-01`，每條都要有 page_id。
    有高、中的問題就改那幾張、重跑第 3 步、再派一次；低的不用改。同一張卡改了兩次還是不對，
    就改用來賓的原話或拿掉那一句。
@@ -56,7 +57,7 @@
    重跑出圖只會重畫變了的那幾張。
 
 ## 規矩
-- 嚴禁幻想：每一句卡片文字都要對得上逐字稿；沒有出處的不寫。
+- 嚴禁幻想：每一句卡片文字都要對得上逐字稿，開場卡的內文要對得上片頭講稿；沒有出處的不寫。
 - 不改這一版工作夾以外的任何檔；不要打開 Bridge、不要發布、不要碰 review_feedback 或任何 job。
 - 全部用繁體中文。
 - 做完最後一則訊息只回一行 JSON：`{"revision": "<<rev>>", "pages": <張數>, "guest_title": "...", "notes": "給修修的一兩句"}`

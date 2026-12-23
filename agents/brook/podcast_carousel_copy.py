@@ -306,7 +306,8 @@ def _build_prompt(
   B 必須使用直接相連的主持人問題與來賓回答；找不到才降級 A，
   並填 variant_override_reason。
 - quote 可以縮短順句但不得改原意；不可拼接不同時間的回答。
-- hook 使用 question + emphasis + bridge；point 使用 headline + emphasis + body。
+- hook 使用 question + emphasis + bridge；bridge 最後一句是給讀者的承諾，由 renderer 自成一段。
+- point 使用 headline + emphasis + body。
 - cover 使用 headline + emphasis + guest cutout；quote 使用 text + emphasis + guest cutout，
   B 另填 host_question、host_question_evidence_ids、host_cutout。
 - cta 的大字固定是修修定的節目標題「{episode.topic}」，由程式帶入，一個字都不改；

@@ -24,6 +24,13 @@ MIN_REPEAT_CHARS = 8
 MAX_EMPHASIS = {"cover": 8, "hook": 8, "point": 10}
 MAX_COVER_LEAD = 16  # 封面框前面那一段最多兩行
 
+# 「5 個做法」「5 個心法」要跟後面的重點卡張數一樣，不然讀者數得出來。
+_COUNT = re.compile(
+    r"(?<!第)(?<!第\s)(?<![\d一二三四五六七八九十])(\d{1,2}|[兩三四五六七八九十])\s*個"
+    r"(?:心法|做法|方法|答案|理由|原因|重點|關鍵|步驟|建議|觀念|觀點|提醒|原則|習慣|技巧)"
+)
+_NUMERALS = {n: i for i, n in enumerate("兩三四五六七八九十", start=2)}
+
 # 「做到大概第 6 個案子，他才說這個可以做」「搬回台南的日子，他三年前就訂好了」：
 # 前面一段情境，逗號，接「他」做了什麼。r004 八個標題有七個；呂冠緯、李海碩兩組是 0。
 _TEMPLATE = re.compile(r"^[^，。？！]{2,}，他")
@@ -134,6 +141,22 @@ def lint_pages(pages: Iterable[Any]) -> list[LintFinding]:
                         "FAIL",
                         pid,
                         f"封面太長：框前面的「{lead.strip()}」最多 {MAX_COVER_LEAD} 個字，字才夠大",
+                    )
+                )
+
+    points = sum(_get(p, "role") == "point" for p in pages)
+    for p in pages:
+        if _get(p, "role") not in {"cover", "hook"}:
+            continue
+        for match in _COUNT.finditer(
+            "\n".join(_get(p, field) for field in ("headline", "question", "bridge"))
+        ):
+            if (_NUMERALS.get(match.group(1)) or int(match.group(1))) != points:
+                out.append(
+                    LintFinding(
+                        "FAIL",
+                        _get(p, "page_id"),
+                        f"寫了「{match.group(0)}」，重點卡有 {points} 張：數字要一樣",
                     )
                 )
 

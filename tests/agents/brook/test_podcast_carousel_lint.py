@@ -181,9 +181,16 @@ def test_materialise_writes_no_copy_spec_while_a_fail_remains(tmp_path: Path) ->
     )
 
 
+def _five_points() -> list[dict[str, str]]:
+    return [
+        _page(f"p{i}", "point", headline=f"第 {i} 步先做這件", emphasis="先做", body="原因。")
+        for i in range(1, 6)
+    ]
+
+
 def test_long_highlight_box_and_long_cover_are_sent_back() -> None:
     """2026-12-23 傑克飛：開場框了 13 個字，大字掉到 66px，「要怎麼」自成一行。"""
-    pages = _set([])
+    pages = _set(_five_points())
     pages[0].update(headline="不敢裸辭，也能在下班後啟動第二曲線的 5 個做法", emphasis="5 個做法")
     pages[1].update(
         question="一個還在上班的人，要怎麼在下班後啟動自己的第二曲線？",
@@ -195,3 +202,16 @@ def test_long_highlight_box_and_long_cover_are_sent_back() -> None:
     pages[0].update(headline="不敢裸辭？下班後啟動第二曲線的 5 個做法")
     pages[1].update(emphasis="第二曲線")
     assert failures(lint_pages(pages)) == []
+
+
+def test_promised_count_must_match_the_point_cards() -> None:
+    """修修 2026-12-23：開場要給承諾。「5 個心法」後面就要真的有 5 張。"""
+    cards = _set(_five_points(), cover="下班後啟動第二曲線的 5 個做法")
+    cards[0]["emphasis"] = "5 個做法"
+    cards[1]["bridge"] = "他服務超過三百家企業。如果你也在上班，他這一路上的五個心法給你參考。"
+    assert failures(lint_pages(cards)) == []
+
+    cards[1]["bridge"] = "大概做到第 6 個方法才確定。如果你也在上班，這六個心法給你參考。"
+    found = failures(lint_pages(cards))
+    assert [f.page_id for f in found] == ["hook"]
+    assert "六個心法" in found[0].message and "5 張" in found[0].message

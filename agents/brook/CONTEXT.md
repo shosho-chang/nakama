@@ -52,7 +52,7 @@ _Avoid_: exhaustive transcript summary
 _Avoid_: Transcript excerpt、episode summary、promotional by-product
 
 **Hook Copy**:
-P2 主要 Hook 的語意資料，由一個不需訪談背景也能理解的受眾問題 `question`、該問題內唯一一段完整原字串 `emphasis`，以及說明繼續滑會得到什麼的 `bridge` 組成。`bridge` 描述 episode payoff，不是固定來賓履歷欄。
+P2 主要 Hook 的語意資料，由一個不需訪談背景也能理解的受眾問題 `question`、該問題內唯一一段完整原字串 `emphasis`，以及說明繼續滑會得到什麼的 `bridge` 組成。`question` 是讀者看完封面接著會問的那一題，不把封面再問一次。`bridge` 兩句都從修修的片頭講稿剪短：來賓做到什麼、他對聽眾說的「如果你……」（承諾，附重點張數），最後一句由 renderer 自成一段。
 _Avoid_: Guest bio block、template placeholder、context-dependent question
 
 **Quote Layout Variant**:

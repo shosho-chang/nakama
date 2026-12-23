@@ -339,6 +339,35 @@ _WORD_WRAP_SCRIPT = r"""
     item.start=chosen.size;
     return true;
   };
+  // 開場的內文兩句以上時，最後一句是給讀者的承諾，自成一段；只在詞和詞之間換行，
+  // 「5 個心法」不拆，最後一行不要只剩一兩個字。修修自己排過行的（lines）照他的。
+  const splitPromise=()=>{
+    const node=canvas.querySelector('[data-fit-region="hook.bridge"]');
+    if(!node||node.childElementCount||!Intl.Segmenter)return;
+    const text=node.textContent,at=text.search(/[^。！？]+[。！？]+[」』]?$/);
+    node.style.maxHeight="";
+    if(at<1)return;
+    node.replaceChildren();
+    node.style.maxHeight="300px";
+    [text.slice(0,at),text.slice(at)].forEach((part,index)=>{
+      const line=el("span");
+      line.style.display="block";line.style.wordBreak="keep-all";
+      if(index)line.style.marginTop=".5em";
+      const pieces=[];
+      for(const word of words(part)){
+        if(/\d\s*[個種件張]$/.test(pieces[pieces.length-1]||""))pieces[pieces.length-1]+=word;
+        else pieces.push(word);
+      }
+      while(pieces.length>2&&pieces[pieces.length-1].length<5)
+        pieces.push(pieces.splice(-2).join(""));
+      pieces.forEach((piece,order)=>{
+        if(order)line.append(el("wbr"));
+        const keep=el("span",null,piece);keep.style.whiteSpace=/\S\s+\S/.test(piece)?"nowrap":"";
+        line.append(keep);
+      });
+      node.append(line);
+    });
+  };
   const wrapByWord=(item)=>{
     const node=item.node;
     if(node.dataset.fitLocked==="true")return;
@@ -563,6 +592,9 @@ def _write_render_input(
         1,
     )
     if canonical_editor:
+        rendered = rendered.replace(
+            "{window.applyEditorPatch?.();", "{splitPromise();window.applyEditorPatch?.();", 1
+        )
         rendered = rendered.replace(
             "let size=item.node.dataset.fitStart",
             "wrapByWord(item);let size=item.node.dataset.fitStart",
