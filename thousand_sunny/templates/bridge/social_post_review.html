@@ -271,7 +271,15 @@
     var copy = q('[data-spr-copy]');
     var fin = q('[data-spr-final]');
 
-    function fit() { text.style.height = 'auto'; text.style.height = text.scrollHeight + 2 + 'px'; }
+    // 輸入框跟著內容長高：瀏覽器內建（CSS field-sizing）。沒生效的才自己量，量完把捲動位置放回去，
+    // 不然每打一個字，框先縮成一小格再撐開，畫面就往下跳（修修 2026-12-23）
+    var selfSizing = getComputedStyle(text).fieldSizing === 'content';
+    function fit() {
+      if (selfSizing) return;
+      var y = window.scrollY;
+      text.style.height = 'auto'; text.style.height = text.scrollHeight + 2 + 'px';
+      window.scrollTo(0, y);
+    }
     function count() {
       var v = text.value;
       var paras = v.split('\n').filter(function (l) { var s = l.trim(); return s && s !== ZWSP; });

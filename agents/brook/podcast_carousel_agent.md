@@ -10,9 +10,9 @@
 
 ## 先讀
 1. `skills/ig-cards/references/writing.md`：圖卡文字怎麼寫，全部的寫法都在這一份
-2. 定稿貼文全文（問題和重點都照它），再讀 `<<work>>/brief.md`（草稿 JSON 的規格，附整份帶 block ID 的逐字稿）
+2. 定稿貼文全文（重點和順序都照它），再讀 `<<work>>/brief.md`（草稿 JSON 的規格，附整份帶 block ID 的逐字稿）
 3. `<<episode>>/final/description-full.txt`：修修自己寫的片頭講稿，開場卡的內文從這裡剪（沒有這個檔就用定稿貼文）
-4. `<<episode>>/social_brief.md` 若存在，裡面「⛔ 不要碰」那張表的東西不上卡
+4. `<<episode>>/social_brief.md` 若存在：「方向」是這組圖卡要回答的問題，「⛔ 不要碰」那張表的東西不上卡
 
 讀完這些就動手寫。`agents/`、`scripts/`、`shared/` 的程式碼不用讀，寫錯了指令會把原因印出來。
 

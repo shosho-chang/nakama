@@ -10,7 +10,7 @@ The early workshop preference for an Instagram-first 1080x1350 canvas is superse
 
 The Review Gate now supports deterministic per-page text layout overrides in addition to the legacy cover-cutout controls. This does not broaden the social-post schema: only the Podcast Episode role/region registry is editable, and future book or health-information designs still fork from this proven flow.
 
-**Contract update (2026-12-23):** 正式流程的問題、重點與順序取自修修定稿的 FB 貼文
+**Contract update (2026-12-23):** 正式流程的重點與順序取自修修定稿的 FB 貼文，要回答的問題取自 `social_brief.md` 的「方向」
 （`repurpose/.final/fb.md`，一個小標一張重點卡），乾淨逐字稿負責證據與金句，開場卡的內文從修修的片頭講稿
 （`final/description-full.txt`）剪短；下文「從逐字稿自行
 挑重點、`social_brief.md` 選填」只剩沒有貼文時直接呼叫 Copy Skill 的情形。審稿只剩一位查出處。

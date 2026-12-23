@@ -1,7 +1,8 @@
 """social_lint.py — 社群貼文（FB／IG）機械檢查。
 
 門檻來自 `data/brook/style-profiles-fable5/13-genre-social-post.md` 的實測數字，只有
-字數與段數不設下限：重點講完就好，不為了湊長度加細節（修修 2026-12-23）。
+字數與段數不照它：不設下限，上限放到容得下修修 2026-12-23 自己改完的傑克飛那篇。
+上限訂太緊，會逼寫稿的把事情中間那一步刪掉。
 禁用詞黑名單直接 import 側寫自己的 `verify_quotes.ZEROS`，不在這裡重抄一份（抄了就會漂）。
 
 這一層只擋機械可查的東西——版式、字數、禁用詞、markdown 殘留、引號有沒有回檔，
@@ -33,12 +34,12 @@ ZWSP = "​"
 CJK = re.compile(r"[一-鿿]")
 
 # --- 側寫實測值（13-genre-social-post.md）--------------------------------
-CHARS_MAX = 1326  # §7e 最長的一篇
-PARAS_MAX = 30  # §7a 實測 19/22/24/29/30
+CHARS_MAX = 1500  # 傑克飛那篇他改完 1316 字（§7e 沒有小標的五篇最長 1326）
+PARAS_MAX = 36  # 傑克飛那篇他改完 33 段（§7a 沒有小標的五篇 19/22/24/29/30）
 PARA_CHARS_MAX = 85  # §7a 單段上限
 ONE_SENTENCE_RATIO = 0.60  # §7a 實測 73% 一段一句，留餘裕
-EMOJI_ALLOWED = set("🤣😓☺️")  # §9.1 白名單，全語料只用這三個
-EMOJI_MAX_FB = 1  # §9.1 訪談宣傳配額 0–1，期望值 0.2
+EMOJI_ALLOWED = set("🤣😓☺️😂")  # §9.1 全語料三個，加上他在傑克飛那篇自己用的 😂
+EMOJI_MAX_FB = 2  # 他在傑克飛那篇放了 2 個（§9.1 實測 0–1）
 LINKS_MAX = 2  # §9.2 連結密度 0.4／篇 → 上限 2
 IG_FOLD_CHARS = 125  # IG caption「⋯更多」截斷點
 
@@ -208,7 +209,7 @@ def check(
     emojis = _EMOJI_RE.findall(text)
     bad_emoji = [e for e in emojis if e not in EMOJI_ALLOWED and e != "️"]
     if bad_emoji:
-        fail(f"用了白名單外的 emoji {set(bad_emoji)} — §9.1 全語料只用 🤣😓☺️")
+        fail(f"用了白名單外的 emoji {set(bad_emoji)} — 他只用過 🤣😓☺️😂")
     real = [e for e in emojis if e in EMOJI_ALLOWED]
     if platform == "fb" and len(real) > EMOJI_MAX_FB:
         fail(f"emoji {len(real)} 個超過訪談宣傳配額 {EMOJI_MAX_FB}（§9.1 期望值 0.2／篇）")

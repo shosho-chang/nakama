@@ -69,6 +69,7 @@ body.sho .spr-text {
   border: 1px solid var(--sho-line); border-radius: var(--sho-r-1);
   background: var(--sho-bg); color: var(--sho-text);
   font: inherit; font-size: 15.5px; line-height: 1.8; resize: none; overflow: hidden;
+  field-sizing: content;
   transition: border-color var(--sho-t-fast) var(--sho-ease);
 }
 body.sho .spr-text:hover { border-color: var(--sho-line-2); }

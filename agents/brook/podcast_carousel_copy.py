@@ -295,7 +295,7 @@ def _build_prompt(
 ## 硬規則
 - 結構：cover → 一個 hook → ordered points → quote → cta。
 - 怎麼寫照 skills/ig-cards/references/writing.md：一張講一個重點，把原因講清楚。
-- Editorial direction 是定稿的 FB 貼文時，問題、重點與順序都照它，不加、不換。
+- Editorial direction 是定稿的 FB 貼文時，重點與順序都照它，不加、不換。
 - 重點不湊數；全份最多 10 頁（超過只能手動發），所以重點最多 6 張。
 - v1 不使用 Re-hook；開頭 Hook 之後直接依順序列出 points。
 - 非引言頁用社群編輯聲音；不要假裝成主持人或來賓未說過的第一人稱。
