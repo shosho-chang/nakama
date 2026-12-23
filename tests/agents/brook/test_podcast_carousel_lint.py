@@ -179,3 +179,19 @@ def test_materialise_writes_no_copy_spec_while_a_fail_remains(tmp_path: Path) ->
         )
         == 1
     )
+
+
+def test_long_highlight_box_and_long_cover_are_sent_back() -> None:
+    """2026-12-23 傑克飛：開場框了 13 個字，大字掉到 66px，「要怎麼」自成一行。"""
+    pages = _set([])
+    pages[0].update(headline="不敢裸辭，也能在下班後啟動第二曲線的 5 個做法", emphasis="5 個做法")
+    pages[1].update(
+        question="一個還在上班的人，要怎麼在下班後啟動自己的第二曲線？",
+        emphasis="在下班後啟動自己的第二曲線",
+    )
+    fail = _messages(lint_pages(pages), "FAIL")
+    assert "重點框太長（「在下班後啟動自己的第二曲線」" in fail
+    assert "封面太長" in fail
+    pages[0].update(headline="不敢裸辭？下班後啟動第二曲線的 5 個做法")
+    pages[1].update(emphasis="第二曲線")
+    assert failures(lint_pages(pages)) == []

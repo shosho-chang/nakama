@@ -45,7 +45,8 @@
    它會把還差的事一次列完，補齊再跑。
 8. 出圖（照抄）：
    `"<<python>>" scripts/run_podcast_carousel.py "<<episode>>" --copy-spec "<<work>>/copy_spec.v1.json" --panel-result "<<work>>/panel_result.v1.json" --force`
-   失敗就照錯誤訊息改，再跑。
+   失敗就照錯誤訊息改，再跑。印出來的 `layout_problems` 是字太小或碰到別的東西：把那一張的大字或內文改短
+   （跑第 3 步、第 6 步、第 7 步），重出到清單是空的。改兩次還在，就寫進回報的 notes。
 9. 讀 `skills/ig-cards/references/pilot-feedback.md`，用 Read 一次打開 `<<episode>>/ig-carousel/revisions/<<rev>>/pages/`
    全部的 PNG，照它的清單看完每一張，把要改的先全部記下來，再一次改完、重出一次：
    - 照片蓋到標題或任何一個字：在 draft.json 換一張 `packaging/cutouts/` 裡的去背圖（同一位、表情合適、

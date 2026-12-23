@@ -158,6 +158,8 @@ _EDITOR_PATCH_SCRIPT = r"""
       const node=canvas.querySelector(`[data-fit-region="${item.role}.${item.region}"]`);
       if(!node)continue;
       const value=item.values;
+      node.querySelectorAll("br[data-auto-break]").forEach(line=>line.remove());
+      node.style.whiteSpace="";node.style.wordBreak="";node.style.textWrap="";
       applyManualLines(item.region,value.lines);
       node.style.width=`${value.width_px}px`;
       node.style.maxWidth="none";node.style.height="auto";node.style.maxHeight="none";
@@ -172,10 +174,11 @@ _EDITOR_PATCH_SCRIPT = r"""
   };
 """
 
-# 標題與金句只在詞和詞之間換行，每行差不多長。模板原本是逐字換行，會把「下班後」「出來」
-# 拆開、最後一行只剩「來？」「裡」；代理以前靠改字來避開，改了字又得再查一次出處
-# （2026-12-22 傑克飛副本多跑了兩輪）。封面重點框自成一行，不做平均。
-# 只加 <wbr>，textContent 不變；修修在編輯器調過的（fitLocked）照他的寬度，不處理。
+# 標題與金句只在詞和詞之間換行。模板原本是逐字換行，會把「下班後」「出來」拆開、最後一行
+# 只剩「來？」「裡」；代理以前靠改字來避開，改了字又得再查一次出處（2026-12-22 傑克飛副本
+# 多跑了兩輪）。封面、開場、重點的大字由 breakHeadline 整句一起排，封面重點框自成一行；
+# 金句每行差不多長。只加換行標記，textContent 不變；修修在編輯器調過的（fitLocked）照他的
+# 寬度，不處理。
 _WORD_WRAP_SCRIPT = r"""
   const wordWrapRegions=[
     "cover.headline","hook.question","point.headline","quote.text","cta.episode_topic"
@@ -240,10 +243,107 @@ _WORD_WRAP_SCRIPT = r"""
     node.style.whiteSpace="nowrap";
     return true;
   };
+  // 封面、開場、重點的大字：整句一起決定在哪裡分行、用多大的字。
+  // 重點框整塊不拆，瀏覽器會把前面的字塞滿一行，剩下的擠成單獨一行（2026-12-23 修修：
+  // 「一個還在上班、不敢裸辭的人，／要怎麼／[在下班後啟動自己的第二曲線]？」「這地方的排版
+  // 很奇怪吧？」）。所以先挑標點，再挑詞和詞之間，一行不要只剩兩三個字，也不要停在
+  // 「一個」「先」這種後面還有話的字；為了斷得好看可以把字縮小一點。
+  const headlineRegions=["cover.headline","hook.question","point.headline"];
+  const suffix=/^[後前時裡中內外上下的了著過們嗎呢吧啊]$/;
+  const dangling=new RegExp("(?:^|[^第])(?:[一這那每兩幾][個種件張]"
+    +"|[在把跟從先要會能也都被讓用選做為和與就再又很更最])$");
+  const words=(text)=>{
+    const parts=[];
+    for(const {segment} of new Intl.Segmenter("zh-Hant",{granularity:"word"}).segment(text)){
+      const last=parts[parts.length-1];
+      const glued=last!==undefined&&(closingMarks.test(segment)||openingMarks.test(last)
+        ||suffix.test(segment)||/^\s+$/.test(segment)||/\d\s*$/.test(last));
+      if(glued)parts[parts.length-1]+=segment;
+      else parts.push(segment);
+    }
+    return parts;
+  };
+  const breakHeadline=(item)=>{
+    const node=item.node,mark=node.querySelector(".em-box,.em-orange");
+    if(!mark||node.textContent.includes("\n"))return false;
+    const text=node.textContent,at=text.indexOf(mark.textContent);
+    const ownLine=item.region==="cover.headline"&&at>0;
+    const before=words(text.slice(0,at)),after=words(text.slice(at+mark.textContent.length));
+    let tail="";
+    while(after.length&&closingMarks.test(after[0]))tail+=after.shift();
+    const plain=(value)=>({text:value});
+    const tokens=[...before.map(plain),{text:mark.textContent,tail,mark:true},...after.map(plain)];
+    const css=getComputedStyle(node),markCss=getComputedStyle(mark);
+    const limit=node.parentElement.clientWidth;
+    const padding=["paddingLeft","paddingRight","borderLeftWidth","borderRightWidth"]
+      .reduce((sum,name)=>sum+(parseFloat(markCss[name])||0),0);
+    const tall=["paddingTop","paddingBottom","borderTopWidth","borderBottomWidth","marginTop"]
+      .reduce((sum,name)=>sum+(parseFloat(markCss[name])||0),0);
+    let maxHeight=(parseFloat(css.maxHeight)||Infinity)+24;
+    if(item.region==="hook.question"){  // 下面的小字先佔位，大字用剩下的高度
+      const box=node.parentElement,gap=parseFloat(getComputedStyle(box).rowGap)||0;
+      const others=[...box.children].filter(child=>child!==node);
+      maxHeight=Math.min(maxHeight,others.reduce((left,child)=>left-child.offsetHeight-gap,box.clientHeight));
+    }
+    const pen=document.createElement("canvas").getContext("2d");
+    pen.font=`${css.fontWeight} 100px ${css.fontFamily}`;
+    const widths=tokens.map(token=>pen.measureText(token.text+(token.tail||"")).width/100);
+    // 一行一行往下加，每一種行數各留最好的一種排法，最後在放得下的行數裡挑
+    const layout=(size,maxLines)=>{
+      let previous=[{cost:0,lines:[]}],result=null;
+      for(let count=1;count<=maxLines;count+=1){
+       const best=[];
+       for(let end=1;end<=tokens.length;end+=1){
+        best[end]=null;
+        let width=0;
+        for(let start=end-1;start>=0;start-=1){
+          width+=widths[start]*size+(tokens[start].mark?padding:0);
+          if(width>limit)break;
+          const line=tokens.slice(start,end),boxed=line.some(token=>token.mark);
+          if(ownLine&&boxed&&!line[0].mark)continue;
+          if(!previous[start])continue;
+          const words=line.map(token=>token.text+(token.tail||"")).join("").trim();
+          const last=end===tokens.length;
+          let cost=((limit-width)/limit)**2*(last?2:6);
+          if(words.replace(/[，。、；：？！\s]/g,"").length<=3&&!line[0].mark)cost+=14;
+          if(!last&&!/[，。、；：？！]$/.test(words)&&!(ownLine&&tokens[end].mark))
+            cost+=dangling.test(words)?8:tokens[end].mark?1:tokens[end-1].text.trim().length===1?8:3;
+          const total=previous[start].cost+cost;
+          if(!best[end]||total<best[end].cost)best[end]={cost:total,lines:[...previous[start].lines,[start,end]]};
+        }
+       }
+       const whole=best[tokens.length];
+       if(whole&&(!result||whole.cost<result.cost))result=whole;
+       previous=best;
+      }
+      return result;
+    };
+    item.fullSize??=item.start;
+    let chosen=null;
+    for(let size=item.fullSize;size>=item.absoluteMin;size-=2){
+      const flat=ownLine?tall:0;
+      const result=layout(size,Math.floor((maxHeight-flat)/(size*item.lineHeight)));
+      if(!result)continue;
+      const cost=result.cost+(item.fullSize-size)/item.fullSize*30+(size<item.minReadable?15:0);
+      if(!chosen||cost<chosen.cost)chosen={cost,size,lines:result.lines};
+    }
+    if(!chosen)return false;
+    node.replaceChildren();
+    chosen.lines.forEach(([start,end],index)=>{
+      if(index){const line=el("br");line.dataset.autoBreak="1";node.append(line)}
+      for(const token of tokens.slice(start,end))
+        token.mark?node.append(mark,document.createTextNode(token.tail)):node.append(document.createTextNode(token.text));
+    });
+    node.normalize();
+    node.style.whiteSpace="nowrap";
+    item.start=chosen.size;
+    return true;
+  };
   const wrapByWord=(item)=>{
     const node=item.node;
-    if(node.dataset.fitLocked==="true"){node.style.wordBreak="";node.style.textWrap="";return}
+    if(node.dataset.fitLocked==="true")return;
     if(item.region==="point.body"||item.region==="hook.bridge"){keepTail(node);return}
+    if(headlineRegions.includes(item.region)&&Intl.Segmenter&&breakHeadline(item))return;
     if(!wordWrapRegions.includes(item.region)||!Intl.Segmenter)return;
     node.style.wordBreak="keep-all";
     if(item.region!=="cover.headline")node.style.textWrap="balance";
@@ -254,10 +354,12 @@ _WORD_WRAP_SCRIPT = r"""
     while(walker.nextNode())texts.push(walker.currentNode);
     for(const text of texts){
       const parts=[];
+      let singles=0;  // 連著的單字（「實打實」）會被切成三段，綁回一起
       for(const {segment} of segmenter.segment(text.data)){
         const last=parts[parts.length-1];
+        singles=/^\p{Script=Han}$/u.test(segment)?singles+1:0;
         const glued=last!==undefined&&(closingMarks.test(segment)||openingMarks.test(last)
-          ||/^\s+$/.test(segment)||/\d\s*$/.test(last));
+          ||/^\s+$/.test(segment)||/\d\s*$/.test(last)||(singles>1&&singles<=3));
         if(glued)parts[parts.length-1]+=segment;
         else parts.push(segment);
       }

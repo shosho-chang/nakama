@@ -617,11 +617,17 @@ def test_title_never_ends_on_a_stray_word(tmp_path: Path):
         chrome=CHROME,
     )
     hook = next(page for page in manifest.pages if page.role == "hook")
-    with Image.open(hook.image.path).convert("RGB") as image:
+    lines = _white_lines(hook.image.path)
+    assert lines[-1] > max(lines) * 0.6, lines
+
+
+def _white_lines(path: Path) -> list[int]:
+    """每一行白字的最右邊；行與行之間是整列沒有白點。"""
+    with Image.open(path).convert("RGB") as image:
         white = [
-            [x for x in range(1080) if min(image.getpixel((x, y))) > 240] for y in range(160, 720)
+            [x for x in range(1080) if min(image.getpixel((x, y))) > 240] for y in range(130, 720)
         ]
-    lines: list[int] = []  # 每一行白字的最右邊；行與行之間是整列沒有白點
+    lines: list[int] = []
     previous_blank = True
     for row in white:
         if row and previous_blank:
@@ -629,4 +635,38 @@ def test_title_never_ends_on_a_stray_word(tmp_path: Path):
         if row:
             lines[-1] = max(lines[-1], row[-1])
         previous_blank = not row
-    assert lines[-1] > max(lines) * 0.6, lines
+    return lines
+
+
+@pytest.mark.skipif(
+    not CHROME.is_file() or not DESIGN_TEMPLATE.is_dir(),
+    reason="system Chrome and local Design System required",
+)
+@pytest.mark.parametrize("emphasis", ["第二曲線", "在下班後啟動自己的第二曲線"])
+def test_highlight_box_does_not_strand_the_words_before_it(tmp_path: Path, emphasis: str):
+    """2026-12-23 修修：「這地方的排版很奇怪吧？」——「要怎麼」三個字自成一行。"""
+    cutouts = tmp_path / "cutouts"
+    cutouts.mkdir()
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "guest.png")
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "host.png")
+    payload = _spec().model_dump(mode="json")
+    page = next(page for page in payload["pages"] if page["role"] == "hook")
+    page.update(
+        question="一個還在上班、不敢裸辭的人，要怎麼在下班後啟動自己的第二曲線？",
+        emphasis=emphasis,
+        bridge="很多人會說，要創業就要裸辭、要 all in。傑克飛選擇繼續上班，下班後再幫客戶做網站，"
+        "後來才辭掉工作專心創業。他說現在花的時間只有以前在外商的六分之一。",
+    )
+    manifest = render_carousel(
+        spec=PodcastCarouselCopySpecV1.model_validate(payload),
+        package_root=tmp_path / "box-wrap",
+        template_dir=DESIGN_TEMPLATE,
+        cutouts_dir=cutouts,
+        chrome=CHROME,
+    )
+    hook = next(page for page in manifest.pages if page.role == "hook")
+    lines = _white_lines(hook.image.path)
+    assert min(lines) > max(lines) * 0.45, lines
+    if emphasis == "第二曲線":  # 框夠短，字就夠大，也不會頂到節目名或箭頭
+        assert hook.fit.status == "fit", hook.fit.notes
+        assert hook.fit.regions["hook.question"] >= 90

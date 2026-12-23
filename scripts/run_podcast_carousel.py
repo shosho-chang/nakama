@@ -116,7 +116,7 @@ def run(args: argparse.Namespace) -> dict:
     _write_json(editorial_dir / "copy_spec.v1.json", spec)
     _write_json(editorial_dir / "panel_result.v1.json", panel)
 
-    render_carousel(
+    manifest = render_carousel(
         spec=spec,
         package_root=package_root,
         template_dir=args.template_dir,
@@ -129,6 +129,13 @@ def run(args: argparse.Namespace) -> dict:
         "publish_compatibility": spec.publish_compatibility,
         "panel_status": panel.status,
         "final_panel_findings": len(panel.verified_findings),
+        # 字太小、碰到別的東西：以前只寫在 manifest，沒有人看（2026-12-23 開場大字掉到 66px）
+        "layout_problems": [
+            f"{page.page_id}（{page.page_number:02d}.png）：{note}"
+            for page in manifest.pages
+            if page.fit.status != "fit"
+            for note in page.fit.notes
+        ],
         "review_route": f"/bridge/ig-cards/{episode_dir.name}",
         "manifest": str(
             (package_root / "revisions" / spec.revision / "review_manifest.v1.json").resolve()

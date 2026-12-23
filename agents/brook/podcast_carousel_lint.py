@@ -19,6 +19,10 @@ MAX_PAGES = 10  # 超過 10 張只能手動發（publish_compatibility = manual_
 MAX_TEMPLATE_HEADLINES = 2
 MAX_COLON_CARDS = 2
 MIN_REPEAT_CHARS = 8
+# 重點框整塊不拆行，框太長就把整張的大字擠小：2026-12-23 傑克飛的開場框了 13 個字，
+# 大字從 104px 掉到 66px，前面還剩「要怎麼」三個字自成一行。
+MAX_EMPHASIS = {"cover": 8, "hook": 8, "point": 10}
+MAX_COVER_LEAD = 16  # 封面框前面那一段最多兩行
 
 # 「做到大概第 6 個案子，他才說這個可以做」「搬回台南的日子，他三年前就訂好了」：
 # 前面一段情境，逗號，接「他」做了什麼。r004 八個標題有七個；呂冠緯、李海碩兩組是 0。
@@ -45,6 +49,11 @@ class LintFinding:
 def _get(page: Any, name: str) -> str:
     value = page.get(name) if isinstance(page, dict) else getattr(page, name, None)
     return value.strip() if isinstance(value, str) else ""
+
+
+def _width(text: str) -> float:
+    """排版寬度，一個中文字算 1，英文、數字、空格算半個。"""
+    return sum(0.5 if ord(char) < 0x2E80 else 1 for char in text.strip())
 
 
 def _longest_common(a: str, b: str) -> str:
@@ -103,6 +112,28 @@ def lint_pages(pages: Iterable[Any]) -> list[LintFinding]:
                 out.append(
                     LintFinding(
                         "FAIL", pid, f"{field} 先否定再更正：「{text}」。直接講肯定的那一句"
+                    )
+                )
+
+    for p in pages:
+        pid, role, emphasis = _get(p, "page_id"), _get(p, "role"), _get(p, "emphasis")
+        limit = MAX_EMPHASIS.get(role)
+        if limit and _width(emphasis) > limit:
+            out.append(
+                LintFinding(
+                    "FAIL",
+                    pid,
+                    f"重點框太長（「{emphasis}」，最多 {limit} 個字）：框最關鍵的那幾個字",
+                )
+            )
+        if role == "cover" and emphasis:
+            lead = _get(p, "headline").split(emphasis)[0]
+            if _width(lead) > MAX_COVER_LEAD:
+                out.append(
+                    LintFinding(
+                        "FAIL",
+                        pid,
+                        f"封面太長：框前面的「{lead.strip()}」最多 {MAX_COVER_LEAD} 個字，字才夠大",
                     )
                 )
 
