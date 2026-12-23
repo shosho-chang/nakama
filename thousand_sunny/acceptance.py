@@ -15,6 +15,9 @@
 決定，驗收站不攔。
 
 開關是環境變數 ``NAKAMA_ACCEPTANCE=1``，只在啟動驗收站時設；正式站（8000）不設。
+
+``NAKAMA_ACCEPTANCE_ALLOW``（逗號分隔）可以放行其中一項，要修修同意才在啟動時設。目前只有
+``fb_post``：把 FB 貼文發到粉專。它的紀錄全在集數資料夾裡，不靠驗收站那份資料庫副本。
 """
 
 from __future__ import annotations
@@ -24,11 +27,18 @@ import os
 from fastapi import HTTPException
 
 ENV = "NAKAMA_ACCEPTANCE"
+ALLOW_ENV = "NAKAMA_ACCEPTANCE_ALLOW"
 
 
 def active() -> bool:
     """這個 process 是不是驗收站。"""
     return os.environ.get(ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def blocks(key: str) -> bool:
+    """驗收站上這一項要不要擋。正式站一律不擋；驗收站沒有特別放行就擋。"""
+    allowed = {item.strip() for item in os.environ.get(ALLOW_ENV, "").split(",")}
+    return active() and key not in allowed
 
 
 def refuse(what: str) -> None:

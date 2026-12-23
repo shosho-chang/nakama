@@ -1,6 +1,6 @@
 """Bridge — FB 宣傳貼文審核頁（修修 2026-12-06）。
 
-一集 podcast 的 FB 宣傳貼文：讀草稿、直接改、看自己改了哪裡、定稿、複製去貼、標記已發布。
+一集 podcast 的 FB 宣傳貼文：讀草稿、直接改、看自己改了哪裡、定稿、發到粉專。
 入口是 Project 頁「產出」的那一列與專案總覽的「社群貼文」那一格
 （``thousand_sunny.episode_deliverables.fb_post`` 的 ``href``）。
 
@@ -13,8 +13,12 @@
 - ``POST /bridge/social-post/{episode}/mark``      — 標記／取消標記已發布（可附貼文網址）；
                                                      標記時也順手定稿，圖卡也開工
 - ``POST /bridge/social-post/{episode}/ig-cards``  — 工作台上的「開始做圖卡／再試一次」
+- ``GET  /bridge/social-post/{episode}/publish/preview`` — 確認視窗要的東西：發到哪個粉專、哪幾張圖
+- ``POST /bridge/social-post/{episode}/publish``   — 發到粉專（修修 2026-12-21），在背景做，
+                                                     發完自動標記已發布並記下網址
+- ``GET  /bridge/social-post/{episode}/publish/state``   — 發到哪一步了
 
-發布本身還是手貼（FB 文字貼文沒有接 API）；這頁不對外送任何東西。
+自己手貼的照舊用「複製全文」和「已發布」。會對外送東西的只有 ``publish`` 那一條。
 集數資料夾在桌機 G 槽（``PODCAST_EPISODES_ROOT``），所以只有本機 Bridge 開得出內容。
 資料層在 ``thousand_sunny/social_post_review.py``；mutation 走 Bridge 慣例
 （cookie auth + form post + 303）。
@@ -24,6 +28,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import time
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
@@ -43,7 +49,8 @@ from shared.config import get_vault_path
 from shared.log import get_logger
 from shared.markdown import render_markdown
 from shared.project_index import list_projects
-from thousand_sunny import episode_deliverables, ig_cards_autostart
+from thousand_sunny import acceptance, episode_deliverables, ig_cards_autostart
+from thousand_sunny import fb_post_publish as fbp
 from thousand_sunny import social_post_images as spi
 from thousand_sunny import social_post_review as spr
 from thousand_sunny.auth import check_auth
@@ -93,7 +100,9 @@ _ERRORS = {
     "mark": "標記沒有寫進去——集數資料夾現在寫不了。",
     "write": "沒有存成功——檔案可能正被別的程式佔用，請再按一次儲存。",
     "ep": "EP 編號要填 1 到 4 位數字，這次沒有定稿。",
+    "publishing": "貼文正在發到粉專，等它發完再改。",
 }
+ACCEPTANCE_REASON = "這是驗收站，不會真的發到粉專。"
 _SAVED = {
     "final": "已定稿，IG 圖卡開始做了，做好會出現在工作台。",
     "final_running": "已定稿。IG 圖卡已經在做了。",
@@ -180,6 +189,7 @@ def _render(
         "brief": None,
         "published": None,
         "final_state": spr.NOT_FINAL,
+        "publish": None,
         "unsaved": unsaved,
         "images_boot": None,
     }
@@ -210,6 +220,9 @@ def _render(
             "text": row.targets[0].text,
             "url": episode_deliverables.read_mark_links(episode_dir).get(MARK_KEY, ""),
         }
+    else:
+        ctx["publish"] = fbp.state(episode_dir)
+        ctx["page_link"] = f"https://www.facebook.com/{os.environ.get('META_PAGE_ID', '').strip()}"
     return _templates.TemplateResponse(
         request, "social_post_review.html", ctx, status_code=status_code
     )
@@ -252,6 +265,8 @@ async def social_post_save(
     back = _page_url(episode)
     if MARK_KEY in episode_deliverables.read_marks(episode_dir):
         return RedirectResponse(f"{back}?err=published", status_code=303)
+    if fbp.is_running(episode_dir):
+        return RedirectResponse(f"{back}?err=publishing", status_code=303)
     try:
         spr.save_draft(episode_dir, content, base_sha)
     except spr.SaveError as error:
@@ -285,6 +300,8 @@ async def social_post_finalize(
     if episode_dir is None:
         raise HTTPException(status_code=404, detail="episode not found")
     back = _page_url(episode)
+    if fbp.is_running(episode_dir):
+        return RedirectResponse(f"{back}?err=publishing", status_code=303)
     number: Optional[int] = None
     draft = spr.read_draft(episode_dir)
     if draft is not None and spr.EP_PLACEHOLDER in draft.text:
@@ -352,6 +369,8 @@ async def social_post_mark(
         link = episode_deliverables.clean_link(url)
     except ValueError:
         return RedirectResponse(f"{back}?err=url", status_code=303)
+    if fbp.is_running(episode_dir):
+        return RedirectResponse(f"{back}?err=publishing", status_code=303)
     try:
         episode_deliverables.write_mark(episode_dir, MARK_KEY, bool(done), url=link)
     except OSError:
@@ -360,6 +379,106 @@ async def social_post_mark(
     if done:
         _start_ig_cards(episode_dir)  # 標記已發布也算定稿：圖卡照這一版開工（做過就不重做）
     return RedirectResponse(back, status_code=303)
+
+
+# ── 發到粉專 ─────────────────────────────────────────────────────────────────
+
+_PAGE_TTL = 600.0
+_page_cache: dict[str, object] = {}
+
+
+def _fetch_page() -> dict[str, str]:
+    """問 Meta 這組設定指到哪個粉專（只讀）。token 失效、連不上在這裡就會知道。"""
+    from agents.usopp.meta_graph import MetaGraphClient, MetaGraphConfig
+    from scripts.publish_dispatch import UrllibMetaTransport
+
+    config = MetaGraphConfig.from_env()
+    client = MetaGraphClient(config, UrllibMetaTransport(config, timeout_seconds=10))
+    page = client._request("GET", config.page_id, params={"fields": "id,name,link"})
+    return {"name": str(page.get("name") or ""), "link": str(page.get("link") or "")}
+
+
+def _page() -> dict[str, str]:
+    now = time.monotonic()
+    if not _page_cache or now - float(_page_cache["at"]) > _PAGE_TTL:  # type: ignore[arg-type]
+        page = _fetch_page()
+        _page_cache.update(at=now, page=page)
+    return dict(_page_cache["page"])  # type: ignore[call-overload]
+
+
+def _marked(episode_dir: Path) -> bool:
+    return MARK_KEY in episode_deliverables.read_marks(episode_dir)
+
+
+@page_router.get("/{episode}/publish/preview")
+def social_post_publish_preview(episode: str, nakama_auth: str | None = Cookie(None)):
+    """確認視窗：會發到哪個粉專、幾個字、哪幾張圖。``reason`` 有字就是現在不能發。"""
+    episode_dir = _api_dir(episode, nakama_auth)
+    payload: dict = {"reason": "", "page": None, "images": [], "lead": "", "chars": 0, "sha": ""}
+    try:
+        text, images = fbp.check_ready(episode_dir, marked=_marked(episode_dir))
+    except fbp.NotReady as error:
+        return JSONResponse({**payload, "reason": str(error)})
+    draft = spr.draft_of(text)
+    payload.update(
+        sha=draft.sha,
+        chars=draft.chars,
+        lead=(spr.paragraphs(text) or [""])[0],
+        images=[{"id": i.id, "label": i.label, "v": i.version} for i in images],
+    )
+    job = fbp.state(episode_dir) or {}
+    if job.get("status") == fbp.DONE and job.get("url"):  # 發過、後來取消標記
+        payload["before"] = job["url"]
+    try:
+        payload["page"] = _page()
+    except Exception as error:  # noqa: BLE001 — 設定不齊、token 失效、斷線，都直接講
+        logger.exception("facebook page lookup failed")
+        payload["reason"] = f"連不上粉專：{str(error)[:200]}"
+    if acceptance.blocks("fb_post"):
+        payload["reason"] = ACCEPTANCE_REASON
+    return JSONResponse(payload)
+
+
+@page_router.get("/{episode}/publish/state")
+def social_post_publish_state(episode: str, nakama_auth: str | None = Cookie(None)):
+    job = fbp.state(_api_dir(episode, nakama_auth)) or {}
+    return JSONResponse({"status": job.get("status") or "", "step": job.get("step") or ""})
+
+
+@page_router.post("/{episode}/publish")
+def social_post_publish(
+    request: Request,
+    episode: str,
+    final_sha: str = Form(""),
+    images: list[str] = Form([]),
+    again: int = Form(0),
+    nakama_auth: str | None = Cookie(None),
+):
+    if not check_auth(nakama_auth):
+        return _login(episode)
+    episode_dir = _episode_dir(episode)
+    if episode_dir is None:
+        raise HTTPException(status_code=404, detail="episode not found")
+    error = ""
+    if acceptance.blocks("fb_post"):
+        error = ACCEPTANCE_REASON
+    else:
+        try:
+            fbp.start(
+                episode_dir,
+                marked=_marked(episode_dir),
+                final_sha=final_sha,
+                images=images,
+                again=bool(again),
+            )
+        except fbp.NotReady as not_ready:
+            error = str(not_ready)
+        except OSError:
+            logger.exception("fb post receipt write failed: %s", episode_dir)
+            error = "沒有發出去——集數資料夾現在寫不了。"
+    if error:
+        return _render(request, episode, episode_dir, error_msg=error, status_code=409)
+    return RedirectResponse(_page_url(episode), status_code=303)
 
 
 # ── 圖片區（JS 呼叫，回 JSON；沒登入回 401 而不是轉去登入頁） ────────────────────

@@ -18,8 +18,8 @@ IG 圖卡                  ``transcript_prose.md`` → ``ig-carousel/editorial/*
                          ``ig-carousel/current.json`` → ``review_feedback.v1.json`` →
                          發布工作（``shared.publish_calendar``）
 FB 宣傳貼文              ``transcript_prose.md`` → ``social_brief.md`` → ``repurpose/fb.md`` →
-                         手動標記（發布還是手貼；審核頁 ``/bridge/social-post/<集數>``，
-                         標記時可以一起記下貼文網址）
+                         發布標記（審核頁 ``/bridge/social-post/<集數>`` 的「發到粉專」發完自動
+                         標記並記下網址，進度在 ``fb_post_publish``；自己手貼的手動標記）
 ======================  =====================================================================
 
 讀不到的東西就照實說讀不到，不猜。集數資料夾在桌機的 G 槽（``PODCAST_EPISODES_ROOT``），
@@ -71,7 +71,7 @@ FILTERS = (
 
 MARKS_PATH = Path("publish") / "manual-marks.v1.json"
 MARKS_SCHEMA = "nakama.manual_publish_marks.v1"
-#: 沒有 API、只能手動發的產出。key 寫進 ``MARKS_PATH``。
+#: 記成「已發布」的產出，key 寫進 ``MARKS_PATH``。Spotify 沒有 API，只能手動標記。
 MARK_KEYS = {"spotify": "Spotify", "fb_post": "FB 宣傳貼文"}
 
 NOTE_SEP = "　"  # 一列有好幾句備註時用全形空白隔開
@@ -968,6 +968,33 @@ def post_final(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> boo
     return "fb_post" in marks or spr.final_state(episode_dir) == spr.FINAL
 
 
+def _fb_post_job(episode_dir: Path) -> tuple[str, str, str]:
+    """定稿了、還沒發出去的貼文：（誰、動作、備註）。Bridge 正在發或沒發成時照實說。"""
+    from thousand_sunny import fb_post_publish as fbp
+
+    job = fbp.state(episode_dir) or {}
+    status = job.get("status")
+    if status == fbp.RUNNING:
+        return ME, "發到粉專", str(job.get("step") or "")
+    if status == fbp.FAILED:
+        return STUCK, "沒有發出去", str(job.get("error") or "")
+    if status == fbp.UNKNOWN:
+        return STUCK, "到粉專確認", str(job.get("error") or "")
+    return YOU, "發布", ""
+
+
+def _fb_post_text(episode_dir: Path, marks: dict[str, str]) -> str:
+    """已發布的那句話。Bridge 發的寫時間；他自己貼完按標記的，才寫「你標記」。"""
+    from thousand_sunny import fb_post_publish as fbp
+
+    job = fbp.state(episode_dir) or {}
+    link = read_mark_links(episode_dir).get("fb_post", "")
+    moment = _taipei(marks.get("fb_post"))
+    if moment and link and job.get("status") == fbp.DONE and job.get("url") == link:
+        return f"已發布（{moment:%m/%d %H:%M}）"
+    return _mark_text(marks, "fb_post").replace("已上傳", "已發布")
+
+
 def fb_post(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> Deliverable:
     """FB 宣傳貼文這一列。審核頁（routers/social_post_review.py）也直接用它，
     所以只看集數資料夾裡的檔，不碰 DB、不掃 packaging。"""
@@ -990,11 +1017,11 @@ def fb_post(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> Delive
         if state == spr.CHANGED:
             note = "定稿後改過"
     elif at == 4:
-        who, action = YOU, "發布"
+        who, action, note = _fb_post_job(episode_dir)
     else:
         who, action = DONE, ""
     fb = (
-        Target("FB 粉專", _mark_text(marks, "fb_post").replace("已上傳", "已發布"), DONE)
+        Target("FB 粉專", _fb_post_text(episode_dir, marks), DONE)
         if marked
         else Target("FB 粉專", "—")
     )

@@ -143,6 +143,19 @@ body.sho dialog.spr-modal { width: min(30rem, calc(100vw - 32px)); min-width: 0;
 body.sho .spr-modal .modal-body input[type="text"] { margin-top: 6px; font-size: 13px; }
 body.sho .spr-modal .modal-body input[type="text"]:focus-visible { outline: none; box-shadow: var(--sho-focus); }
 
+/* ── 發到粉專：確認視窗 ── */
+body.sho .spr-post .modal-body { display: grid; gap: 10px; }
+body.sho .spr-post .modal-body p { margin: 0; }
+body.sho .spr-post-page { min-height: 1.5em; font-size: 17px; font-weight: 700; line-height: 1.5; color: var(--sho-ink); text-wrap: balance; }
+body.sho .spr-post-lead { font-size: 13.5px; line-height: 1.7; color: var(--sho-text-2); text-wrap: pretty; }
+body.sho .spr-post-lead:empty, body.sho .spr-post-meta:empty, body.sho .spr-post-imgs:empty { display: none; }
+body.sho .spr-post-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0; padding: 0; list-style: none; }
+body.sho .spr-post-imgs img { display: block; height: 72px; width: auto; border: 1px solid var(--sho-line); background: var(--sho-bg-2); }
+body.sho .spr-post-meta { font-size: 12.5px; color: var(--sho-muted); font-variant-numeric: tabular-nums; }
+body.sho .spr-post .btn-modal-primary:disabled { background: transparent; border-color: var(--sho-line); color: var(--sho-muted); cursor: default; }
+body.sho .spr-modal .modal-footer button:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+body.sho .spr-acts a.sho-btn { text-decoration: none; }
+
 @media (max-width: 820px) {
   body.sho .spr-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "rail" "main"; }
   body.sho .spr-rail { position: static; margin-bottom: 22px; }
