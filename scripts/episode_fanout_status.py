@@ -102,22 +102,29 @@ def _full_export_hint(episode_dir: Path) -> str:
 
 
 FB_POST_DISPATCH = (
-    "【平行】FB 宣傳貼文（social-brief → social-post；主軸從片頭講稿取，不問他，做到審核頁）"
+    "【平行】FB 宣傳貼文（social-post；方向從他定的標題與片頭講稿取，不問他，做到審核頁）"
 )
 
 
 def _fb_post(episode_dir: Path) -> str | None:
-    """FB 宣傳貼文還沒寫出來就回要派的那一行；草稿已經在審核頁上就回 None。
+    """可以派、而且草稿還沒寫出來，才回要派的那一行。
 
-    這條線封存後就能跑，跟 miners、packaging 都沒有先後關係，而且全程不需要他
-    （修修 2026-12-19）。所以只看草稿在不在，不看他定稿、發布了沒有——那是他在審核頁上的事。
+    貼文的方向與第一行都是他定的節目標題，所以等 ``final/title-full.txt`` 出現再派；跟
+    miners 沒有先後關係，全程不需要他（修修 2026-12-19）。只看草稿在不在，不看他定稿、
+    發布了沒有——那是他在審核頁上的事。
     """
-    return None if (episode_dir / "repurpose" / "fb.md").is_file() else FB_POST_DISPATCH
+    if (episode_dir / "repurpose" / "fb.md").is_file() or not _has_title(episode_dir):
+        return None
+    return FB_POST_DISPATCH
+
+
+def _has_title(episode_dir: Path) -> bool:
+    return (episode_dir / "final" / "title-full.txt").is_file()
 
 
 CAROUSEL_DISPATCH = (
     "【平行】carousel 文案（skills/ig-cards：從定稿的 FB 貼文 repurpose/.final/fb.md 做，"
-    "三個盲審 lens 到收斂）"
+    "派一位只查出處）"
 )
 
 
@@ -149,6 +156,8 @@ def _carousel(episode_dir: Path) -> tuple[str, str | None]:
 
 def _fb_post_status(episode_dir: Path) -> str:
     if not (episode_dir / "repurpose" / "fb.md").is_file():
+        if not _has_title(episode_dir):
+            return f"{PENDING} FB 貼文　等他定完整節目的標題"
         return f"{PENDING} FB 貼文　還沒寫"
     if post_final(episode_dir):
         return f"{OK} FB 貼文　已定稿"
@@ -196,8 +205,7 @@ def report(episode_dir: Path) -> int:
         if not is_exported(episode_dir, FULL_CUT_ID):
             print(_full_export_hint(episode_dir))
         print("【平行】完整版 packaging：title-brainstorm → thumbnail-brainstorm")
-        if fb_post := _fb_post(episode_dir):
-            print(fb_post)
+        print(_fb_post(episode_dir) or _fb_post_status(episode_dir))
         return 0
     print(f"{OK} 候選開採　" + "、".join(f"{k} {v} 支" for k, v in sorted(counts.items())))
 

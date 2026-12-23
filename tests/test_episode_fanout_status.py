@@ -55,10 +55,20 @@ def test_full_cut_is_dispatchable_before_the_miners_run(episode, capsys):
     assert "--cut full" in out
 
 
-def test_fb_post_is_dispatched_right_after_sealing_until_the_draft_exists(episode, capsys):
-    """FB 宣傳貼文封存後就能跑，不等 miners，也不需要他先講什麼（修修 2026-12-19）。"""
+def _set_title(root):
+    (root / "final").mkdir()
+    (root / "final" / "title-full.txt").write_text("他定的標題 ft. 來賓", encoding="utf-8")
+
+
+def test_fb_post_is_dispatched_once_the_title_is_set_until_the_draft_exists(episode, capsys):
+    """方向與第一行都是他定的標題，所以標題定了才派；不等 miners，也不問他。"""
     module, root = episode
 
+    module.report(root)
+    out = capsys.readouterr().out
+    assert "等他定完整節目的標題" in out and "FB 宣傳貼文" not in out
+
+    _set_title(root)
     module.report(root)
     assert "FB 宣傳貼文" in capsys.readouterr().out
 
@@ -71,6 +81,7 @@ def test_fb_post_is_dispatched_right_after_sealing_until_the_draft_exists(episod
 def test_fb_post_is_listed_with_the_rest_once_the_miners_have_run(episode, capsys, monkeypatch):
     module, root = episode
     monkeypatch.setattr(module, "_candidates", lambda hl: {"long": 3, "short": 3})
+    _set_title(root)
 
     module.report(root)
     out = capsys.readouterr().out

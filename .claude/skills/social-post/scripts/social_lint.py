@@ -1,13 +1,13 @@
 """social_lint.py — 社群貼文（FB／IG）機械檢查。
 
-門檻**全部來自** `data/brook/style-profiles-fable5/13-genre-social-post.md` 的
-實測數字，不是我訂的。禁用詞黑名單直接 import 側寫自己的 `verify_quotes.ZEROS`，
-不在這裡重抄一份（抄了就會漂）。
+門檻來自 `data/brook/style-profiles-fable5/13-genre-social-post.md` 的實測數字，只有
+字數與段數不設下限：重點講完就好，不為了湊長度加細節（修修 2026-12-23）。
+禁用詞黑名單直接 import 側寫自己的 `verify_quotes.ZEROS`，不在這裡重抄一份（抄了就會漂）。
 
 這一層只擋機械可查的東西——版式、字數、禁用詞、markdown 殘留、引號有沒有回檔，
 以及兩個看得出來的敘事訊號：全篇有沒有「我」、有沒有在重播對話。
-「這篇通不通、有沒有一句話、有沒有用到沒交代的事」擋不了，那是 SKILL.md〈檢查〉
-另外三道（出處、連貫讀者、逐段自查）的事。機械層過關不等於文章可用。
+「重點有沒有回答開頭那一題、原因有沒有講清楚」擋不了，那是 SKILL.md〈做法〉的事；
+話是不是他說的，看 SKILL.md〈出處〉。機械層過關不等於文章可用。
 
 用法：
     python social_lint.py <post.md> --platform fb  [--source <transcript_prose.md>] [--source ...]
@@ -33,8 +33,8 @@ ZWSP = "​"
 CJK = re.compile(r"[一-鿿]")
 
 # --- 側寫實測值（13-genre-social-post.md）--------------------------------
-CHARS_MIN, CHARS_MAX = 877, 1326  # §7e 區間；目標 1,100±200
-PARAS_MIN, PARAS_MAX = 19, 30  # §7a 實測 19/22/24/29/30（生成規則寫 20–30，但 19 是真樣本）
+CHARS_MAX = 1326  # §7e 最長的一篇
+PARAS_MAX = 30  # §7a 實測 19/22/24/29/30
 PARA_CHARS_MAX = 85  # §7a 單段上限
 ONE_SENTENCE_RATIO = 0.60  # §7a 實測 73% 一段一句，留餘裕
 EMOJI_ALLOWED = set("🤣😓☺️")  # §9.1 白名單，全語料只用這三個
@@ -44,8 +44,8 @@ IG_FOLD_CHARS = 125  # IG caption「⋯更多」截斷點
 
 # --- 小標（2026-12-20 修修選定「▍」）------------------------------------------
 # FB 不顯示粗體，小標只能靠「自己一段、前面一個符號」來認。五篇真貼文沒有小標，
-# §7a 的段數區間量的是內文，所以小標不算進段數。
-# 小標是一個重點的主張（一句話），跟 Carousel 的 point headline 是同一個東西；
+# §7a 的段數量的是內文，所以小標不算進段數。
+# 小標一句話講完一個重點，跟 Carousel 的 point headline 是同一個東西；
 # 現有兩集 Carousel 的 point headline 是 14–21 個中文字，上限照它訂。
 HEADING_MARK = "▍"
 HEADING_CHARS_MAX = 22
@@ -56,7 +56,7 @@ HEADINGS_MAX = 6
 # 只有開頭的關係與他問的問題，本來就比他的五篇真貼文（4.97–24.0／千字，裡面多半是他
 # 自己的感想與課程推薦）少；拿真貼文的密度當下限，會催人把他的意見塞回去。
 # 8 個中文字以上的「」：1 / 5 / 1 / 0 / 1。這個數包含書名與概念詞（機械層分不出來），
-# 所以門檻放在真語料的最大值：只擋「引句串成摘要」，整句引句兩句的上限由 SKILL.md 管。
+# 所以門檻放在真語料的最大值：只擋「引句串成摘要」。
 LONG_QUOTES_MAX = 5
 # 逐輪重播對話時會出現的句型：標出「現場誰接誰的話」。不是窮舉，只是粗訊號。
 # 五篇真貼文 0 處；逐輪重播的那一版 4 處。
@@ -148,10 +148,10 @@ def check(
 
     # --- 篇幅與版式（§7a / §7e）---
     if platform == "fb":
-        if not CHARS_MIN <= chars <= CHARS_MAX:
-            fail(f"中文字數 {chars} 不在 {CHARS_MIN}–{CHARS_MAX}（目標 1,100±200）")
-        if not PARAS_MIN <= len(paras) <= PARAS_MAX:
-            fail(f"段落數 {len(paras)} 不在 {PARAS_MIN}–{PARAS_MAX}")
+        if chars > CHARS_MAX:
+            fail(f"中文字數 {chars} 超過 {CHARS_MAX}")
+        if len(paras) > PARAS_MAX:
+            fail(f"段落數 {len(paras)} 超過 {PARAS_MAX}")
         if ZWSP not in text:
             fail("沒有用 U+200B 分段 — §7a：段間永遠不是空行，是單獨一行零寬空格")
         # 真正的空行 = 原文裡就是空的行。U+200B 那行**不算**空行，它是分段符——
@@ -220,7 +220,7 @@ def check(
     if re.search(f"[{''.join(EMOJI_ALLOWED)}]{{2,}}", text):
         fail("連續兩個 emoji（§9.1 零連續）")
 
-    # --- 人稱與敘事距離（SKILL.md〈這篇貼文是什麼〉第 2 條、第 4 步「轉述，不重播」）---
+    # --- 人稱與敘事距離（SKILL.md〈句子〉）---
     if platform == "fb" and chars:
         outside = re.sub(r"「[^」]*」", "", text)
         if not re.search(r"我(?!們)", outside):

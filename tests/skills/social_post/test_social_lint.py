@@ -1,4 +1,4 @@
-"""social_lint.py 的人稱與敘事距離檢查（SKILL.md〈這篇貼文是什麼〉第 1、3 條）。
+"""social_lint.py 的人稱、敘事距離、長度與小標檢查（SKILL.md〈格式〉〈句子〉）。
 
 禁用詞黑名單來自 gitignored 的風格側寫，CI 上沒有——這裡把它換成空清單，
 只測這支自己的規則。
@@ -119,6 +119,17 @@ def test_long_quote_may_come_from_any_source(tmp_path):
 
     assert quote_fails(str(transcript))
     assert not quote_fails([str(transcript), str(narration)])
+
+
+def test_a_short_post_is_not_padded():
+    """修修 2026-12-23：重點講完就好，不設字數與段數下限。"""
+    fails = _messages(_post(_filler(12, FIRST_PERSON)), "FAIL")
+    assert not any("字數" in m or "段落數" in m for m in fails)
+
+
+def test_a_post_longer_than_his_longest_fails():
+    text = _post(_filler(30, FIRST_PERSON + "所以我們又多聊了一些他在這段時間裡遇到的事情。"))
+    assert any("中文字數" in m for m in _messages(text, "FAIL"))
 
 
 # --- 小標（▍）-------------------------------------------------------------

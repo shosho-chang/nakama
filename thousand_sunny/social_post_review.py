@@ -5,7 +5,7 @@
 - 草稿          ``<episode>/repurpose/fb.md``（/social-post 交付；這頁存檔也寫這裡）
 - 交稿快照      ``<episode>/repurpose/.baseline/fb.md``（/social-post 每次交付時留的；
                 修修第一次在這頁存檔時如果還沒有，就把改之前那一版補存進去）
-- 方向          ``<episode>/social_brief.md``（/social-brief 產出，唯讀）
+- 方向          ``<episode>/social_brief.md``（/social-post 產出，唯讀）
 - 定稿          ``<episode>/repurpose/.final/fb.md``（修修在這頁按「定稿」或標記已發布時
                 存的那一版；IG Carousel 只從這一版做——修修 2026-12-20「Carousel 就等我
                 看過貼文再做」）

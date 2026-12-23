@@ -931,11 +931,13 @@ Resolve 讀 Master timeline，不改任何東西，但 Resolve 一次只能做�
 （封存後、`publish_prep --cut full` 的前或後），不要丟給背景 subagent。短片線也要這份檔，建一次
 兩邊都用；已經有就跳過。
 
-**節目敘述一落檔就派一個背景 subagent**，不碰 Resolve、不碰 GPU，跟第二批與精華開採平行：
+**完整節目的標題定了（`final/title-full.txt` 出現）就派一個背景 subagent**，不碰 Resolve、不碰 GPU，
+跟精華開採平行：
 
 1. `scripts/run_transcript_prose.py "<episode>" --guest <來賓>` 產 `transcript_prose.md`（已經有就跳過）。
-2. `/social-brief`：讀片頭講稿定主軸、整理他在節目裡講的話，寫 `social_brief.md`。
-3. `/social-post`：寫稿、五道檢查、寫進 `repurpose/fb.md`。
+2. `/social-post`：從定方向一路做到 `repurpose/fb.md` 與 `social_brief.md`，方法都在那份手冊裡。
+
+等標題，是因為貼文的方向和第一行都是他定的那個標題；講稿寫完到標題定案通常不到兩小時。
 
 **全程不問他**：不問主軸、不問要不要看草稿。做到貼文出現在 `/bridge/social-post/<集數資料夾名>`
 為止，集數頁「FB 宣傳貼文」那一列會變成輪到他。他在那一頁讀完、改完、填 EP 編號按「定稿」，carousel 就由 Bridge 在背景開工
@@ -1162,8 +1164,8 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  ├─ [序列·Resolve·唯讀] build_conform_map.py ⇒ editorial-master\v1\conform-map.v1.json
  │     逐字稿與短片線都要它；封存後就建，已經有就跳過
  │
- ├─【description 落檔就派·平行】FB 宣傳貼文 —— 一路跑到審核頁，中間不要停下來問
- │     run_transcript_prose → social-brief（主軸從片頭講稿取）→ social-post（五道檢查）
+ ├─【標題定了就派·平行】FB 宣傳貼文 —— 一路跑到審核頁，中間不要停下來問
+ │     run_transcript_prose → social-post（方向從他定的標題與片頭講稿取）
  │     ⇒ 到 `/bridge/social-post/<集數資料夾名>` **為止**；主軸、要發哪幾張圖，他在那一頁看和選
  │     ■ 他在那一頁按「定稿」→ carousel（`skills/ig-cards/SKILL.md`，從 `repurpose/.final/fb.md` 做）
  │       他按定稿＝Bridge 背景開工（ig_cards_autostart），session 不派；Bridge 沒做成，
