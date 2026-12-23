@@ -15,8 +15,8 @@ _Avoid_: Carousel copy、文案模板
 _Avoid_: Template copy、placeholder replacement、IGRenderer output
 
 **Carousel Editorial Direction**:
-選填的 `social_brief.md`，用來約束 **Podcast Carousel Copy Spec** 的內容取捨與編排方向；缺少時 Copy Skill 必須能從乾淨逐字稿自行建立 **Episode Highlight Arc**。
-_Avoid_: Required brief、template theme
+修修定稿的 FB 貼文 `repurpose/.final/fb.md`，決定 **Podcast Carousel Copy Spec** 的問題、重點與順序；`social_brief.md`「不要碰」的不上卡。沒有貼文直接呼叫 Copy Skill 時，才從乾淨逐字稿自行建立 **Episode Highlight Arc**。
+_Avoid_: template theme
 
 **Transcript Evidence**:
 支撐一段 carousel 文案的乾淨逐字稿原文與定位資訊，完整保存且不因版面需求而改寫。
@@ -44,8 +44,8 @@ _Avoid_: Generic copy score、platform compliance check
 _Avoid_: Brand safety review、Legal approval、majority vote、verbatim-only enforcement
 
 **Episode Highlight Arc**:
-一份 Podcast Carousel 對整集訪談中多個吸引人重點的編排，不限於單一主題，也不要求逐段摘要全部內容。
-_Avoid_: Single-topic post、exhaustive transcript summary
+一份 Podcast Carousel 的編排：一個讀者會問的問題，加上幾個回答它的重點，跟定稿的 FB 貼文相同；不摘要整集。
+_Avoid_: exhaustive transcript summary
 
 **Channel-native Asset**:
 為特定 channel 的受眾、閱讀節奏與語言重新組織後，可以脫離原始媒介獨立成立並發布的內容資產。
@@ -119,13 +119,13 @@ _Avoid_: Second authoring source、mutable latest template、untracked template 
 - **Podcast Carousel Flow** 只負責 Podcast Carousel；書本、身心健康與其他 Social Post 不在 v1 共用同一模板或 schema，待此 flow 跑順後再 fork。
 - **Podcast Carousel Flow** 的所有產物寫入 episode-local **Podcast Carousel Package**；它是 `packaging/` 的 sibling，不是其子資料夾。
 - **Podcast Carousel Package** 可以讀取 `packaging/cutouts/` 等製作素材，但 `packaging/` 只保存支援製作的封面、cutout 等素材，不擁有可獨立發布的 Carousel asset。
-- 乾淨逐字稿是 **Podcast Carousel Copy Spec** 的必要輸入；**Carousel Editorial Direction** 是選填輸入。
+- 乾淨逐字稿是 **Podcast Carousel Copy Spec** 的必要輸入，也是唯一的證據來源；正式流程另外需要 **Carousel Editorial Direction**（定稿的貼文）。
 - 有 **Carousel Editorial Direction** 時 Copy Skill 必須遵守其內容取捨與編排方向；沒有時 Copy Skill 自行建立 **Episode Highlight Arc**，不能因此停止。
-- 一份 **Podcast Carousel Copy Spec** 表達一條 **Episode Highlight Arc**，可以涵蓋訪談中的多個主要主題。
+- 一份 **Podcast Carousel Copy Spec** 表達一條 **Episode Highlight Arc**。
 - Podcast Carousel 是 IG context 裡的 **Channel-native Asset**；它不是依逐字稿順序排列的摘要，也不只是 Podcast 宣傳附圖。
 - 封面、Hook、內容重點與 CTA 使用 **Social Editorial Voice**；來賓金句保留來賓聲音並清楚標示歸屬。若內容頁需要使用主持人或來賓的第一人稱觀點，必須標示說話者並連回 **Transcript Evidence**。
 - 一份 **Podcast Carousel Copy Spec** 包含一個封面、一個主要 Hook、一個以上有序內容重點、一個來賓金句與一個 CTA；v1 不接受第二個 Hook 或 Re-hook。
-- 內容重點數量由 **Episode Highlight Arc** 的實際內容完整度決定；4 點或 6 點只是常見案例，不是 schema、template 或 editorial hard limit。不得為了湊數加入弱點，也不得為了壓頁數刪除足以代表整集的重要主題。
+- 內容重點跟定稿的貼文一樣多，一個小標一張，最多 6 張（全份 10 頁）。不得為了湊數加入貼文沒有的重點。
 - **Content Sequence** 保存每張中段內容重點的順序；不得用第二個 Hook、Re-hook 或裝飾性 divider 打斷序列。
 - 主要 Hook 使用 **Hook Copy**，並為後續所有 points 建立清楚一致的 episode payoff；renderer 只負責 fit 與視覺套用，不替 Copy Skill補寫欄位。
 - 一份 **Podcast Carousel Copy Spec** 最多 20 頁；超過 20 頁必須重新篩選內容。
@@ -171,5 +171,5 @@ _Avoid_: Second authoring source、mutable latest template、untracked template 
 ## Flagged ambiguities
 
 - 舊程式使用 `IGRenderer` 同時指涉文案生成；本 context 將文案萃取稱為 **Podcast Carousel Copy Spec**，將生圖階段稱為 **Podcast Carousel Render**，避免兩者混淆。
-- 「一份 carousel 只講一個主軸」已否決；Podcast Carousel 應以單一 Hook 帶出整集訪談中多個吸引人重點，不使用 Re-hook 重整節奏。
+- Podcast Carousel 早期涵蓋整集的多個主題；2026-12-23 起跟定稿的 FB 貼文只回答同一個問題。不使用 Re-hook 重整節奏。
 - 舊 ADR-014 把 IG 放在 Blog／FB 同一個 RepurposeEngine fan-out；Podcast Carousel v1 已決定採獨立 **Podcast Carousel Flow**，不再以該 fan-out 作 canonical entrypoint。

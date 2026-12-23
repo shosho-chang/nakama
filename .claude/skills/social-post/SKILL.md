@@ -171,7 +171,8 @@ backup_angles: [<沒放進來的主題>, <沒放進來的主題>]
 frontmatter 的欄位名不要改，標籤裡不放半形冒號、逗號、方括號。
 
 到這裡為止。定稿、選圖、發布是修修在 `/bridge/social-post/<集數資料夾名>` 做的，不要動
-`repurpose/.final/`、`repurpose/images/`、`images.json`。他按下定稿，Bridge 就在背景做 IG 圖卡。
+`repurpose/.final/`、`repurpose/images/`、`images.json`。他按下定稿，Bridge 就在背景
+照這篇的問題和重點做 IG 圖卡，一個小標一張。
 
 ## 他說不對的時候
 

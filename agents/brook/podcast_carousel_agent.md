@@ -10,13 +10,13 @@
 
 ## 先讀
 1. `skills/ig-cards/references/writing.md`：圖卡文字怎麼寫，全部的寫法都在這一份
-2. 定稿貼文全文，再讀 `<<work>>/brief.md`（草稿 JSON 的規格，附整份帶 block ID 的逐字稿）
+2. 定稿貼文全文（問題和重點都照它），再讀 `<<work>>/brief.md`（草稿 JSON 的規格，附整份帶 block ID 的逐字稿）
 3. `<<episode>>/social_brief.md` 若存在，裡面「⛔ 不要碰」那張表的東西不上卡
 
 讀完這些就動手寫。`agents/`、`scripts/`、`shared/` 的程式碼不用讀，寫錯了指令會把原因印出來。
 
 ## 步驟
-1. 照 writing.md 的〈做法〉整理重點，寫成草稿 `<<work>>/draft.json`（格式見 brief.md 的「輸出」）。
+1. 照 writing.md 的〈做法〉把貼文濃縮成卡片，寫成草稿 `<<work>>/draft.json`（格式見 brief.md 的「輸出」）。
    每一頁的 evidence_ids 只能用逐字稿裡真的有的 block ID；貼文的佔位字（`EP??`、`【連結待補】`）不能上卡。
 2. 來賓頭銜（封面上名字底下那一行）照定稿貼文介紹來賓的寫法；貼文沒有，才用逐字稿裡對來賓的
    原話介紹。不能自己想，找不到就停（寫 blocked.md）。

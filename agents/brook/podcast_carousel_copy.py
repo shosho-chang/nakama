@@ -280,8 +280,8 @@ def _build_prompt(
     return f"""你是《張修修的不正常人類研究所》的資深社群經理。
 
 ## 任務
-根據完整訪談產生一份、且只有一份 Podcast IG Carousel 主版本。這是可獨立發布的
-channel-native asset，不是逐字稿摘要，也不是把模板 placeholder 換字。
+根據下面的 Editorial direction 與完整訪談，產生一份、且只有一份 Podcast IG Carousel
+主版本。這是可獨立發布的 channel-native asset，不是逐字稿摘要，也不是把模板 placeholder 換字。
 
 ## Episode
 - EP{episode.number}
@@ -295,8 +295,9 @@ channel-native asset，不是逐字稿摘要，也不是把模板 placeholder �
 ## 硬規則
 - 結構：cover → 一個 hook → ordered points → quote → cta。
 - 怎麼寫照 skills/ig-cards/references/writing.md：一張講一個重點，把原因講清楚。
-- 中段重點數量依這一集決定、不湊數；全份最多 10 頁（超過只能手動發），所以重點最多 6 張。
-- v1 不使用 Re-hook；開頭 Hook 之後直接依閱讀順序列出受眾會感興趣的 points。
+- Editorial direction 是定稿的 FB 貼文時，問題、重點與順序都照它，不加、不換。
+- 重點不湊數；全份最多 10 頁（超過只能手動發），所以重點最多 6 張。
+- v1 不使用 Re-hook；開頭 Hook 之後直接依順序列出 points。
 - 非引言頁用社群編輯聲音；不要假裝成主持人或來賓未說過的第一人稱。
 - 每頁 evidence_ids 只能填下方 transcript block ID；每個主張都要有 evidence。
 - emphasis 必須是同頁文案的完整原字串，每頁一處，而且不能用「不是／沒有／不會」這類否定詞開頭。
