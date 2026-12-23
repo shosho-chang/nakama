@@ -20,7 +20,7 @@
 
 | # | 決策 | 出處 |
 |---|---|---|
-| D1 | 錄影來源：Zoom 本機錄影，放在 `E:\Company\07_自由艦隊營運\recording\<YYYY-MM-DD HH.MM.SS 主題>\`（`video*.mp4`、`audio*.m4a`、`chat.txt`、`zoom-transcript.vtt`） | 修修原話；資料夾實測 |
+| D1 | 錄影來源：Zoom 本機錄影，放在 `E:\Zoom recording\<YYYY-MM-DD HH.MM.SS 主題>\`（`video*.mp4`、`audio*.m4a`、`chat.txt`、`zoom-transcript.vtt`） | 修修原話；資料夾實測 |
 | D2 | 上課程的是**整場直播**（不是只上中段第二機位） | 修修原話 |
 | D3 | 每場直播在既有「直播錄影」課程（slug `recording`，space 21）**新增一課** | 修修原話＋`fleet_gamification_stack.md:103` |
 | D4 | 校對參考：投影片或書稿；另要**維護一份專有名詞表**，包含會員名字 | 修修原話 |
@@ -110,7 +110,7 @@ podcast 流程的前提（`.claude/skills/podcast-pipeline/SKILL.md` 的「Stand
 
 ## 專有名詞表
 
-- **位置**：`E:\Company\07_自由艦隊營運\recording\術語表.md`，跟會議紀錄共用同一份。
+- **位置**：`E:\Zoom recording\術語表.md`，跟會議紀錄共用同一份。
   理由：同一批人名（修修、曉宣、會員）兩邊都會用到，一份比較好維護。會員名字是個資，**不進任何 git repo**。
 - **會員名字的來源**：每場直播的 `chat.txt` 發言者，加上社群站的會員名單（待查證：用哪個欄位、要不要只收有參加直播的人）。
 - **維護方式**：每場直播跑完，把新出現的人名、校對時改過的專有名詞追加成新的一列，送修修過目時一併列出新增了哪些。
