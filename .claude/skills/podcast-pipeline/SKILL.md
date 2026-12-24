@@ -1171,7 +1171,7 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  │       發 IG 的文案也一起寫好（`references/caption.md`），圖卡的發布頁會帶入
  │       他按定稿＝Bridge 背景開工（ig_cards_autostart），session 不派；Bridge 沒做成，
        fan-out 清單才會列出 carousel，那時由 session 接手
- │     ■ 完整節目公開後、他發貼文之前：設這一集的 Meta 自動私訊（見〈留言轉私訊〉）
+ │     ■ 完整節目傳上 YouTube、貼文有關鍵字之後：設這一集的 Meta 自動私訊（見〈留言轉私訊〉）
  │
  ├─ [第二批·序列·Resolve] publish_prep.py --cut full
  │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）
@@ -1430,12 +1430,11 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\youtube_publish_reconcile.py --epi
 在標題與封面頁選好、按「用這組標題和封面」記下，再按「把新⋯換到 YouTube」（先確認），
 描述與公開設定不動。agent 不自己按這顆。
 
-### 留言轉私訊（每一集，完整節目公開之後自己設好）
+### 留言轉私訊（每一集，完整節目傳上 YouTube 之後自己設好）
 
 貼文結尾請讀者留言一個關鍵字，Meta 內建的「Comment to message」就把節目連結傳給他（修修 2026-12-24：
-「每集都加」「YouTube 完整影片公開之後，你就要自動去做這件事情」）。**不問他、不等他說「打開」**：
-排程任務 `podcast-comment-dm` 一天跑幾次，用 `scripts/comment_dm.py due` 找出該設的集數，進 Meta 後台設好、
-打開、記下來。手上剛好在做這一集、影片也公開了，就直接做，不用等排程。步驟在
+「每集都加」「你就要自動去做這件事情」）。**不問他、不等他說「打開」、不等影片公開**：上傳一完成就有連結，
+貼文也有關鍵字了就設。用 `scripts/comment_dm.py due` 找出該設的集數，進 Meta 後台設好、打開、記下來。步驟在
 [references/comment-dm.md](references/comment-dm.md)。
 
 登入由他自己來，密碼和驗證碼都不碰；登入過期時記下原因、請他登入一次。貼文先發、這一組還沒開，讀者留了言會

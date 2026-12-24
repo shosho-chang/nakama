@@ -30,29 +30,29 @@ def episode(tmp_path: Path) -> Path:
     return folder
 
 
-def _due(episode: Path, public: set[str] = frozenset({VIDEO})) -> list[dm.Setup]:
-    return dm.due(episode.parent, {EP: VIDEO, "20990101 不存在": "x"}, lambda _ids: set(public))
+def _due(episode: Path) -> list[dm.Setup]:
+    return dm.due(episode.parent, {EP: VIDEO, "20990101 不存在": "x"})
 
 
-def test_a_public_episode_with_a_keyword_is_due_with_everything_to_fill_in(episode):
+def test_an_uploaded_episode_with_a_keyword_is_due_with_everything_to_fill_in(episode):
     _post(episode)
     (setup,) = _due(episode)
     assert (setup.name, setup.keyword, setup.replaces) == ("EP137 傑克飛", "第二曲線", "")
     assert setup.message == f"謝謝你的留言！這是我跟傑克飛的完整節目： {dm.link_of(VIDEO)}"
 
 
-def test_nothing_to_do_until_public_and_a_keyword(episode):
+def test_nothing_to_do_until_there_is_a_video_and_a_keyword(episode):
     _post(episode)
-    assert _due(episode, public=set()) == []
+    assert dm.due(episode.parent, {}) == []
     _post(episode, keyword="")
     assert _due(episode) == []
 
 
-def test_youtube_is_not_asked_when_no_episode_needs_it(episode):
-    def ask(_ids):
-        raise AssertionError("不用問 YouTube")
-
-    assert dm.due(episode.parent, {EP: VIDEO}, ask) == []
+def test_a_video_uploaded_again_changes_the_link_of_the_same_one(episode):
+    _post(episode)
+    dm.record_on(episode, _due(episode)[0])
+    (again,) = dm.due(episode.parent, {EP: "newVideo"})
+    assert (again.link, again.replaces) == (dm.link_of("newVideo"), "EP137 傑克飛")
 
 
 def test_draft_is_enough_and_a_changed_keyword_edits_the_same_one(episode):
@@ -84,7 +84,6 @@ def test_a_problem_stays_due_and_is_said_before_posting(episode):
 def test_command_line_records_only_real_episodes(episode, monkeypatch, capsys):
     monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(episode.parent))
     monkeypatch.setattr(cli, "_videos", lambda: {EP: VIDEO})
-    monkeypatch.setattr(cli, "_public", lambda ids: set(ids))
     _post(episode)
     assert cli.main(["due"]) == 0 and '"EP137 傑克飛"' in capsys.readouterr().out
     assert cli.main(["done", "../別的"]) == 1

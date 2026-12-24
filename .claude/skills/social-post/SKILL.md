@@ -201,7 +201,7 @@ frontmatter 的欄位名不要改，標籤裡不放半形冒號、逗號、方�
 到這裡為止。定稿、選圖、發布是修修在 `/bridge/social-post/<集數資料夾名>` 做的，不要動
 `repurpose/.final/`、`repurpose/images/`、`images.json`。他按下定稿，Bridge 就在背景
 照這篇的重點和「方向」那一題做 IG 圖卡，一個小標一張，最後一張也請讀者留言同一個關鍵字。
-Meta 那邊的自動私訊在完整節目公開之後才設，見 podcast-pipeline〈留言轉私訊〉。
+Meta 那邊的自動私訊在完整節目傳上 YouTube 之後設，見 podcast-pipeline〈留言轉私訊〉。
 
 ## 他說不對的時候
 

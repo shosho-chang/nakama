@@ -4,7 +4,7 @@
     python scripts/comment_dm.py done "<集數資料夾名>"      # Meta 後台確認是開的之後
     python scripts/comment_dm.py problem "<集數資料夾名>" --why "Meta 的登入過期了"
 
-``due`` 讀 state.db 裡完整節目的影片編號，再直接問 YouTube 公開了沒（只讀），不等 Bridge 確認。
+``due`` 唯讀 state.db 裡完整節目的影片編號：上傳一完成就有，不用等影片公開。
 步驟在 ``.claude/skills/podcast-pipeline/references/comment-dm.md``。
 """
 
@@ -15,7 +15,6 @@ import json
 import os
 import sqlite3
 import sys
-from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
 
@@ -41,20 +40,6 @@ def _videos() -> dict[str, str]:
     return {episode: str(video_id) for episode, video_id in rows}
 
 
-def _public(video_ids: Iterable[str]) -> set[str]:
-    from thousand_sunny.youtube_status import load_service
-
-    ids = list(video_ids)
-    service, public = load_service(), set()
-    for start in range(0, len(ids), 50):
-        batch = ",".join(ids[start : start + 50])
-        response = service.videos().list(part="status", id=batch).execute()
-        for item in response.get("items") or []:
-            if (item.get("status") or {}).get("privacyStatus") == "public":
-                public.add(str(item["id"]))
-    return public
-
-
 def _root() -> Path:
     value = os.environ.get("PODCAST_EPISODES_ROOT", "").strip()
     if not value:
@@ -77,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     load_config()
     root = _root()
     if args.command == "due":
-        found = comment_dm.due(root, _videos(), _public)
+        found = comment_dm.due(root, _videos())
         print(json.dumps([asdict(s) for s in found], ensure_ascii=False, indent=2))
         return 0
     folder = root / args.episode

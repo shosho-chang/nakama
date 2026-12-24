@@ -4,7 +4,8 @@
 （內建的 Comment to message），由 Claude 桌面版的排程任務進瀏覽器做，步驟在
 ``.claude/skills/podcast-pipeline/references/comment-dm.md``；這裡只判斷與記錄：
 
-- 該設：貼文有留言關鍵字、完整節目在 YouTube 公開了、這個關鍵字配這支影片還沒設過
+- 該設：完整節目傳到 YouTube 了（一傳完就有連結，不用等公開）、貼文有留言關鍵字、
+  這個關鍵字配這支影片還沒設過
 - 紀錄：``<集數>/repurpose/.comment-dm.json``，發布頁的確認視窗也讀它
 """
 
@@ -12,7 +13,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -84,19 +84,14 @@ def plan(episode_dir: Path, video_id: str) -> Optional[Setup]:
     )
 
 
-def due(
-    root: Path,
-    videos: dict[str, str],
-    is_public: Callable[[Iterable[str]], set[str]],
-) -> list[Setup]:
+def due(root: Path, videos: dict[str, str]) -> list[Setup]:
     """現在該設的，舊到新。``videos``：集數資料夾名 → 完整節目的 YouTube 影片編號。"""
-    found = {
-        name: setup
-        for name in sorted(videos)
-        if (Path(root) / name).is_dir() and (setup := plan(Path(root) / name, videos[name]))
-    }
-    public = is_public([videos[name] for name in found]) if found else set()
-    return [setup for name, setup in found.items() if videos[name] in public]
+    found = []
+    for name in sorted(videos):
+        folder = Path(root) / name
+        if folder.is_dir() and (setup := plan(folder, videos[name])):
+            found.append(setup)
+    return found
 
 
 def _save(episode_dir: Path, value: dict[str, Any]) -> None:
