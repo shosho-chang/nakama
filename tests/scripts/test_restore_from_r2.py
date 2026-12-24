@@ -225,6 +225,22 @@ def test_apply_preserves_pre_existing_target(tmp_path):
     assert ".pre-restore.20260425_143000" in backup.name
 
 
+def test_apply_keeps_owner_and_mode_of_replaced_db(tmp_path, monkeypatch):
+    """cake.db belongs to the `cake` user; a root-owned copy would break its writes."""
+    target = tmp_path / "cake.db"
+    target.write_bytes(b"old content")
+    prev = target.stat()
+    restored = tmp_path / "restored.db"
+    restored.write_bytes(b"new content")
+    chowned = []
+    monkeypatch.setattr(restore.os, "chown", lambda *a: chowned.append(a), raising=False)
+
+    restore.apply_to_target(restored, target, datetime(2026, 4, 25, 14, 30, 0))
+
+    assert chowned == [(target, prev.st_uid, prev.st_gid)]
+    assert target.stat().st_mode == prev.st_mode
+
+
 def test_apply_with_no_pre_existing_target(tmp_path):
     target = tmp_path / "data" / "state.db"  # parent doesn't exist yet
     restored = tmp_path / "restored.db"

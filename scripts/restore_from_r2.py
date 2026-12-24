@@ -44,6 +44,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from shared.backup_targets import BACKUP_STEMS, source_path
 from shared.config import load_config
 from shared.log import get_logger
 from shared.r2_client import R2Client, R2Object, R2Unavailable
@@ -51,7 +52,7 @@ from shared.sqlite_integrity import verify_db
 
 logger = get_logger("nakama.restore")
 
-_VALID_DBS = ("state", "nakama")
+_VALID_DBS = BACKUP_STEMS
 _DEFAULT_TARGET_DIR = Path(os.environ.get("NAKAMA_DATA_DIR", "/home/nakama/data"))
 
 
@@ -138,7 +139,9 @@ def fetch_to_temp(client: R2Client, snap: R2Object, work_dir: Path) -> Path:
 
 def apply_to_target(restored: Path, target: Path, taipei_now: datetime) -> Path | None:
     """Move `restored` to `target`. Pre-existing `target` is preserved as
-    `<target>.pre-restore.<YYYYMMDD_HHMMSS>` (Asia/Taipei timestamp).
+    `<target>.pre-restore.<YYYYMMDD_HHMMSS>` (Asia/Taipei timestamp), and its owner
+    and mode carry over: cake.db belongs to the `cake` user, and a root-owned copy
+    would leave that service unable to write.
 
     Returns path of the pre-restore backup, or None if target didn't exist.
     """
@@ -150,6 +153,10 @@ def apply_to_target(restored: Path, target: Path, taipei_now: datetime) -> Path 
 
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(restored), str(target))
+    if backup_path is not None and hasattr(os, "chown"):
+        prev = backup_path.stat()
+        os.chown(target, prev.st_uid, prev.st_gid)
+        target.chmod(prev.st_mode & 0o777)
     logger.info("restored target=%s size=%d", target, target.stat().st_size)
     return backup_path
 
@@ -170,7 +177,7 @@ def cmd_list(args: argparse.Namespace, client: R2Client) -> int:
 
 def cmd_restore(args: argparse.Namespace, client: R2Client) -> int:
     snap = find_snapshot(client, args.db, args.date)
-    target = Path(args.target) if args.target else _DEFAULT_TARGET_DIR / f"{args.db}.db"
+    target = Path(args.target) if args.target else source_path(args.db, _DEFAULT_TARGET_DIR)
     taipei_now = datetime.now(ZoneInfo("Asia/Taipei"))
 
     if target.exists() and not args.apply:
@@ -251,7 +258,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_restore.add_argument("--date", help="YYYY-MM-DD; default = latest available")
     p_restore.add_argument(
         "--target",
-        help=f"override target path (default: {_DEFAULT_TARGET_DIR}/<db>.db)",
+        help="override target path (default: the live DB, see shared/backup_targets.py)",
     )
     p_restore.add_argument(
         "--apply",
