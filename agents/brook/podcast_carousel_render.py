@@ -202,7 +202,7 @@ _EDITOR_PATCH_SCRIPT = r"""
 # 只剩「來？」「裡」；代理以前靠改字來避開，改了字又得再查一次出處（2026-12-22 傑克飛副本
 # 多跑了兩輪）。封面、開場、重點的大字由 breakHeadline 整句一起排，封面重點框自成一行；
 # 金句每行差不多長。只加換行標記，textContent 不變；修修在編輯器調過的（fitLocked）照他的
-# 寬度，不處理。
+# 位置、寬度與字級，一樣不拆詞，只有他自己排過行（lines）的才完全不處理。
 _WORD_WRAP_SCRIPT = r"""
   const wordWrapRegions=[
     "cover.headline","hook.question","point.headline","quote.text","cta.episode_topic"
@@ -418,9 +418,27 @@ _WORD_WRAP_SCRIPT = r"""
     const line=canvas.querySelector(".search");
     if(line&&page.comment_keyword)line.textContent=`留言「${page.comment_keyword}」，我把節目連結傳給你`;
   };
+  // 他拉過的文字要停在他放的位置：行高、斷行、旁邊文字的字級都會讓置中的區塊移動，
+  // 排完再對齊一次（2026-12-24 傑克飛第 8 張高了 5px）
+  const placeEdited=()=>{
+    for(const item of activeEditorPatch.filter(entry=>entry.page_id===page.page_id)){
+      const node=canvas.querySelector(`[data-fit-region="${item.role}.${item.region}"]`);
+      if(node?.dataset.fitLocked!=="true")continue;
+      node.style.transform="none";
+      const rect=node.getBoundingClientRect();
+      node.style.transform=
+        `translate(${item.values.x_px-rect.left}px,${item.values.y_px-rect.top}px)`;
+    }
+  };
   const wrapByWord=(item)=>{
+    const locked=item.node.dataset.fitLocked==="true";
+    if(locked)item.node.style.lineHeight=String(item.lineHeight);
+    wrapWords(item,locked);
+    if(locked)placeEdited();
+  };
+  const wrapWords=(item,locked)=>{
     const node=item.node;
-    if(node.dataset.fitLocked==="true")return;
+    if(locked&&(node.querySelector("br")||!wordWrapRegions.includes(item.region)))return;
     if(["point.body","hook.bridge"].includes(item.region)&&node.childElementCount){
       // 分了段就用掉大字底下剩的高度，字才不會為了分段變小；大字先排，這時高度已經定了
       const box=node.parentElement,gap=parseFloat(getComputedStyle(box).rowGap)||0;
@@ -434,7 +452,7 @@ _WORD_WRAP_SCRIPT = r"""
       return;
     }
     if(item.region==="point.body"||item.region==="hook.bridge"){keepTail(node);return}
-    if(headlineRegions.includes(item.region)&&Intl.Segmenter&&breakHeadline(item))return;
+    if(!locked&&headlineRegions.includes(item.region)&&Intl.Segmenter&&breakHeadline(item))return;
     if(!wordWrapRegions.includes(item.region)||!Intl.Segmenter)return;
     node.style.wordBreak="keep-all";
     if(item.region!=="cover.headline")node.style.textWrap="balance";
@@ -584,6 +602,7 @@ _EDITOR_PROTECTED_SCRIPT = r"""
 """
 
 _LAYOUT_PROLOGUE = "splitBody();splitPromise();askForComment();"
+_CHECKS_START = "const overlap=(a,b,gap=0)=>"
 _LAYOUT_BLOCK_RE = re.compile(
     r"\n  const wordWrapRegions=\[.*?\n  const fit=window\.__carouselRefit=\(\)=>\{"
     r"[^{}]*?window\.applyEditorPatch\?\.\(\);",
@@ -619,6 +638,13 @@ def _with_canvas(rendered: str) -> str:
     return rendered.replace(marker, _CANVAS_STYLE + marker, 1)
 
 
+def _with_edited_places(rendered: str) -> str:
+    """全部排完、開始檢查之前，把他拉過的文字放回他選的位置；加過的不會加第二次。"""
+
+    placed = f"placeEdited();{_CHECKS_START}"
+    return rendered if placed in rendered else rendered.replace(_CHECKS_START, placed, 1)
+
+
 def with_current_layout(render_input: str) -> str:
     """審核頁的預覽換成現在的尺寸與排版程式，跟送出之後出的圖一樣。
 
@@ -631,7 +657,8 @@ def with_current_layout(render_input: str) -> str:
         f"{_WORD_WRAP_SCRIPT}{_BUBBLE_FIT_SCRIPT}\n  const fit=window.__carouselRefit=()=>{{"
         f"{_LAYOUT_PROLOGUE}window.applyEditorPatch?.();"
     )
-    return _with_canvas(_LAYOUT_BLOCK_RE.sub(lambda _: current, render_input, count=1))
+    rendered, replaced = _LAYOUT_BLOCK_RE.subn(lambda _: current, render_input, count=1)
+    return _with_canvas(_with_edited_places(rendered) if replaced else rendered)
 
 
 def _write_render_input(
@@ -784,6 +811,7 @@ def _write_render_input(
             + "}}}",
             1,
         )
+        rendered = _with_edited_places(rendered)
     if "</head>" not in rendered:
         raise ValueError("render template must contain a closing head tag")
     rendered = rendered.replace("</head>", f"{_layout_override_markup(spec)}</head>", 1)

@@ -601,6 +601,62 @@ def test_quote_a_words_stay_clear_of_the_bubble_outline(tmp_path: Path, text: st
     not CHROME.is_file() or not DESIGN_TEMPLATE.is_dir(),
     reason="system Chrome and local Design System required",
 )
+def test_moved_text_still_keeps_words_whole(tmp_path: Path):
+    """2026-12-24 傑克飛：金句拉過位置之後，「增長」被拆成兩行。"""
+    cutouts = tmp_path / "cutouts"
+    cutouts.mkdir()
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "guest.png")
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "host.png")
+    payload = _spec().model_dump(mode="json")
+    page = next(page for page in payload["pages"] if page["page_id"] == "quote")
+    page.update(
+        variant="A",
+        host_question=None,
+        host_question_evidence=[],
+        host_cutout=None,
+        text="一件事情如果只用「做做」的心態，那就是副業，可是如果用創業心態的話，"
+        "它就會是一個實打實可以持續增長的事業。",
+        emphasis="可以持續增長的事業",
+    )
+    payload["episode"]["number"] = 121
+    spec = PodcastCarouselCopySpecV1.model_validate(payload).model_copy(
+        update={
+            "layout_overrides": CarouselLayoutOverridesV1(
+                text_regions=[
+                    PageTextLayoutOverrideV1(
+                        page_id="quote",
+                        role="quote",
+                        region="text",
+                        values=TextLayoutOverrideV1(
+                            x_px=136, y_px=344, width_px=832, font_start_px=52
+                        ),
+                    )
+                ]
+            )
+        }
+    )
+    manifest = render_carousel(
+        spec=spec,
+        package_root=tmp_path / "moved-quote",
+        template_dir=DESIGN_TEMPLATE,
+        cutouts_dir=cutouts,
+        chrome=CHROME,
+    )
+    quote = next(page for page in manifest.pages if page.page_id == "quote")
+    assert quote.fit.status == "fit", quote.fit.notes
+    with Image.open(quote.image.path).convert("RGB") as image:
+        orange = [
+            any(r > 220 and 80 < g < 150 and b < 90 for r, g, b in row)
+            for row in ([image.getpixel((x, y)) for x in range(140, 960)] for y in range(300, 700))
+        ]
+    rows = sum(1 for before, now in zip([False, *orange], orange) if now and not before)
+    assert rows == 1, "重點字被拆成兩行"
+
+
+@pytest.mark.skipif(
+    not CHROME.is_file() or not DESIGN_TEMPLATE.is_dir(),
+    reason="system Chrome and local Design System required",
+)
 def test_title_never_ends_on_a_stray_word(tmp_path: Path):
     """2026-12-22 傑克飛副本：hook 最後一行只剩「來？」；代理要改字才避得開。"""
     cutouts = tmp_path / "cutouts"
