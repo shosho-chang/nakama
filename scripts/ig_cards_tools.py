@@ -34,7 +34,6 @@ from pydantic import ValidationError  # noqa: E402
 from agents.brook.podcast_carousel_agent import (  # noqa: E402
     FINAL_POST,
     HOST,
-    comment_keyword,
     ep_number,
     episode_title,
     guest_name,
@@ -52,6 +51,7 @@ from agents.brook.podcast_carousel_lint import (  # noqa: E402
 )
 from agents.brook.podcast_carousel_panel import PanelResult  # noqa: E402
 from agents.brook.podcast_carousel_review import build_panel, track  # noqa: E402
+from shared.comment_keyword import comment_keyword  # noqa: E402
 from shared.episode_transcript import resolve_transcript_srt  # noqa: E402
 from shared.schemas.podcast_carousel import (  # noqa: E402
     EpisodeMetadata,

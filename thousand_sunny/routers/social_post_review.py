@@ -45,6 +45,7 @@ from fastapi.responses import (
 from fastapi.templating import Jinja2Templates
 
 from agents.brook.podcast_carousel_agent import NotReady
+from shared.comment_keyword import comment_keyword
 from shared.config import get_vault_path
 from shared.log import get_logger
 from shared.markdown import render_markdown
@@ -415,6 +416,7 @@ def social_post_publish_preview(episode: str, nakama_auth: str | None = Cookie(N
     """確認視窗：會發到哪個粉專、幾個字、哪幾張圖。``reason`` 有字就是現在不能發。"""
     episode_dir = _api_dir(episode, nakama_auth)
     payload: dict = {"reason": "", "page": None, "images": [], "lead": "", "chars": 0, "sha": ""}
+    payload["keyword"] = ""
     try:
         text, images = fbp.check_ready(episode_dir, marked=_marked(episode_dir))
     except fbp.NotReady as error:
@@ -424,6 +426,7 @@ def social_post_publish_preview(episode: str, nakama_auth: str | None = Cookie(N
         sha=draft.sha,
         chars=draft.chars,
         lead=(spr.paragraphs(text) or [""])[0],
+        keyword=comment_keyword(text) or "",
         images=[{"id": i.id, "label": i.label, "v": i.version} for i in images],
     )
     job = fbp.state(episode_dir) or {}

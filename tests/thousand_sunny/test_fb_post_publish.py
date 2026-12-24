@@ -332,6 +332,12 @@ class TestPage:
         assert len(page.spawn.calls) == 1
         assert page.client.get(_url("/publish/state")).json()["status"] == "running"
 
+    def test_preview_names_the_keyword_readers_will_comment(self, page, episode):
+        assert page.client.get(_url("/publish/preview")).json()["keyword"] == ""
+        _write(episode / "repurpose" / "fb.md", TEXT + "在底下留言「第二曲線」，我把連結傳給你。\n")
+        spr.finalize(episode)
+        assert page.client.get(_url("/publish/preview")).json()["keyword"] == "第二曲線"
+
     def test_nothing_can_change_while_it_is_going_out(self, page, episode):
         page.client.post(_url("/publish"), data=_form())
         html = page.client.get(_url()).text

@@ -51,7 +51,6 @@ DEFAULT_TEMPLATE = Path(
     r"\templates\ig-carousel-episode"
 )
 _EP = re.compile(r"\bEP\s?(\d{1,4})\b")
-_COMMENT = re.compile(r"留言[^「」\n]{0,4}「([^「」\n]{1,12})」")
 _REVISION = re.compile(r"^r(\d{3,})$")
 _REVIEW_FILE = re.compile(r"^(review_[a-z_]+|recheck_\d+)\.json$")
 _AGENT_FILES = {"draft.json", "decisions.json", "blocked.md"}
@@ -74,12 +73,6 @@ def ep_number(post: str) -> Optional[int]:
     """定稿貼文裡的 EP 編號（他在定稿時填的，貼文開頭會變成 ``EP127``）。"""
     match = _EP.search(post)
     return int(match.group(1)) if match else None
-
-
-def comment_keyword(post: str) -> Optional[str]:
-    """貼文請讀者留言的關鍵字（「在底下留言「第二曲線」，我把連結傳給你」）；沒有就 None。"""
-    match = _COMMENT.search(post)
-    return match.group(1).strip() if match else None
 
 
 def guest_name(episode_dir: Path) -> str:

@@ -167,19 +167,6 @@ class TestSmallEditOfTheFinalPost:
         assert "## 上一版" not in self._text(episode, work)
 
 
-@pytest.mark.parametrize(
-    ("line", "keyword"),
-    [
-        ("想聽完整節目的話，在底下留言「第二曲線」，我把連結傳給你。", "第二曲線"),
-        ("留言關鍵字「斷捨離」我就傳給你", "斷捨離"),
-        ("很多人在底下留言說，他也想要「第二曲線」。", None),
-        ("他的「第二曲線」", None),
-    ],
-)
-def test_comment_keyword_comes_from_the_final_post(line, keyword):
-    assert agent.comment_keyword(f"EP127｜標題\n{line}\n") == keyword
-
-
 class TestPolicy:
     @pytest.fixture
     def policy(self, episode: Path, tmp_path: Path) -> agent.Policy:

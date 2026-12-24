@@ -193,3 +193,14 @@ def test_too_many_headings_fail():
 def test_heading_mark_is_not_used_inside_body():
     text = _post(_filler(23, FIRST_PERSON) + ["我覺得這一段▍很重要，所以我多講了一次。"])
     assert any("只放在小標" in m for m in _messages(text, "FAIL"))
+
+
+def test_the_post_must_ask_for_a_keyword_no_other_episode_uses(tmp_path):
+    mine, other = tmp_path / "20261225 乙", tmp_path / "20261218 甲"
+    for episode in (mine, other):
+        (episode / "repurpose").mkdir(parents=True)
+    line = "想聽完整節目的話，在底下留言「第二曲線」，我把連結傳給你。"
+    assert "沒有請讀者留言" in lint.check_keyword("我們下次見。", mine)[0][1]
+    assert lint.check_keyword(line, mine) == []
+    (other / "repurpose" / "fb.md").write_text(line, encoding="utf-8")
+    assert "20261218 甲" in lint.check_keyword(line, mine)[0][1]

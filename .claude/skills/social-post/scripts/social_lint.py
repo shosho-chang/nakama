@@ -11,11 +11,12 @@
 話是不是他說的，看 SKILL.md〈出處〉。機械層過關不等於文章可用。
 
 用法：
-    python social_lint.py <post.md> --platform fb  [--source <transcript_prose.md>] [--source ...]
+    python social_lint.py <post.md> --platform fb --episode <episode> [--source <來源>] ...
     python social_lint.py <post.md> --platform ig  [--source ...]
 
 `--source` 可以給不只一份：「」裡 8 個字以上的內容，要逐字出現在其中一份裡。
 FB 貼文給逐字稿與 `final/description-full.txt`（片頭片尾不在逐字稿主體裡）。
+`--episode` 給集數資料夾：查貼文有沒有請讀者留言關鍵字、有沒有跟別集撞到。
 exit 0 = 無 FAIL（WARN 不影響 exit code）。
 """
 
@@ -26,6 +27,10 @@ import importlib.util
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+
+from shared.comment_keyword import clashing_episode, comment_keyword  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
@@ -287,6 +292,19 @@ def check(
     return out
 
 
+def check_keyword(text: str, episode: Path) -> list[tuple[str, str]]:
+    """結尾請讀者留言的關鍵字：要有，而且不能跟別集撞到（SKILL.md〈格式〉）。"""
+    keyword = comment_keyword(text)
+    if not keyword:
+        return [("FAIL", "結尾沒有請讀者留言關鍵字：「…在底下留言「○○」，我把連結傳給你。」")]
+    clash = clashing_episode(keyword, episode)
+    if clash:
+        return [
+            ("FAIL", f"關鍵字「{keyword}」跟 {clash[0]} 的「{clash[1]}」撞到，讀者會收到別集的連結")
+        ]
+    return []
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="社群貼文機械檢查")
     ap.add_argument("post", help="貼文檔（純文字／md）")
@@ -297,10 +315,13 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="引號回檔用的來源檔（逐字稿、節目敘述），可重複給",
     )
+    ap.add_argument("--episode", type=Path, default=None, help="集數資料夾，查留言關鍵字用")
     args = ap.parse_args(argv)
 
     text = Path(args.post).read_text(encoding="utf-8")
     results = check(text, platform=args.platform, source=args.source)
+    if args.episode:
+        results += check_keyword(text, args.episode)
     fails = [m for lv, m in results if lv == "FAIL"]
     for lv, m in results:
         print(f"[{lv}] {m}")
