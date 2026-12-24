@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -64,7 +63,6 @@ def _release(cut_id: str, fmt: str = "long", duration: float = 4476.0, **targets
 
 
 def _collect(episode: Path, vault: Path | None = None, **kw) -> dict[str, ed.Deliverable]:
-    kw.setdefault("carousel_lookup", lambda _ep: None)
     kw.setdefault("finished_lookup", lambda _dir: {})
     result = ed.collect(episode, vault=vault, now=NOW, **kw)
     return {d.key: d for d in result.items}
@@ -163,7 +161,7 @@ class TestFullEpisode:
             episode / "highlights" / "exports" / ".publish_prep_full.json",
             new_job(status="rendering", timeout_seconds=7200, episode=EP, cut_id="full"),
         )
-        result = ed.collect(episode, vault=vault, now=NOW, carousel_lookup=lambda _ep: None)
+        result = ed.collect(episode, vault=vault, now=NOW)
         d = {x.key: x for x in result.items}["full-youtube"]
         assert (d.stages[d.at], d.who, d.action, d.export) == (
             "輸出",
@@ -320,9 +318,7 @@ class TestCarousel:
             started_at="2026-12-22T02:05:00+00:00",
             deadline_at="2099-01-01T00:00:00+00:00",
         )
-        result = ed.collect(
-            episode, now=NOW, carousel_lookup=lambda _ep: None, finished_lookup=lambda _d: {}
-        )
+        result = ed.collect(episode, now=NOW, finished_lookup=lambda _d: {})
         d = {x.key: x for x in result.items}["carousel"]
         assert (d.who, d.action, d.note, d.start) == ("me", "做圖卡", "盲審・10:05 開始", None)
         assert result.running == "Claude：做 IG 圖卡，10:05 開始"
@@ -344,12 +340,7 @@ class TestCarousel:
 
     def test_fb_post_is_listed_above_the_cards(self, episode):
         """修修 2026-12-22：圖卡是從定稿的貼文做的，貼文要排在上面。"""
-        keys = [
-            d.key
-            for d in ed.collect(
-                episode, now=NOW, carousel_lookup=lambda _e: None, finished_lookup=lambda _d: {}
-            ).items
-        ]
+        keys = [d.key for d in ed.collect(episode, now=NOW, finished_lookup=lambda _d: {}).items]
         assert keys.index("fb-post") < keys.index("carousel")
 
     def test_rendered_waits_for_your_review(self, episode):
@@ -362,25 +353,13 @@ class TestCarousel:
         self._rendered(episode, "draft")
         assert _collect(episode)["carousel"].who == "me"
 
-    def test_published_job_finishes_it(self, episode):
-        self._rendered(episode, "approved")
-        item = SimpleNamespace(
-            phase="published",
-            calendar_at=None,
-            targets=(
-                SimpleNamespace(platform="instagram", status="published"),
-                SimpleNamespace(platform="facebook_page", status="published"),
-            ),
-        )
-        d = _collect(episode, carousel_lookup=lambda _ep: item)["carousel"]
-        assert d.who == "done" and d.at == len(d.stages)
-        assert [t.text for t in d.targets] == ["已發布", "已發布", "手動"]
-
-    def test_approved_without_job_asks_you_to_create_one(self, episode):
+    def test_approved_cards_wait_for_you_to_publish(self, episode):
         self._rendered(episode, "approved")
         d = _collect(episode)["carousel"]
-        assert (d.who, d.action) == ("you", "建立發布")
+        assert (d.who, d.action) == ("you", "發布")
         assert d.href.endswith("/publish")
+        # FB 粉專有自己的貼文，沒勾就不列
+        assert [t.label for t in d.targets] == ["IG 輪播", "YT 社群"]
 
 
 class TestFbPost:
@@ -447,7 +426,7 @@ class TestFiltersAndMarks:
                 "platform_publish_at": "2026-12-07T12:00:00+00:00",
             },
         )
-        result = ed.collect(episode, vault=vault, now=NOW, carousel_lookup=lambda _ep: None)
+        result = ed.collect(episode, vault=vault, now=NOW)
         counts = {f["key"]: f["count"] for f in result.filters}
         assert counts["all"] == len(result.items) == 6
         assert counts["doing"] >= 1  # 排程中的完整節目算在「進行中」

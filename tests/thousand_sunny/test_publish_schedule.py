@@ -56,7 +56,7 @@ def _item(
         content_type=kind,
         calendar_at=when,
         date_basis=basis if when else None,
-        schedule_kind="carousel" if kind == "carousel" else "release",
+        schedule_kind="release",
         schedule_id=content_id,
         schedule_editable=editable,
         expected_anchor_token=f"tok-{content_id}",
@@ -87,7 +87,7 @@ def _posts(root: Path, *items, plans=None) -> dict[str, ps.Post]:
 
 
 class TestWhatGetsPublished:
-    def test_episode_before_picking_cuts_lists_eighteen_posts(self, root):
+    def test_episode_before_picking_cuts_lists_seventeen_posts(self, root):
         """毛巾現在的樣子：完整版定稿、還沒選段——三長三短各先列 3 支。"""
         _episode(root)
         (episode,) = _build(root)
@@ -105,13 +105,13 @@ class TestWhatGetsPublished:
             "carousel",
         ]
         counts = ps.counts(list(episode.posts))
-        assert counts.total == 18
-        assert counts.unscheduled == 18
+        assert counts.total == 17
+        assert counts.unscheduled == 17
         assert dict(counts.by_group) == {
             "YouTube": 4,
             "YT Shorts": 3,
             "IG": 4,
-            "FB": 5,
+            "FB": 4,
             "YT 社群": 1,
             "Spotify": 1,
         }
@@ -153,12 +153,6 @@ class TestTimes:
         assert post.at == datetime(2026, 12, 23, 20, 0, tzinfo=ps.TAIPEI)
         assert post.basis == "scheduled"
 
-    def test_carousel_takes_the_episode_calendar_item(self, root):
-        _episode(root)
-        at = datetime(2026, 12, 27, 4, 0, tzinfo=UTC)
-        post = _posts(root, _item(EP, "r002", at, kind="carousel"))["carousel"]
-        assert post.at.hour == 12 and post.at.day == 27
-
     def test_other_episode_times_do_not_leak_in(self, root):
         _episode(root)
         at = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
@@ -173,14 +167,14 @@ class TestTimes:
         assert post.done and post.basis == "published"
         assert post.at == datetime(2026, 12, 20, 10, 30, tzinfo=ps.TAIPEI)
         counts = ps.counts(list(episode.posts))
-        assert (counts.published, counts.unscheduled) == (1, 17)
+        assert (counts.published, counts.unscheduled) == (1, 16)
 
     def test_scheduled_posts_count_every_platform(self, root):
         _episode(root)
         at = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
         (episode,) = _build(root, _item(EP, FULL_CUT_ID, at))
         counts = ps.counts(list(episode.posts))
-        assert (counts.scheduled, counts.unscheduled) == (1, 17)
+        assert (counts.scheduled, counts.unscheduled) == (1, 16)
 
 
 class TestWhereTheTimeGoes:
@@ -465,7 +459,7 @@ class TestPage:
     def test_all_episodes_list_shows_totals_and_a_backlog_row_per_episode(self, client):
         html = client.get("/bridge/publish").text
         assert "<h1>全部集數</h1>" in html
-        assert "總共會發" in html and ">36<small>" in html
+        assert "總共會發" in html and ">34<small>" in html
         assert html.count('class="ps-blrow"') == 2
         assert html.index("傑克飛") < html.index("毛巾")  # 新的在前
 
@@ -473,7 +467,7 @@ class TestPage:
         html = client.get("/bridge/publish", params={"ep": EP}).text
         assert "<h1>毛巾</h1>" in html
         assert "2026-11-28 錄音" in html
-        assert "這集會發" in html and ">18<small>" in html
+        assert "這集會發" in html and ">17<small>" in html
         assert html.count('class="ps-row"') == 10
         assert 'aria-current="page">毛巾' in html
 
@@ -635,39 +629,6 @@ class TestPage:
             },
         )
         assert r.status_code == 409
-
-    def test_carousel_job_time_goes_to_the_job(self, client, monkeypatch, root):
-        import thousand_sunny.routers.publish_schedule as route_module
-
-        (root / EP / "ig-carousel").mkdir()
-        captured = []
-        monkeypatch.setattr(
-            route_module,
-            "set_publish_job_campaign_anchor",
-            lambda path, *, campaign_anchor_at, expected_anchor_token: captured.append(
-                (path, campaign_anchor_at)
-            ),
-        )
-        job = f"pj-{'b' * 32}"
-        r = client.post(
-            "/bridge/publish/time",
-            data={
-                "episode": EP,
-                "key": "carousel",
-                "kind": "carousel",
-                "id": job,
-                "token": "carousel-anchor-v1:none",
-                "at": "2026-12-27T12:00",
-            },
-            follow_redirects=False,
-        )
-        assert r.status_code == 303
-        assert captured == [
-            (
-                root / EP / "ig-carousel" / "publish_jobs" / f"{job}.json",
-                datetime(2026, 12, 27, 4, 0, tzinfo=UTC),
-            )
-        ]
 
     @pytest.mark.parametrize(
         "data",

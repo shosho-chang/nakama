@@ -15,10 +15,11 @@ IG 的 API 沒有排程，所以時間由 Bridge 自己看（``thousand_sunny/du
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Callable, Optional
@@ -31,6 +32,7 @@ from scripts.podcast_carousel_publish_job import (
     claim_publish_job,
     complete_publish_job,
     fail_publish_job,
+    list_publish_jobs,
     publish_job_path,
     set_publish_job_campaign_anchor,
     start_publish_target,
@@ -118,6 +120,24 @@ def view(jobs: list[CarouselPublishJobV1], now: Optional[datetime] = None) -> Vi
         why = [f"{LABELS.get(r.platform, r.platform)}：{r.error}" for r in job.results if r.error]
         return View(state=FAILED, message="\n".join(why) or str(job.error or ""), **base)
     return View(state=DONE, **base)
+
+
+def episode_view(package_root: Path, now: Optional[datetime] = None) -> View:
+    """這一集目前這一版圖卡的發布狀態，給工作台與排程頁。「發過了沒」看整集。"""
+    current = json.loads((package_root / "current.json").read_text(encoding="utf-8"))
+    jobs = list_publish_jobs(package_root)
+    mine = [
+        job
+        for job in jobs
+        if job.source_revision == current.get("revision")
+        and job.source_manifest_sha256 == current.get("manifest_sha256")
+    ]
+    return replace(view(mine, now), published=published_on(jobs))
+
+
+def went_out(now: View) -> bool:
+    """這一集的圖卡發出去了沒。發過之後又改圖、還沒再發，也算發過。"""
+    return now.state == DONE or (now.state == NEW and not now.message and bool(now.published))
 
 
 # ── 動作 ─────────────────────────────────────────────────────────────────────

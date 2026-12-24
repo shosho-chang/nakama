@@ -19,11 +19,6 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
 
-from scripts.podcast_carousel_publish_job import (
-    PublishJobTransitionError,
-    publish_job_path,
-    set_publish_job_campaign_anchor,
-)
 from shared.config import get_vault_path
 from shared.heartbeat import get_heartbeat
 from shared.publish_calendar import parse_month, shift_month, short_due_worker_health
@@ -34,6 +29,7 @@ from thousand_sunny import publish_schedule as ps
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
 from thousand_sunny.episode_bar import here_of
+from thousand_sunny.routers import carousel_review, social_post_review
 
 page_router = APIRouter(prefix="/bridge/publish", tags=["bridge-publish-schedule"])
 _templates = Jinja2Templates(
@@ -42,7 +38,7 @@ _templates = Jinja2Templates(
 
 _SHORT_DUE_WORKER_JOB = "usopp-short-due-dispatcher"  # 同 scripts/publish_due.py 的心跳
 _SLOT = re.compile(r"^(long|short)-plan:[1-9][0-9]?$")
-_EDIT_KINDS = ("plan", "release", "carousel")
+_EDIT_KINDS = ("plan", "release", "carousel", "fb-post")
 _WORKER_STATE = {"never_seen": "還沒啟動", "stale": "停了", "failing": "一直失敗"}
 _VIEWS = ("list", "month")
 
@@ -161,8 +157,9 @@ def set_time(
     """排一列的時間（一樣內容一個時間，各平台共用；ADR-055 D4）。
 
     - ``release``：還沒上傳的成品，寫 Release 的 Campaign Anchor（compare-and-set）
-    - ``carousel``：IG 圖卡發布工作的 anchor
-    - ``plan``：還沒有成品紀錄的內容（短片還沒選段、圖卡、FB 貼文、MP3），寫預定時間
+    - ``carousel``、``fb-post``：已經在發布頁排定的圖卡、貼文，跟在那一頁改一樣（FB 貼文
+      會一起改 FB 上的排程）；清除就是取消排定
+    - ``plan``：還沒排定、也沒有成品紀錄的內容，先寫預定時間，發布頁會帶入
     寫到成品上之後，選段前那一格與這一列原本的預定時間一併清掉，不留兩個時間。
     """
     if not check_auth(nakama_auth):
@@ -172,25 +169,23 @@ def set_time(
     if slot and not _SLOT.fullmatch(slot):
         raise HTTPException(status_code=400, detail="不認得這一列")
     anchor = _time_from_form(op, at)
+    root = ed.episodes_root()
+    episode_dir = ed.resolve_episode_dir(root, episode) if root is not None else None
     try:
         if kind == "release":
             if not _safe_name(id, 160):
                 raise HTTPException(status_code=400, detail="不認得這一支成品")
             set_release_campaign_anchor(episode, id, anchor, expected_anchor_token=token)
         elif kind == "carousel":
-            root = ed.episodes_root()
-            package = (root / episode / "ig-carousel") if root is not None else None
-            if not _safe_name(id, 160) or package is None or not package.is_dir():
-                raise HTTPException(status_code=404, detail="找不到這一集的圖卡")
-            try:
-                set_publish_job_campaign_anchor(
-                    publish_job_path(package, id),
-                    campaign_anchor_at=anchor,
-                    expected_anchor_token=token,
-                )
-            except (OSError, PublishJobTransitionError) as error:
-                raise HTTPException(status_code=409, detail=str(error)) from error
+            carousel_review.change_schedule(episode, op, at)
+        elif kind == "fb-post":
+            if episode_dir is None:
+                raise HTTPException(status_code=404, detail="找不到這一集")
+            social_post_review.change_schedule(episode, episode_dir, op, at)
         else:
+            now = datetime.now(UTC)
+            if episode_dir is not None and key in ps.social_times(episode_dir, now):
+                raise HTTPException(status_code=409, detail="這一則已經排定或發出去了，重新整理")
             cut = _release_cut(key)
             if cut is not None and get_release(episode, cut) is not None:
                 # 頁面開著的時候成品登錄了：時間要寫到成品上，重新整理再排

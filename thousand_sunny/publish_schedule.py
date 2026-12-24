@@ -99,9 +99,11 @@ class Platform:
 class Edit:
     """這一列的時間寫到哪裡。"""
 
-    kind: str  # "release"（Release 的 Campaign Anchor）| "carousel"（圖卡發布工作）| "plan"
-    id: str  # cut_id／job_id／這一列的 key
-    token: str = ""  # release、carousel 的 compare-and-set token
+    #: "release"（成品的公開時間）| "carousel"、"fb-post"（已經排定，改了就真的改）| "plan"
+    #: （先記時間，還不會自己發）
+    kind: str
+    id: str  # cut_id／這一列的 key
+    token: str = ""  # release 的 compare-and-set token
 
 
 @dataclass(frozen=True)
@@ -431,7 +433,7 @@ def _posts_of(ep: str, episode_dir: Path, items: list[ed.Deliverable]) -> list[d
                     **base,
                     "key": d.key,
                     "kicker": "IG 圖卡",
-                    "title": "1080 方圖輪播" if started else "還沒開始做",
+                    "title": "圖卡輪播" if started else "還沒開始做",
                     "placeholder": not started,
                     "short_title": "IG 圖卡",
                 }
@@ -462,26 +464,47 @@ def _posts_of(ep: str, episode_dir: Path, items: list[ed.Deliverable]) -> list[d
     return out
 
 
-def _calendar_times(items: tuple[Any, ...]) -> tuple[dict[tuple[str, str], Any], dict[str, Any]]:
-    releases: dict[tuple[str, str], Any] = {}
-    carousels: dict[str, Any] = {}
-    for item in items:
-        if item.content_type == "carousel":
-            carousels[item.episode] = item  # 同一集有好幾個時，留最後一個（同專案頁）
-        else:
-            releases[(item.episode, item.content_id)] = item
-    return releases, carousels
+Moment = tuple[Optional[datetime], Optional[str], Optional[Edit]]
 
 
-def _item_of(
-    key: str, ep: str, releases: dict[tuple[str, str], Any], carousels: dict[str, Any]
-) -> Any:
+def social_times(episode_dir: Path, now: datetime) -> dict[str, Moment]:
+    """FB 貼文、IG 圖卡已經排定、正在發或發出去的時間；還沒排的不在裡面（看預定時間）。
+
+    跟它們自己的發布頁讀同一份紀錄，所以在哪一頁改，另一頁都一樣。
+    """
+    from thousand_sunny import fb_post_publish as fbp
+    from thousand_sunny import ig_cards_publish as igp
+
+    out: dict[str, Moment] = {}
+    job = fbp.state(episode_dir) or {}
+    at = fbp.scheduled_at(job)
+    if at is not None and job.get("status") in {fbp.SCHEDULED, fbp.RUNNING, fbp.UNKNOWN}:
+        movable = job["status"] == fbp.SCHEDULED and at > now
+        edit = Edit("fb-post", "fb-post") if movable else None
+        out["fb-post"] = (at.astimezone(TAIPEI), "scheduled", edit)
+    package = episode_dir / "ig-carousel"
+    if not (package / "publish_jobs").is_dir():
+        return out
+    try:
+        cards = igp.episode_view(package, now)
+    except (OSError, ValueError):
+        logger.exception("讀不到圖卡的發布紀錄：%s", episode_dir.name)
+        return out
+    if igp.went_out(cards):
+        sent = [r.completed_at for r in cards.published.values()]
+        out["carousel"] = (max(sent).astimezone(TAIPEI) if sent else None, "published", None)
+    elif cards.state in {igp.SCHEDULED, igp.RUNNING, igp.UNSURE}:
+        when = cards.at.astimezone(TAIPEI) if cards.at else None
+        edit = Edit("carousel", "carousel") if cards.state == igp.SCHEDULED else None
+        out["carousel"] = (when, "scheduled" if when else None, edit)
+    return out
+
+
+def _item_of(key: str, ep: str, releases: dict[tuple[str, str], Any]) -> Any:
     if key == "full-youtube":
         return releases.get((ep, FULL_CUT_ID))
     if key.startswith(("long:", "short:")):
         return releases.get((ep, key.split(":", 1)[1]))
-    if key == "carousel":
-        return carousels.get(ep)
     return None
 
 
@@ -496,9 +519,9 @@ def _time_of(
     post: dict[str, Any],
     marks: dict[str, str],
     releases: dict[tuple[str, str], Any],
-    carousels: dict[str, Any],
+    social: dict[str, Moment],
     plans: Optional[dict[tuple[str, str], datetime]] = None,
-) -> tuple[Optional[datetime], Optional[str], Optional[Edit]]:
+) -> Moment:
     """這一列的時間、時間的性質（排程／實際發布），以及能不能排、排了寫到哪裡。"""
     key, ep = post["key"], post["episode"]
     plans = plans or {}
@@ -506,7 +529,9 @@ def _time_of(
         moment = ed._taipei(marks.get("spotify" if key == "podcast-audio" else "fb_post"))
         if moment:
             return moment, "published", None
-    item = _item_of(key, ep, releases, carousels)
+    if key in social:
+        return social[key]
+    item = _item_of(key, ep, releases)
     if item is not None:
         at = item.calendar_at.astimezone(TAIPEI) if item.calendar_at else None
         basis = item.date_basis if at else None
@@ -530,6 +555,8 @@ def _with_release(
 ) -> Post:
     """有成品的那幾則：標題連到單支發布頁；還不能核准的，下一步寫出還缺什麼。"""
     cut_id = _release_cut(post.key)
+    if cut_id is None and post.at and post.edit and (post.who, post.action) == (ed.YOU, "發布"):
+        return replace(post, action="排定發布")  # 這裡只是先記時間；到發布頁排定才會自己發
     if cut_id is None or (post.episode, cut_id) not in releases:
         return post
     changes: dict[str, Any] = {"detail": ed._publish_href(post.episode, cut_id)}
@@ -567,8 +594,13 @@ def build(
     if calendar_items is None:
         from shared.publish_calendar import build_publish_calendar
 
-        calendar_items = build_publish_calendar(root, now=now).items
-    releases, carousels = _calendar_times(calendar_items)
+        # 只要影片；圖卡與貼文看 social_times
+        calendar_items = build_publish_calendar(None, now=now).items
+    releases = {
+        (item.episode, item.content_id): item
+        for item in calendar_items
+        if item.content_type != "carousel"
+    }
     if plans is None:
         from shared.publish_plan import get_plans
 
@@ -590,7 +622,7 @@ def build(
             )
             posts = []
             for raw in raws:
-                at, basis, edit = _time_of(raw, {}, releases, carousels, plans)
+                at, basis, edit = _time_of(raw, {}, releases, {}, plans)
                 posts.append(
                     _with_release(
                         Post(**raw, at=at, basis=basis, edit=edit), releases, lookup, vault
@@ -605,7 +637,6 @@ def build(
                 now=now,
                 release_lookup=release_lookup,
                 anchor_lookup=anchor_lookup,
-                carousel_lookup=lambda e: carousels.get(e),
             )
         except Exception as exc:  # 一集讀壞不拖垮整頁，照實寫出來
             logger.exception("整理 %s 的產出失敗", ep)
@@ -641,8 +672,9 @@ def build(
                 numbered=False,
             )
         posts = []
+        social = social_times(episode_dir, now)
         for raw in raws:
-            at, basis, edit = _time_of(raw, marks, releases, carousels, plans)
+            at, basis, edit = _time_of(raw, marks, releases, social, plans)
             posts.append(
                 _with_release(Post(**raw, at=at, basis=basis, edit=edit), releases, lookup, vault)
             )

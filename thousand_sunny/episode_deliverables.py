@@ -31,7 +31,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -863,26 +863,68 @@ def _carousel_review(package_root: Path) -> Optional[str]:
     return str(matching[-1].get("decision")) if matching else None
 
 
-_CAROUSEL_PHASE = {
-    "published": (DONE, ""),
-    "scheduled": (WAIT, "已排程"),
-    "in_progress": (ME, "發布中"),
-    "attention": (STUCK, "發布要處理"),
-    "ready_to_schedule": (YOU, "排發布時間"),
-    "needs_review": (YOU, "核准發布"),
-}
+def _carousel_publishing(ctx: "_Ctx", root: Path) -> Any:
+    from thousand_sunny import ig_cards_publish as igp
+
+    try:
+        return igp.episode_view(root, ctx.now)
+    except (OSError, ValueError) as error:
+        return igp.View(state=igp.FAILED, message=f"讀不到發布紀錄：{str(error)[:120]}")
+
+
+def _carousel_step(cards: Any) -> tuple[str, str, str]:
+    """核准之後、還沒發出去：（誰、動作、備註）。"""
+    from thousand_sunny import ig_cards_publish as igp
+
+    if cards.state == igp.SCHEDULED:
+        return WAIT, f"{_stamp(cards.at.astimezone(TAIPEI))} 發布", ""
+    if cards.state == igp.RUNNING:
+        return ME, "發布中", cards.step
+    if cards.state == igp.FAILED:
+        return STUCK, "沒有發出去", cards.message
+    if cards.state == igp.UNSURE:
+        return STUCK, "到平台確認", cards.message
+    if cards.message:
+        return STUCK, "過了時間沒發", cards.message
+    return YOU, "發布", ""
+
+
+def _carousel_targets(cards: Any) -> tuple[Target, ...]:
+    """圖卡要發到哪、各自怎樣。FB 粉專有自己的貼文，他勾了才列。"""
+    from thousand_sunny import ig_cards_publish as igp
+
+    chosen = {target.platform for target in cards.job.targets} if cards.job else set()
+    waiting = {
+        igp.SCHEDULED: Target("", "等發布", "plain"),
+        igp.RUNNING: Target("", "發布中", ME),
+        igp.FAILED: Target("", "失敗", STUCK),
+        igp.UNSURE: Target("", "要確認", STUCK),
+    }.get(cards.state, Target("", "—"))
+    out = []
+    for platform, label in _CAROUSEL_PLATFORMS:
+        if platform in cards.published:
+            out.append(Target(label, "已發布", DONE))
+        elif platform == "youtube_community":
+            out.append(Target(label, "手動"))
+        elif platform in chosen:
+            out.append(replace(waiting, label=label))
+        elif platform == "instagram":
+            out.append(Target(label, "—"))
+    return tuple(out)
 
 
 def _carousel(ctx: "_Ctx") -> Deliverable:
+    from thousand_sunny import ig_cards_publish as igp
+
     ep = ctx.episode
     root = ctx.dir / "ig-carousel"
     prose = (ctx.dir / "transcript_prose.md").is_file()
     copy = any(root.glob("editorial/*/copy_spec.v1.json"))
     rendered = (root / "current.json").is_file()
     review = _carousel_review(root) if rendered else None
-    # 發布工作要先核准才建得出來；沒核准就不用去掃整個月曆
-    item = ctx.carousel_item(ep) if review == "approved" else None
-    published = item is not None and item.phase == "published"
+    # 要先核准才發得出去；沒核准就不用去讀發布紀錄
+    cards = _carousel_publishing(ctx, root) if review == "approved" else igp.View()
+    published = igp.went_out(cards)
     stages = ("逐字稿", "文案", "渲染", "審核", "發布")
     at = _at([prose, copy, rendered, review == "approved", published])
     review_href = f"/bridge/ig-cards/{_ep(ep)}"
@@ -901,34 +943,17 @@ def _carousel(ctx: "_Ctx") -> Deliverable:
     elif at == 3:
         who, action = (ME, "依修改重做") if review == "draft" else (YOU, "審圖卡")
     elif at == 4:
-        if item is None:
-            who, action = YOU, "建立發布"
-            href = f"{review_href}/publish"
-        else:
-            who, action = _CAROUSEL_PHASE.get(item.phase, (STUCK, "發布要處理"))
-            if item.phase == "scheduled" and item.calendar_at is not None:
-                action = f"{_stamp(item.calendar_at.astimezone(TAIPEI))} 發布"
-            href = f"{review_href}/publish"
+        who, action, note = _carousel_step(cards)
+        href = f"{review_href}/publish"
     else:
         who, action = DONE, ""
-    by_platform = {t.platform: t for t in (item.targets if item else ())}
-    targets = []
-    for platform, label in _CAROUSEL_PLATFORMS:
-        view = by_platform.get(platform)
-        if view is None:
-            targets.append(Target(label, "手動" if platform == "youtube_community" else "—"))
-        elif view.status == "published":
-            targets.append(Target(label, "已發布", DONE))
-        elif view.status == "failed":
-            targets.append(Target(label, "失敗", STUCK))
-        else:
-            targets.append(Target(label, "等發布", "plain"))
+        href = f"{review_href}/publish"
     return Deliverable(
         key="carousel",
         group="社群",
         shape="r11",
         icon="cards",
-        fmt="1080 方圖輪播",
+        fmt="圖卡輪播",
         title="IG 圖卡",
         stages=stages,
         at=at,
@@ -936,7 +961,7 @@ def _carousel(ctx: "_Ctx") -> Deliverable:
         action=action,
         href=href,
         note=note,
-        targets=tuple(targets),
+        targets=_carousel_targets(cards),
         start=start,
     )
 
@@ -1065,7 +1090,6 @@ class _Ctx:
     marks: dict[str, str]
     release: Callable[[str, str], Optional[dict]]
     anchor: Callable[[str, str], Optional[datetime]]
-    carousel_item: Callable[[str], Any]
     finished_lookup: Callable[[Path], dict[str, dict[str, str]]] = lambda _dir: {}
     _finished: Optional[dict[str, dict[str, str]]] = None
 
@@ -1154,20 +1178,6 @@ def _default_anchor(episode: str, cut_id: str) -> Optional[datetime]:
     return anchor.anchor_at.astimezone(TAIPEI)
 
 
-def _default_carousel_item(root: Optional[Path]) -> Callable[[str], Any]:
-    def lookup(episode: str) -> Any:
-        from shared.publish_calendar import build_publish_calendar
-
-        items = [
-            item
-            for item in build_publish_calendar(root).items
-            if item.episode == episode and item.content_type == "carousel"
-        ]
-        return items[-1] if items else None
-
-    return lookup
-
-
 def collect(
     episode_dir: Path,
     *,
@@ -1175,7 +1185,6 @@ def collect(
     now: Optional[datetime] = None,
     release_lookup: Optional[Callable[[str, str], Optional[dict]]] = None,
     anchor_lookup: Optional[Callable[[str, str], Optional[datetime]]] = None,
-    carousel_lookup: Optional[Callable[[str], Any]] = None,
     finished_lookup: Optional[Callable[[Path], dict[str, dict[str, str]]]] = None,
 ) -> EpisodeDeliverables:
     """一集的全部產出。``*_lookup`` 讓測試不用真的 DB；正式呼叫時全部留空。"""
@@ -1188,7 +1197,6 @@ def collect(
         marks=read_marks(episode_dir),
         release=release_lookup or _default_release,
         anchor=anchor_lookup or _default_anchor,
-        carousel_item=carousel_lookup or _default_carousel_item(episode_dir.parent),
         finished_lookup=finished_lookup or _default_finished,
     )
     groups: dict[str, list[Deliverable]] = {"完整節目": [], "精華": [], "社群": []}

@@ -105,6 +105,7 @@ body.sho .ps-main { padding: 0 28px 48px; }
 .ps-dlg-x:hover { color: var(--sho-ink); background: var(--sho-bg-2); }
 .ps-dlg-l { display: block; margin: 16px 0 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .12em; color: var(--sho-muted); }
 .ps-dlg input[type="datetime-local"] { width: 100%; }
+.ps-dlg-e { margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: var(--sho-error); }
 .ps-dlg-f { display: flex; gap: 8px; margin-top: 16px; }
 .ps-dlg-f [hidden] { display: none; }
 .ps-k { font-size: 11px; letter-spacing: .1em; color: var(--sho-muted); }
