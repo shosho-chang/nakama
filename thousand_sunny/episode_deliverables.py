@@ -40,8 +40,8 @@ from zoneinfo import ZoneInfo
 
 from shared.export_paths import FULL_CUT_ID, export_audio_path, is_exported
 from shared.log import get_logger
+from thousand_sunny import publish_time
 from thousand_sunny import social_post_review as spr
-from thousand_sunny.youtube_status import studio_url
 
 logger = get_logger("nakama.web.episode_deliverables")
 
@@ -121,7 +121,6 @@ class Deliverable:
     mark: Optional[str] = None  # MARK_KEYS 的 key：列上給一顆手動標記按鈕
     marked: bool = False
     export: bool = False  # 列上給「用 Resolve 輸出完整版」按鈕（按了先確認）
-    action_href: Optional[str] = None  # 下一步在別的網站做（YouTube Studio）：action 本身是連結
     check: Optional[str] = None  # cut_id：列上給「現在確認」——去 YouTube 問公開了沒
     start: Optional[str] = None  # IG 圖卡：列上給「開始做圖卡／再試一次」這顆按鈕的字
 
@@ -433,25 +432,21 @@ def _youtube_stage(target: Optional[dict], now: datetime) -> tuple[bool, bool, s
         scheduled = _schedule_of(target, now)
         if scheduled is not None:
             return True, False, WAIT, f"{_stamp(scheduled)} 公開"
-        # 上傳時沒排公開時間＝先私人；上傳後 Bridge 不再能改排程（Campaign Anchor 已鎖），
-        # 公開要到 YouTube Studio 設。
-        return True, False, YOU, "到 YouTube Studio 設公開"
+        # 上傳時沒排公開時間＝先私人；在發布頁排時間或現在公開（2026-12-24 起不用去 Studio）
+        return True, False, YOU, "設公開時間"
     if status == "ineligible":
         return False, False, IDLE, "不發"
     return False, False, YOU, "核准上傳"
 
 
 def _youtube_extras(target: Optional[dict], cut_id: str, public: bool, now: datetime) -> dict:
-    """已上傳、還沒公開：設公開那一步直接開 Studio，並給「現在確認」。
+    """已上傳、還沒公開：給「現在確認」。
 
     公開了沒是 Bridge 自己問 YouTube（每 30 分鐘一次，見 `youtube_status`），不是修修標記；
     剛在 Studio 設完不想等，就按「現在確認」。"""
     if not target or not target.get("video_id") or public or target.get("status") != "uploaded":
         return {}
-    extras = {"check": cut_id}
-    if _schedule_of(target, now) is None:
-        extras["action_href"] = studio_url(str(target["video_id"]))
-    return extras
+    return {"check": cut_id}
 
 
 def _publish_href(episode: str, cut_id: str) -> str:
@@ -769,8 +764,11 @@ def short_release_state(
         who, action = YOU, "核准發布"
     else:
         moment = anchor()
+        waiting = statuses["instagram_reels"] == "approved"
         if moment is not None and moment > now:
             who, action = WAIT, f"{_stamp(moment)} 發布"
+        elif waiting and moment is not None and publish_time.is_late(moment, now):
+            who, action = STUCK, "IG 過了時間沒發"  # 電腦沒開；到發布頁按現在發布
         else:
             who, action = ME, "發布中"
     return ShortRelease(targets, published, who, action)

@@ -549,13 +549,6 @@ body.sho .pjd-dl-act svg { color: var(--sho-muted); }
 body.sho .pjd-dl-row.is-link:hover .pjd-dl-act svg { color: var(--sho-accent); }
 body.sho .pjd-dl-note { font-size: 11.5px; color: var(--sho-muted); line-height: 1.5; }
 body.sho .pjd-dl-mark { position: relative; z-index: 1; margin: 5px 0 0; }
-/* 下一步在 YouTube Studio：那幾個字本身是連結，浮在整列連結上面（整列還是進發布頁） */
-body.sho a.pjd-dl-act--out { position: relative; z-index: 1; align-self: flex-start;
-  text-decoration: underline; text-decoration-color: var(--sho-line-2);
-  text-decoration-thickness: 1px; text-underline-offset: 3px; }
-body.sho a.pjd-dl-act--out:hover { color: var(--sho-accent); text-decoration-color: var(--sho-accent); }
-body.sho a.pjd-dl-act--out:hover svg { color: var(--sho-accent); }
-body.sho a.pjd-dl-act--out:focus-visible { outline: none; box-shadow: var(--sho-focus); }
 body.sho .pjd-dl-mark .sho-btn { padding: 3px 10px; font-size: 11.5px; }
 
 body.sho .pjd-dl-empty, body.sho .pjd-dl-err {

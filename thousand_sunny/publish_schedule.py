@@ -99,8 +99,8 @@ class Platform:
 class Edit:
     """這一列的時間寫到哪裡。"""
 
-    #: "release"（成品的公開時間）| "carousel"、"fb-post"（已經排定，改了就真的改）| "plan"
-    #: （先記時間，還不會自己發）
+    #: "release"（成品的公開時間）| "carousel"、"fb-post"、"youtube"（已經排定，改了就真的
+    #: 改）| "plan"（先記時間，還不會自己發）
     kind: str
     id: str  # cut_id／這一列的 key
     token: str = ""  # release 的 compare-and-set token
@@ -515,6 +515,15 @@ def _planned(post: dict[str, Any], plans: dict[tuple[str, str], datetime]) -> Op
     return None
 
 
+def _on_youtube(item: Any, at: Optional[datetime], basis: Optional[str]) -> Optional[Edit]:
+    """傳到 YouTube、還沒公開的長片：時間還改得動。短片一次發三個平台，傳出去就不能一起改。"""
+    if item.content_type != "long" or basis != "scheduled" or at is None:
+        return None
+    if at <= datetime.now(TAIPEI) or [t.status for t in item.targets] != ["uploaded"]:
+        return None
+    return Edit("youtube", item.schedule_id)
+
+
 def _time_of(
     post: dict[str, Any],
     marks: dict[str, str],
@@ -535,8 +544,8 @@ def _time_of(
     if item is not None:
         at = item.calendar_at.astimezone(TAIPEI) if item.calendar_at else None
         basis = item.date_basis if at else None
-        if not item.schedule_editable:  # 已經上傳或發布：時間交給平台了，這裡只顯示
-            return at, basis, None
+        if not item.schedule_editable:  # 已經上傳或發布：時間交給平台了
+            return at, basis, _on_youtube(item, at, basis)
         edit = Edit(item.schedule_kind, item.schedule_id, item.expected_anchor_token)
         if at is None and (planned := _planned(post, plans)) is not None:
             return planned, "scheduled", edit

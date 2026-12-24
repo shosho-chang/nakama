@@ -165,3 +165,83 @@ def test_facebook_not_answering_is_said_in_words(scheduled_post, schedule, monke
     r = _set(schedule, folder, "fb-post", "fb-post", later)
     assert r.status_code == 409 and "FB 沒有收到" in r.json()["detail"]
     assert fbp.scheduled_at(fbp.state(folder)) == at
+
+
+# ── 傳到 YouTube 的長片 ─────────────────────────────────────────────────────
+
+
+class YouTube:
+    """videos().list／update 的假件：記下送出去的 status。"""
+
+    def __init__(self, **status) -> None:
+        self.status = {"privacyStatus": "private", "embeddable": True, "madeForKids": False}
+        self.status.update(status)
+        self.sent: list[dict] = []
+        self._answer: dict = {}
+
+    def videos(self):
+        return self
+
+    def list(self, **_k):
+        self._answer = {"items": [{"id": "v1", "status": dict(self.status)}]}
+        return self
+
+    def update(self, *, part, body):
+        assert part == "status" and body["id"] == "v1"
+        self.sent.append(body["status"])
+        return self
+
+    def execute(self):
+        return self._answer
+
+
+@pytest.fixture
+def on_youtube(tmp_path, monkeypatch):
+    from shared import release_store
+    from thousand_sunny import youtube_status
+
+    monkeypatch.setattr(youtube_status, "check_one", lambda *_a: {"ok": True})
+    rid = release_store.register_release("20261218 甲", "full", "long", str(tmp_path / "x.mp4"))
+    target = release_store.ensure_target(rid, "youtube")
+    release_store.update_target(target, status="uploaded", video_id="v1")
+
+    def change(yt, at, public=False):
+        youtube_status.change_time("20261218 甲", "full", at, public=public, service=yt)
+        return release_store.get_release("20261218 甲", "full")["targets"][0]["publish_at"]
+
+    return change
+
+
+def test_youtube_time_can_be_set_moved_and_cancelled_after_upload(on_youtube):
+    yt, at = YouTube(), datetime(2099, 12, 25, 12, 0, tzinfo=UTC)
+    assert on_youtube(yt, at).startswith("2099-12-25T12:00")
+    # 其他設定原樣帶回去，YouTube 才不會清掉；madeForKids 是唯讀的，不能送
+    assert yt.sent == [
+        {"embeddable": True, "privacyStatus": "private", "publishAt": "2099-12-25T12:00:00Z"}
+    ]
+    assert on_youtube(yt, None) is None
+    assert yt.sent[-1] == {"embeddable": True, "privacyStatus": "private"}
+    assert on_youtube(yt, None, public=True)
+    assert yt.sent[-1] == {"embeddable": True, "privacyStatus": "public"}
+
+
+def test_a_video_already_public_is_never_hidden_again(on_youtube):
+    yt = YouTube(privacyStatus="public")
+    with pytest.raises(ValueError, match="已經公開"):
+        on_youtube(yt, datetime(2099, 12, 25, tzinfo=UTC))
+    assert yt.sent == []
+
+
+def test_schedule_page_moves_an_uploaded_video(schedule, monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        route.publish_review, "change_youtube_time", lambda *a: asked.append(a) or None
+    )
+    data = {"episode": "20261218 甲", "key": "full-youtube", "kind": "youtube", "id": "full"}
+    r = schedule.post(
+        "/bridge/publish/time",
+        data={**data, "at": "2099-12-25T20:00", "op": "set"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert asked == [("20261218 甲", "full", "set", "2099-12-25T20:00")]

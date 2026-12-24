@@ -34,6 +34,7 @@ from shared.config import get_runtime_data_dir, get_vault_path
 from shared.export_paths import FULL_CUT_ID, episode_dir_of_export
 from shared.log import get_logger
 from shared.publish_calendar import short_execution_readiness
+from shared.publish_plan import set_plan
 from shared.release_store import (
     get_release,
     get_release_campaign_anchor,
@@ -41,7 +42,8 @@ from shared.release_store import (
     update_target,
 )
 from shared.tight_srt import latest_tight_srt, srt_to_vtt
-from thousand_sunny import acceptance, youtube_status
+from thousand_sunny import acceptance, publish_time, youtube_status
+from thousand_sunny import fb_post_publish as fbp
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
 from thousand_sunny.episode_bar import here_of
@@ -87,7 +89,7 @@ def _upload_progress_file(episode: str, cut_id: str) -> Path:
 def _asset_version() -> str:
     static_dir = Path(__file__).resolve().parent.parent / "static" / "shosho"
     h = hashlib.sha1()
-    for name in ("tokens.css", "bridge.css", "bridge-pages.css"):
+    for name in ("tokens.css", "bridge.css", "bridge-pages.css", "publish-time.css"):
         p = static_dir / name
         if p.is_file():
             h.update(p.read_bytes())
@@ -161,7 +163,11 @@ def _platform_targets(rel: dict) -> list[dict]:
         target.setdefault("platform", platform)
         target.setdefault("status", "draft")
         target["label"] = _PLATFORM_LABELS.get(platform, platform)
-        target["retryable"] = target["status"] == "failed"
+        target["missed"] = _missed(target)
+        at = publish_time.from_iso(target.get("publish_at"))
+        waits = platform == "instagram_reels" and target["status"] == "approved"
+        target["when"] = publish_time.stamp(at) if waits else ""
+        target["retryable"] = target["status"] == "failed" or target["missed"]
         required = ()
         if platform == "instagram_reels":
             required = (*_META_SETTINGS, *_META_STAGING_SETTINGS)
@@ -169,21 +175,25 @@ def _platform_targets(rel: dict) -> list[dict]:
             required = _META_SETTINGS
         missing = [name for name in required if not os.environ.get(name, "").strip()]
         target["connection_state"] = "not_executable" if missing else "ready"
-        target["connection_note"] = (
-            "NOT EXECUTABLE · missing " + ", ".join(missing)
-            if missing
-            else (
-                "Desktop OAuth worker validates the YouTube connection at execution time."
-                if platform == "youtube"
-                else "Connection settings present; supervised live probe is still required."
-            )
-        )
+        target["connection_note"] = "這台還不能發，缺設定：" + "、".join(missing) if missing else ""
         if platform == "facebook_reels" and rel["duration_sec"] > 60:
             target["status"] = "ineligible"
-            target["error"] = "Facebook Page Reels 此流程限制最長 60 秒；不自動裁切或重壓。"
+            target["error"] = "FB Reels 最長 60 秒，這支超過，不發。"
             target["retryable"] = False
         rows.append(target)
     return rows
+
+
+def _missed(target: dict) -> bool:
+    """排好的時間到了、電腦沒開，過了一小時還沒發：不自己補發，等他按（只有 IG 會這樣，
+    YouTube 與 FB 的時間在它們自己那裡）。"""
+    at = publish_time.from_iso(target.get("publish_at"))
+    return (
+        target["platform"] == "instagram_reels"
+        and target["status"] == "approved"
+        and at is not None
+        and publish_time.is_late(at, _utc_now())
+    )
 
 
 def _spawn_publish_worker(
@@ -347,6 +357,50 @@ def _packaging_href(episode: str, cut_id: str) -> str | None:
     return f"/bridge/packaging/{quote(pdir.name)}?cut={quote(cut_id)}"
 
 
+def _parse_time(rel: dict, at: str) -> datetime:
+    moment = publish_time.check_ahead(publish_time.parse_local(at), _utc_now())
+    if rel["format"] == "short":
+        fbp.check_time(moment, _utc_now())  # 短片也發 FB，FB 最遠 29 天
+    return moment
+
+
+def _apply_chosen_time(episode: str, rel: dict, op: str, at: str) -> dict:
+    """他在這一頁選的時間，寫到這一支的所有平台；排程頁先記的那個時間就用不到了。"""
+    try:
+        moment = _utc_now() if op == "now" else _parse_time(rel, at)
+        for target in rel["targets"]:
+            if target["status"] == "needs_restart":  # 他按了重新上傳，時間才改得動
+                update_target(target["id"], status="failed")
+        set_release_campaign_anchor(
+            episode,
+            rel["cut_id"],
+            moment,
+            expected_anchor_token=_anchor_token(episode, rel["cut_id"]),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    set_plan(episode, _schedule_key(rel), None)
+    return _yt_target(episode, rel["cut_id"])[1]
+
+
+def change_youtube_time(episode: str, cut_id: str, op: str, at: str) -> None:
+    """長片傳到 YouTube 之後改時間（``set``）、取消（``clear``）、現在公開（``now``）。
+    排程頁改這一列也走這裡。做不到丟 ValueError，訊息直接給他看。"""
+    rel, _ = _yt_target(episode, cut_id)
+    if rel["format"] == "short":
+        raise ValueError("短片傳出去之後，時間要到各平台改。")
+    if op not in {"set", "clear", "now"}:
+        raise ValueError("不認得這個動作。")
+    moment = _parse_time(rel, at) if op == "set" else None
+    try:
+        youtube_status.change_time(episode, cut_id, moment, public=op == "now")
+    except (ValueError, LookupError) as error:
+        raise ValueError(str(error)) from error
+    except Exception as error:  # noqa: BLE001 — 憑證、網路、配額，都直接講
+        logger.exception("youtube time change failed: %s/%s", episode, cut_id)
+        raise ValueError(f"YouTube 沒有收到這次的修改：{str(error)[:200]}") from error
+
+
 def _apply_planned_time(episode: str, rel: dict, t: dict) -> dict:
     """還沒設公開時間、但排程頁排了：上傳前把那個時間套到這一支所有平台。"""
     if t.get("publish_at"):
@@ -376,16 +430,15 @@ def publish_cut(
     thumb_exists = (
         bool(t.get("thumbnail_path")) and (get_vault_path() / t["thumbnail_path"]).exists()
     )
-    # 公開時間：DB 的時間換成台北時間；還沒設、但發布排程上排了，就顯示那個時間
-    # （按上傳時才套到這一支）。改時間用跟排程頁同一個視窗、寫同一個欄位。
-    time_key = _schedule_key(rel)
-    publish_local = iso_to_taipei_local(t.get("publish_at"))
-    time_from_plan = False
-    if not publish_local and t.get("status") in ("draft", "approved", "failed"):
-        planned = planned_for_cut(episode, time_key, vault=get_vault_path())
-        if planned is not None:
-            publish_local = planned.strftime("%Y-%m-%dT%H:%M")
-            time_from_plan = True
+    now = _utc_now()
+    upcoming = publish_time.from_iso(t.get("publish_at")) or planned_for_cut(
+        episode, _schedule_key(rel), vault=get_vault_path()
+    )
+    if upcoming is not None and upcoming <= now:
+        upcoming = None
+    platform_at = publish_time.from_iso(t.get("platform_publish_at"))
+    if platform_at is not None and platform_at <= now:
+        platform_at = None
     cc_policy = "sidecar_required" if rel["format"] == "long" else "burned_only"
     # Short 成品的字幕已燒入畫面；不要掃 tight SRT，否則 UI 會誤導為另上 CC。
     # 標籤要說出「實際會上傳的那一份」。之前寫死 tight SRT，實際送的是 Release
@@ -413,18 +466,17 @@ def publish_cut(
             else [],
             "locked": t["status"] in ("uploading", "uploaded", "published"),
             "thumb_exists": thumb_exists,
-            "publish_local": publish_local,
-            "time_from_plan": time_from_plan,
-            "time_key": time_key,
-            "anchor_token": _anchor_token(episode, cut_id),
+            # 發布時間那一格：排好的、或排程頁先記的時間；已經過了就空著，讓他重選
+            "typed_at": publish_time.to_input(upcoming),
+            "platform_when": publish_time.stamp(platform_at),
+            "platform_input": publish_time.to_input(platform_at),
             "packaging_href": _packaging_href(episode, cut_id),
             # 上傳之後的真相來自 YouTube（定時檢查或「現在確認」寫回的）。
             "public_now": t.get("status") == "published"
             or t.get("platform_privacy_status") == "public",
-            "platform_publish_local": iso_to_taipei_local(t.get("platform_publish_at")),
             "checked_local": iso_to_taipei_local(t.get("last_reconciled_at")),
             "studio_url": youtube_status.studio_url(t["video_id"]) if t.get("video_id") else None,
-            "here": f"/bridge/publish/{quote(episode)}/{quote(cut_id)}",
+            "here": f"/bridge/publish/{quote(episode, safe='')}/{quote(cut_id, safe='')}",
             "file_exists": Path(rel["file_path"]).exists(),
             "duration_min": round(rel["duration_sec"] / 60, 1),
             "size_mb": round(rel["file_bytes"] / 1e6),
@@ -524,10 +576,13 @@ def publish_approve_upload(
     episode: str,
     cut_id: str,
     return_to: str = Form(""),
+    op: str = Form(""),
+    at: str = Form(""),
     nakama_auth: str | None = Cookie(None),
 ) -> RedirectResponse:
-    """上傳（按之前頁面已經確認過）。標題、描述在「標題與封面」改，時間在排程改；
-    這裡只用已經存好的那一份，不收表單文案（2026-12-21：一件事一個地方）。"""
+    """上傳並發布（按之前頁面已經確認過）。``op=schedule`` 照 ``at`` 公開，``op=now`` 傳好
+    就公開；都沒帶就用已經排好的時間，沒排就留私人。標題、描述在「標題與封面」改，這裡
+    只用已經存好的那一份，不收表單文案（2026-12-21：一件事一個地方）。"""
     _require_auth(nakama_auth)
     acceptance.refuse("上傳或發布")
     return_url = _mutation_return_url(return_to, episode=episode, cut_id=cut_id)
@@ -538,7 +593,12 @@ def publish_approve_upload(
         raise HTTPException(status_code=409, detail="還沒有標題，先到標題與封面選")
     if "{{TODO_" in str(t.get("description") or ""):
         raise HTTPException(status_code=409, detail="描述還有待補的地方，先到標題與封面改")
-    t = _apply_planned_time(episode, rel, t)
+    if op in {"schedule", "now"}:
+        t = _apply_chosen_time(episode, rel, op, at)
+    elif not op:
+        t = _apply_planned_time(episode, rel, t)
+    else:
+        raise HTTPException(status_code=400, detail="不認得這個動作")
     if not Path(rel["file_path"]).exists():
         error = "成品檔不存在——重跑 publish_prep"
         update_target(t["id"], status="failed", error=error)
@@ -600,6 +660,24 @@ def _check_back_url(back: str, *, episode: str, cut_id: str) -> str:
     ):
         return back
     return fallback
+
+
+@page_router.post("/{episode}/{cut_id}/youtube-time")
+def publish_youtube_time(
+    episode: str,
+    cut_id: str,
+    op: str = Form(...),
+    at: str = Form(""),
+    nakama_auth: str | None = Cookie(None),
+) -> RedirectResponse:
+    _require_auth(nakama_auth)
+    acceptance.refuse("上傳或發布")
+    try:
+        change_youtube_time(episode, cut_id, op, at)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    here = f"/bridge/publish/{quote(episode, safe='')}/{quote(cut_id, safe='')}"
+    return RedirectResponse(here, status_code=303)
 
 
 @page_router.post("/{episode}/{cut_id}/check")
@@ -666,8 +744,8 @@ def publish_retry_target(
     target = next((item for item in rel["targets"] if item["platform"] == platform), None)
     if target is None:
         raise HTTPException(status_code=404, detail="publish target 尚未建立")
-    if target["status"] != "failed":
-        raise HTTPException(status_code=409, detail="只有 failed target 可以單獨重試")
+    if target["status"] != "failed" and not _missed(target):
+        raise HTTPException(status_code=409, detail="這個平台不用重發")
     update_target(target["id"], status="approved", error=None)
     _spawn_publish_worker(episode, cut_id, platform=platform)
     logger.info("publish target retry: %s/%s/%s", episode, cut_id, platform)

@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -69,7 +69,7 @@ def _collect(episode: Path, vault: Path | None = None, **kw) -> dict[str, ed.Del
 
 
 class TestFullEpisode:
-    def test_uploaded_private_without_schedule_is_your_move_in_studio(self, episode, vault):
+    def test_uploaded_private_without_schedule_is_your_move(self, episode, vault):
         """毛巾 12/05 的真實狀態：已上傳、私人、YouTube 處理中、沒排公開時間。"""
         _approve_packaging(vault, "full")
         _release(
@@ -86,7 +86,7 @@ class TestFullEpisode:
         )
         d = _collect(episode, vault)["full-youtube"]
         assert d.stages[d.at] == "公開"
-        assert (d.who, d.action) == ("you", "到 YouTube Studio 設公開")
+        assert (d.who, d.action) == ("you", "設公開時間")
         assert d.title == "AI 時代除了工作"
         assert d.targets[0].text == "已上傳・私人・處理中"
         assert "74.6 分" in d.meta and "字幕 CC 已上" in d.meta and "封面已設" in d.meta
@@ -600,18 +600,17 @@ class TestWatchFinishedCuts:
 
 
 class TestYouTubeNextStep:
-    """修修 2026-12-22：YouTube 沒有「標記已公開」的鈕——Bridge 自己問 YouTube。
-    設公開那一步直接開 Studio；剛設完不想等定時檢查，按「現在確認」。"""
+    """修修 2026-12-22：YouTube 沒有「標記已公開」的鈕——Bridge 自己問 YouTube；
+    不想等定時檢查就按「現在確認」。公開時間在發布頁設（2026-12-24）。"""
 
     def _full(self, episode, vault, **youtube):
         _approve_packaging(vault, "full")
         _release("full", youtube={"status": "uploaded", "video_id": "bwTXdVCqgCE", **youtube})
         return _collect(episode, vault)["full-youtube"]
 
-    def test_private_without_schedule_opens_studio_and_offers_a_check(self, episode, vault):
+    def test_private_without_schedule_asks_for_a_time_and_offers_a_check(self, episode, vault):
         d = self._full(episode, vault, platform_privacy_status="private")
-        assert (d.who, d.action) == ("you", "到 YouTube Studio 設公開")
-        assert d.action_href == "https://studio.youtube.com/video/bwTXdVCqgCE/edit"
+        assert (d.who, d.action) == ("you", "設公開時間")
         assert d.check == "full"
         assert d.href == "/bridge/publish/20261128%20%E6%AF%9B%E5%B7%BE/full"  # 整列還是進發布頁
 
@@ -622,14 +621,31 @@ class TestYouTubeNextStep:
             platform_privacy_status="private",
             platform_publish_at="2026-12-07T12:00:00+00:00",
         )
-        assert d.who == "wait" and d.action_href is None and d.check == "full"
+        assert d.who == "wait" and d.check == "full"
 
     def test_public_needs_nothing(self, episode, vault):
         d = self._full(episode, vault, platform_privacy_status="public")
-        assert d.who == "done" and d.action_href is None and d.check is None
+        assert d.who == "done" and d.check is None
 
     def test_not_uploaded_has_no_check(self, episode, vault):
         _approve_packaging(vault, "full")
         _release("full", youtube={"title": "x"})
         d = _collect(episode, vault)["full-youtube"]
-        assert d.check is None and d.action_href is None
+        assert d.check is None
+
+
+def test_a_reel_missed_while_the_computer_was_off_says_so(episode):
+    """YouTube、FB 自己公開了，IG 那則過了時間沒發：不自己補發，寫出來等他按。"""
+    due = NOW - timedelta(hours=3)
+    release = {
+        "duration_sec": 50,
+        "targets": [
+            {"platform": "youtube", "status": "published"},
+            {"platform": "facebook_reels", "status": "published"},
+            {"platform": "instagram_reels", "status": "approved"},
+        ],
+    }
+    state = ed.short_release_state(release, NOW, lambda: due)
+    assert (state.who, state.action) == ("stuck", "IG 過了時間沒發")
+    just_now = ed.short_release_state(release, NOW, lambda: NOW - timedelta(minutes=5))
+    assert just_now.who == "me"

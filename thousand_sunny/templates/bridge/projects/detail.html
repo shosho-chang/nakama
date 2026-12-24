@@ -92,8 +92,7 @@
       </span>
       <span class="pjd-dl-nx">
         <span class="pjd-who pjd-tone--{{ d.who }}">{{ d.who_label }}</span>
-        {% if d.action and d.action_href %}<a class="pjd-dl-act pjd-dl-act--out" href="{{ d.action_href }}" target="_blank" rel="noopener noreferrer">{{ d.action }}{{ icon('out') }}</a>
-        {% elif d.action %}<span class="pjd-dl-act">{{ d.action }}{% if d.href %}{{ icon('arrow') }}{% endif %}</span>{% endif %}
+        {% if d.action %}<span class="pjd-dl-act">{{ d.action }}{% if d.href %}{{ icon('arrow') }}{% endif %}</span>{% endif %}
         {% if d.note %}<span class="pjd-dl-note">{{ d.note }}</span>{% endif %}
         {% if d.mark %}
           <form class="pjd-dl-mark" method="post" action="/bridge/projects/{{ p.name | urlencode }}/mark">

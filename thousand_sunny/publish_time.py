@@ -15,6 +15,7 @@ TAIPEI = ZoneInfo("Asia/Taipei")
 WEEKDAYS = "一二三四五六日"
 # 到點時電腦沒開、晚了這麼久以上，就不自己補發，改成問他（2026-12-24 跟他講好的）
 LATE_AFTER = timedelta(hours=1)
+MIN_LEAD = timedelta(minutes=15)  # FB 規定至少 10 分鐘後；影片也要留上傳的時間
 
 
 def parse_local(value: str) -> datetime:
@@ -49,6 +50,13 @@ def from_iso(value: object) -> Optional[datetime]:
     except ValueError:
         return None
     return moment.astimezone(UTC) if moment.tzinfo is not None else None
+
+
+def check_ahead(at: datetime, now: Optional[datetime] = None) -> datetime:
+    """影片要排的時間；太近就丟 ValueError，訊息直接給他看。"""
+    if at < (now or datetime.now(UTC)) + MIN_LEAD:
+        raise ValueError("最少要排在 15 分鐘以後；要馬上發就按「現在發布」。")
+    return at
 
 
 def is_late(moment: datetime, now: datetime) -> bool:

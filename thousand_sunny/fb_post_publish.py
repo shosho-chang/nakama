@@ -46,7 +46,7 @@ UNSURE = "不確定有沒有發出去。先到粉專看一下。"
 UNSURE_SCHEDULED = "不確定有沒有排進去。"
 # FB 的規定是 10 分鐘以後、最遠 30 天（兩份文件寫 30 天與 75 天，取短的）；
 # 傳圖要一點時間，所以最少留 15 分鐘。
-MIN_LEAD, MAX_LEAD = timedelta(minutes=15), timedelta(days=29)
+MIN_LEAD, MAX_LEAD = publish_time.MIN_LEAD, timedelta(days=29)
 _NOT_YET = timedelta(minutes=30)  # 過了排定時間這麼久 FB 還沒公開，就叫他去看
 _LOCK = threading.Lock()  # 背景確認與他按的改時間／取消，不能同時改同一份 receipt
 

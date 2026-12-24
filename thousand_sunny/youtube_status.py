@@ -8,7 +8,8 @@ Spotify 沒有 API 才需要「傳好了」那顆鈕；YouTube 有，就該自�
   Bridge 開著時每 30 分鐘跑一次（`start_background_checks`）。
 - `check_one()`：「現在確認」那顆鈕——連字幕一起問。
 - `push_title_and_cover()`：影片上傳之後在標題與封面頁換了標題或封面，按了才送到
-  YouTube。這是唯一會改 YouTube 上影片的地方。
+  YouTube。
+- `change_time()`：影片上傳之後改公開時間、取消排定、現在公開。
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import logging
 import os
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -93,8 +95,6 @@ def check_pending(service=None, *, now=None) -> int:
 
 def check_one(episode: str, cut_id: str, service=None) -> dict:
     """「現在確認」：問這一支（含字幕），寫回。失敗也寫回原因，頁面上看得到。"""
-    from datetime import datetime, timezone
-
     from agents.usopp.youtube_publish import reconcile_and_persist
 
     target = _youtube_target(get_release(episode, cut_id))
@@ -106,10 +106,40 @@ def check_one(episode: str, cut_id: str, service=None) -> dict:
         update_target(
             target["id"],
             reconciliation_error=f"YouTube 確認失敗：{str(exc)[:300]}",
-            last_reconciled_at=datetime.now(timezone.utc).isoformat(),
+            last_reconciled_at=datetime.now(UTC).isoformat(),
         )
         return {"ok": False, "error": str(exc)[:300]}
     return {"ok": True, **result.target_fields()}
+
+
+_WRITABLE_STATUS = ("embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids")
+
+
+def change_time(
+    episode: str, cut_id: str, at: Optional[datetime], *, public: bool = False, service=None
+) -> None:
+    """已經傳到 YouTube 的影片：改成 ``at`` 公開；``None`` 是取消排定（留私人）；
+    ``public`` 是現在公開。先看 YouTube 上現在怎樣，已經公開的不動。"""
+    target = _youtube_target(get_release(episode, cut_id))
+    video_id = str((target or {}).get("video_id") or "").strip()
+    if target is None or not video_id:
+        raise LookupError("這一支還沒傳到 YouTube。")
+    service = service or load_service()
+    items = service.videos().list(part="status", id=video_id).execute().get("items") or []
+    if not items:
+        raise LookupError("YouTube 上找不到這支影片。")
+    current = items[0].get("status") or {}
+    if current.get("privacyStatus") == "public":
+        check_one(episode, cut_id, service)
+        raise ValueError("這支影片已經公開了，時間改不了。")
+    status = {key: current[key] for key in _WRITABLE_STATUS if key in current}
+    status["privacyStatus"] = "public" if public else "private"
+    if at is not None and not public:
+        status["publishAt"] = at.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    service.videos().update(part="status", body={"id": video_id, "status": status}).execute()
+    moment = datetime.now(UTC) if public else at
+    update_target(target["id"], publish_at=moment.astimezone(UTC).isoformat() if moment else None)
+    check_one(episode, cut_id, service)
 
 
 def push_title_and_cover(

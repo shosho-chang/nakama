@@ -24,12 +24,13 @@ from shared.heartbeat import get_heartbeat
 from shared.publish_calendar import parse_month, shift_month, short_due_worker_health
 from shared.publish_plan import set_plan, valid_piece
 from shared.release_store import get_release, set_release_campaign_anchor
+from thousand_sunny import acceptance
 from thousand_sunny import episode_deliverables as ed
 from thousand_sunny import publish_schedule as ps
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
 from thousand_sunny.episode_bar import here_of
-from thousand_sunny.routers import carousel_review, social_post_review
+from thousand_sunny.routers import carousel_review, publish_review, social_post_review
 
 page_router = APIRouter(prefix="/bridge/publish", tags=["bridge-publish-schedule"])
 _templates = Jinja2Templates(
@@ -38,7 +39,7 @@ _templates = Jinja2Templates(
 
 _SHORT_DUE_WORKER_JOB = "usopp-short-due-dispatcher"  # 同 scripts/publish_due.py 的心跳
 _SLOT = re.compile(r"^(long|short)-plan:[1-9][0-9]?$")
-_EDIT_KINDS = ("plan", "release", "carousel", "fb-post")
+_EDIT_KINDS = ("plan", "release", "carousel", "fb-post", "youtube")
 _WORKER_STATE = {"never_seen": "還沒啟動", "stale": "停了", "failing": "一直失敗"}
 _VIEWS = ("list", "month")
 
@@ -159,6 +160,7 @@ def set_time(
     - ``release``：還沒上傳的成品，寫 Release 的 Campaign Anchor（compare-and-set）
     - ``carousel``、``fb-post``：已經在發布頁排定的圖卡、貼文，跟在那一頁改一樣（FB 貼文
       會一起改 FB 上的排程）；清除就是取消排定
+    - ``youtube``：傳到 YouTube、還沒公開的長片，改 YouTube 上的排程
     - ``plan``：還沒排定、也沒有成品紀錄的內容，先寫預定時間，發布頁會帶入
     寫到成品上之後，選段前那一格與這一列原本的預定時間一併清掉，不留兩個時間。
     """
@@ -178,6 +180,11 @@ def set_time(
             set_release_campaign_anchor(episode, id, anchor, expected_anchor_token=token)
         elif kind == "carousel":
             carousel_review.change_schedule(episode, op, at)
+        elif kind == "youtube":
+            if not _safe_name(id, 160):
+                raise HTTPException(status_code=400, detail="不認得這一支影片")
+            acceptance.refuse("上傳或發布")
+            publish_review.change_youtube_time(episode, id, op, at)
         elif kind == "fb-post":
             if episode_dir is None:
                 raise HTTPException(status_code=404, detail="找不到這一集")

@@ -203,7 +203,7 @@
     form.elements.at.value = b.dataset.at || '';
     clear.hidden = !b.dataset.at;
     // 圖卡、貼文已經排定的那種：清掉就是取消排定
-    clear.textContent = (b.dataset.kind === 'carousel' || b.dataset.kind === 'fb-post') ? '取消排定' : '清除';
+    clear.textContent = ['carousel', 'fb-post', 'youtube'].indexOf(b.dataset.kind) >= 0 ? '取消排定' : '清除';
     say('');
     document.getElementById('ps-dlg-t').textContent = b.dataset.name || '';
     dlg.showModal();
