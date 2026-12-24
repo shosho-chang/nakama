@@ -8,9 +8,9 @@
     cover: {
       selector: '#canvas.cover .guest',
       bounds: {
-        guest_right_px: [-540, 240],
-        guest_bottom_px: [-400, 240],
-        guest_height_px: [480, 1400],
+        guest_right_px: [-720, 240],
+        guest_bottom_px: [-520, 240],
+        guest_height_px: [480, 1800],
         title_font_size_px: [72, 160],
       },
       // 封面比金句多一個標題字級。它不在去背照身上，量不到的話整組 layout
@@ -26,9 +26,9 @@
     quote: {
       selector: '#canvas.quote-a .guest, #canvas.quote-b .guest-panel img',
       bounds: {
-        guest_right_px: [-540, 240],
-        guest_bottom_px: [-400, 240],
-        guest_height_px: [200, 1000],
+        guest_right_px: [-720, 240],
+        guest_bottom_px: [-520, 240],
+        guest_height_px: [200, 1250],
       },
     },
   };
@@ -177,6 +177,7 @@
         return;
       }
       const diagnostics = window.__carouselRefit();
+      remeasureUnadjusted();
       emit('diagnostics', {
         diagnostics, requestId: diagnosticsRequestId, fingerprint: diagnosticsFingerprint,
       });
@@ -299,7 +300,7 @@
     if (!handle) return;
     const rect = guest.getBoundingClientRect();
     const canvas = document.getElementById('canvas');
-    const bounds = canvas ? canvas.getBoundingClientRect() : {left: 0, top: 0, width: 1080, height: 1080};
+    const bounds = canvas ? canvas.getBoundingClientRect() : {left: 0, top: 0, width: 1080, height: 1350};
     // 控制點貼在**圖片外框**左上角，而去背照是靠右定位、寬度常常超過畫布：
     // 往右推到底時左緣會算出負數，控制點就跑到畫布外被 overflow:hidden 裁掉，
     // 於是「縮放」整個點不到。夾回畫布內，讓它永遠抓得到。
@@ -448,10 +449,10 @@
     return [...document.querySelectorAll('#canvas [data-fit-region]')];
   }
 
-  function discoverTextLayouts() {
+  function measureTextLayouts() {
     const page = currentPage();
-    if (!page) return;
-    const layouts = regionNodes().map((node) => {
+    if (!page) return [];
+    return regionNodes().map((node) => {
       const region = node.dataset.fitRegion.split('.').slice(1).join('.');
       const rect = node.getBoundingClientRect();
       return {
@@ -467,11 +468,26 @@
         },
       };
     });
-    emit('text-layout-baseline', {layouts});
+  }
+
+  function discoverTextLayouts() {
+    if (currentPage()) emit('text-layout-baseline', {layouts: measureTextLayouts()});
+  }
+
+  // 改了字、重新排版之後，沒調過位置的文字會跟著移動；拖曳與數字欄要從新位置算起。
+  function remeasureUnadjusted() {
+    const layouts = measureTextLayouts()
+      .filter((item) => !textLayouts.some((known) => known.region === item.region && known.adjusted));
+    textLayouts = textLayouts.map((known) => {
+      const fresh = layouts.find((item) => item.region === known.region);
+      return fresh ? {...known, values: fresh.values} : known;
+    });
+    positionTextHandles();
+    if (layouts.length) emit('text-layout-measure', {layouts});
   }
 
   function boundedTextLayout(item) {
-    const rect = textSafeRects[`${item.role}.${item.region}`] || [48, 48, 1032, 1032];
+    const rect = textSafeRects[`${item.role}.${item.region}`] || [48, 48, 1032, 1302];
     const values = {...item.values};
     values.x_px = Math.max(rect[0], Math.min(rect[2] - 80, snap(values.x_px, 4)));
     values.y_px = Math.max(rect[1], Math.min(rect[3], snap(values.y_px, 4)));
@@ -509,12 +525,31 @@
     if (notify) emit('text-region-select', {region});
   }
 
+  // 只有他真的調過位置、寬度或字級的文字才鎖住；沒調過的交給排版程式決定斷行，跟正式出圖
+  // 一樣。以前一律鎖在原本的位置，預覽的斷行就跟出圖不同（2026-12-24）。
+  const originalFitStart = new WeakMap();
+
+  function releaseTextRegion(node) {
+    node.removeAttribute('style');
+    if (originalFitStart.has(node)) node.dataset.fitStart = originalFitStart.get(node);
+    ['fitLocked', 'editorSafeLeft', 'editorSafeTop', 'editorSafeRight', 'editorSafeBottom']
+      .forEach((name) => { delete node.dataset[name]; });
+  }
+
   function applyTextLayouts(layouts, {notifyRegion = null, refitNow = true} = {}) {
     textLayouts = layouts.map(boundedTextLayout);
     if (typeof window.applyEditorPatch !== 'function') {
       throw new Error('預覽缺少 canonical applyEditorPatch(layout)');
     }
-    window.applyEditorPatch(textLayouts);
+    const adjusted = textLayouts.filter((item) => item.adjusted);
+    regionNodes().forEach((node) => {
+      const locked = node.dataset.fitLocked === 'true';
+      if (!locked) originalFitStart.set(node, node.dataset.fitStart);
+      else if (!adjusted.some((item) => node.dataset.fitRegion === `${item.role}.${item.region}`)) {
+        releaseTextRegion(node);
+      }
+    });
+    window.applyEditorPatch(adjusted);
     positionTextHandles();
     if (notifyRegion) {
       const item = textLayouts.find((candidate) => candidate.region === notifyRegion);
@@ -560,7 +595,7 @@
             values.x_px += dx; values.y_px += dy;
           } else values.width_px += dx;
           applyTextLayouts(
-            textLayouts.map((item) => item.region === region ? {...item, values} : item),
+            textLayouts.map((item) => item.region === region ? {...item, values, adjusted: true} : item),
             {refitNow: false},
           );
         };
@@ -593,7 +628,7 @@
         const distance = event.shiftKey ? 16 : 4;
         const [dx, dy] = directions[event.key];
         applyTextLayouts(textLayouts.map((candidate) => candidate.region === region
-          ? {...candidate, values: {...candidate.values, x_px: candidate.values.x_px + dx * distance, y_px: candidate.values.y_px + dy * distance}}
+          ? {...candidate, adjusted: true, values: {...candidate.values, x_px: candidate.values.x_px + dx * distance, y_px: candidate.values.y_px + dy * distance}}
           : candidate), {notifyRegion: region});
       });
       handle.addEventListener('keydown', (event) => {
@@ -602,7 +637,7 @@
         setSelectedTextRegion(region);
         const distance = (event.shiftKey ? 16 : 4) * (event.key === 'ArrowLeft' ? -1 : 1);
         applyTextLayouts(textLayouts.map((candidate) => candidate.region === region
-          ? {...candidate, values: {...candidate.values, width_px: candidate.values.width_px + distance}}
+          ? {...candidate, adjusted: true, values: {...candidate.values, width_px: candidate.values.width_px + distance}}
           : candidate), {notifyRegion: region});
       });
     });

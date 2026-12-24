@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-import hashlib
 import importlib
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -18,14 +15,6 @@ from PIL import Image
 
 from agents.brook.podcast_carousel_render import _digest_files
 from scripts.podcast_carousel_correction_job import claim_job, fail_job
-from scripts.podcast_carousel_publish_job import (
-    checkpoint_publish_target,
-    claim_publish_job,
-    complete_publish_job,
-    publish_job_path,
-    start_publish_target,
-)
-from shared.schemas.carousel_publish import CarouselPublishPlatformResult
 from shared.schemas.podcast_carousel import (
     CarouselReviewManifestV1,
     CarouselReviewPage,
@@ -268,67 +257,6 @@ def _make_manifest_manual_only(root: Path) -> str:
     return manifest_sha256
 
 
-def _write_legacy_publish_job(root: Path, manifest_sha256: str) -> str:
-    package = root / EPISODE / "ig-carousel"
-    current = json.loads((package / "current.json").read_text(encoding="utf-8"))
-    manifest = json.loads(Path(current["manifest"]).read_text(encoding="utf-8"))
-    caption = "Legacy approved caption"
-    fingerprint_payload = {
-        "source_revision": "r001",
-        "source_manifest_sha256": manifest_sha256,
-        "caption": caption,
-        "platforms": ["instagram"],
-    }
-    fingerprint = hashlib.sha256(
-        json.dumps(
-            fingerprint_payload,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        ).encode("utf-8")
-    ).hexdigest()
-    job_id = "pj-" + "8" * 32
-    payload = {
-        "schema_name": "nakama.podcast_carousel_publish_job.v1",
-        "job_id": job_id,
-        "episode_id": "ep120",
-        "source_revision": "r001",
-        "source_manifest_sha256": manifest_sha256,
-        "approval_revision_number": 1,
-        "approved_at": "2026-08-19T03:00:00Z",
-        "request_fingerprint": fingerprint,
-        "caption": caption,
-        "assets": [
-            {
-                "page_id": page["page_id"],
-                "page_number": page["page_number"],
-                "image": page["image"],
-            }
-            for page in manifest["pages"]
-        ],
-        "targets": [
-            {
-                "platform": "instagram",
-                "strategy": "agent_browser",
-                "configuration_state": "agent_browser_required",
-                "required_executor_capabilities": ["browser_session"],
-                "note": "Legacy browser target.",
-            }
-        ],
-        "status": "queued",
-        "created_at": "2026-08-19T03:00:00Z",
-        "updated_at": "2026-08-19T03:00:00Z",
-        "claim": None,
-        "progress": [],
-        "results": [],
-        "error": None,
-    }
-    path = package / "publish_jobs" / f"{job_id}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload), encoding="utf-8")
-    return job_id
-
-
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch) -> tuple[TestClient, Path]:
     _seed(tmp_path)
@@ -368,6 +296,15 @@ def test_board_shows_all_cards_and_evidence_drawers(client):
     assert "grid-template-columns:repeat(5" not in response.text
     assert "逐字稿證據" in response.text
     assert "核准" in response.text
+
+
+def test_board_knows_when_the_finished_set_is_still_square(client, monkeypatch):
+    import thousand_sunny.routers.carousel_review as review_module
+
+    app, _ = client
+    assert "const oldCanvas = false;" in app.get(f"/bridge/ig-cards/{EPISODE}").text
+    monkeypatch.setattr(review_module, "_image_size", lambda _path: (1080, 1080))
+    assert "const oldCanvas = true;" in app.get(f"/bridge/ig-cards/{EPISODE}").text
 
 
 def test_review_submit_button_belongs_to_post_form_without_nested_forms(client):
@@ -518,54 +455,6 @@ def test_all_approved_closes_gate_and_appends_audit_revision(client):
     )
     assert payload["revisions"][-1]["decision"] == "approved"
     assert len(payload["revisions"][-1]["pages"]) == 5
-
-
-@pytest.mark.parametrize(
-    ("status", "label"),
-    [
-        ("queued", "等待執行者認領"),
-        ("claimed", "執行者已認領"),
-        ("in_progress", "發布進行中"),
-        ("completed", "發布已完成"),
-        ("failed", "發布未完成，可重試"),
-        ("superseded", "發布核准已撤回"),
-    ],
-)
-def test_approved_review_board_links_latest_matching_publish_status(
-    client,
-    monkeypatch,
-    status: str,
-    label: str,
-):
-    app, _ = client
-    manifest_sha = _manifest_sha(app)
-    app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-    import thousand_sunny.routers.carousel_review as review_module
-
-    monkeypatch.setattr(
-        review_module,
-        "list_publish_jobs",
-        lambda _: [
-            SimpleNamespace(
-                job_id="pj-" + "a" * 32,
-                source_revision="r001",
-                source_manifest_sha256=manifest_sha,
-                status=status,
-            )
-        ],
-    )
-
-    board = app.get(f"/bridge/ig-cards/{EPISODE}")
-
-    assert board.status_code == 200
-    assert label in board.text
-    assert f'data-state="{status}"' in board.text
-    assert f'href="/bridge/ig-cards/{EPISODE}/publish"' in board.text
-    assert "pj-" + "a" * 32 in board.text
-    assert "readonly disabled" in board.text
 
 
 def test_needs_changes_requires_feedback(client):
@@ -901,37 +790,6 @@ def test_approval_and_feedback_race_is_serialized_by_release_lock(
     ]
 
 
-def test_legacy_decide_draft_supersedes_queued_publish(client):
-    app, root = client
-    manifest_sha = _manifest_sha(app)
-    app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-    publish = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Queued before legacy draft save",
-            "platforms": "instagram",
-        },
-    ).json()
-
-    saved = app.post(
-        f"/bridge/ig-cards/{EPISODE}/decide",
-        data={"manifest_sha256": manifest_sha},
-    )
-
-    assert saved.status_code == 303
-    job = json.loads(
-        publish_job_path(root / EPISODE / "ig-carousel", publish["job_id"]).read_text(
-            encoding="utf-8"
-        )
-    )
-    assert job["status"] == "superseded"
-    assert "review draft" in job["superseded_reason"]
-
-
 def test_legacy_decide_cannot_approve_during_active_correction(client):
     app, root = client
     manifest_sha = _manifest_sha(app)
@@ -955,451 +813,6 @@ def test_legacy_decide_cannot_approve_during_active_correction(client):
         (root / EPISODE / "ig-carousel" / "review_feedback.v1.json").read_text(encoding="utf-8")
     )
     assert audit["revisions"][-1]["decision"] == "draft"
-
-
-def test_publish_page_requires_current_manifest_approval(client):
-    app, _ = client
-
-    response = app.get(f"/bridge/ig-cards/{EPISODE}/publish")
-
-    assert response.status_code == 403
-    assert "has not passed the Review Gate" in response.json()["detail"]
-
-
-def test_approved_manifest_opens_stage6_publish_page(client):
-    app, _ = client
-    manifest_sha = _manifest_sha(app)
-    approved = app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-
-    response = app.get(approved.json()["publish_url"])
-
-    assert response.status_code == 200
-    assert "stage 6" in response.text.lower()
-    assert "Instagram" in response.text
-    assert "YouTube Community" in response.text
-    assert "瀏覽器＋人工確認" in response.text
-    assert "沒有可用的自動發布端點" in response.text
-
-
-def test_publish_page_and_status_route_load_handwritten_legacy_v1_job(client):
-    app, root = client
-    manifest_sha = _manifest_sha(app)
-    approved = app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-    job_id = _write_legacy_publish_job(root, manifest_sha)
-
-    page = app.get(approved.json()["publish_url"])
-    status = app.get(f"/bridge/ig-cards/{EPISODE}/publish/jobs/{job_id}")
-
-    assert page.status_code == 200
-    assert job_id in page.text
-    assert status.status_code == 200
-    assert status.json()["job_id"] == job_id
-    assert status.json()["source_publish_compatibility"] is None
-
-
-def test_manual_only_manifest_never_advertises_meta_api(client, monkeypatch):
-    app, root = client
-    for name in (
-        "META_GRAPH_API_VERSION",
-        "META_PAGE_ID",
-        "META_IG_USER_ID",
-        "META_PAGE_ACCESS_TOKEN",
-        "META_MEDIA_R2_ACCOUNT_ID",
-        "META_MEDIA_R2_ACCESS_KEY_ID",
-        "META_MEDIA_R2_SECRET_ACCESS_KEY",
-        "META_MEDIA_R2_BUCKET",
-    ):
-        monkeypatch.setenv(name, "configured-for-test")
-    manifest_sha = _make_manifest_manual_only(root)
-    approved = app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-    assert approved.status_code == 200
-
-    page = app.get(approved.json()["publish_url"])
-    job = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Manual-only carousel",
-            "platforms": "instagram",
-        },
-    )
-    youtube = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Manual-only carousel",
-            "platforms": "youtube_community",
-        },
-    )
-
-    assert page.status_code == 200
-    assert "meta_api" not in page.text
-    youtube_input = page.text.split('value="youtube_community"', 1)[1].split(">", 1)[0]
-    assert "disabled" in youtube_input
-    assert "最多接受 10 張圖片" in page.text
-    assert job.status_code == 201
-    assert job.json()["targets"][0]["strategy"] == "agent_browser"
-    assert youtube.status_code == 400
-    assert "最多接受 10 張圖片" in youtube.json()["detail"]
-
-
-def test_api_compatible_manifest_requires_all_meta_and_staging_settings(client, monkeypatch):
-    app, _ = client
-    manifest_sha = _manifest_sha(app)
-    app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-    incomplete = app.get(f"/bridge/ig-cards/{EPISODE}/publish")
-    assert "META_GRAPH_API_VERSION" in incomplete.text
-    assert "meta_api" not in incomplete.text
-
-    for name in (
-        "META_GRAPH_API_VERSION",
-        "META_PAGE_ID",
-        "META_IG_USER_ID",
-        "META_PAGE_ACCESS_TOKEN",
-        "META_MEDIA_R2_ACCOUNT_ID",
-        "META_MEDIA_R2_ACCESS_KEY_ID",
-        "META_MEDIA_R2_SECRET_ACCESS_KEY",
-        "META_MEDIA_R2_BUCKET",
-    ):
-        monkeypatch.setenv(name, "configured-for-test")
-    configured = app.get(f"/bridge/ig-cards/{EPISODE}/publish")
-    assert "已設定 API" in configured.text
-    assert "meta_api" in configured.text
-
-
-def test_publish_submit_validates_caption_platforms_and_manifest_drift(client):
-    app, root = client
-    manifest_sha = _manifest_sha(app)
-    app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-
-    empty_caption = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={"manifest_sha256": manifest_sha, "platforms": "instagram"},
-    )
-    no_platform = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={"manifest_sha256": manifest_sha, "caption": "Approved caption"},
-    )
-    _advance_manifest_revision(root)
-    stale = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Approved caption",
-            "platforms": "instagram",
-        },
-    )
-
-    assert empty_caption.status_code == 400
-    assert no_platform.status_code == 400
-    assert stale.status_code == 409
-    assert app.get(f"/bridge/ig-cards/{EPISODE}/publish").status_code == 403
-
-
-def test_instagram_caption_boundary_does_not_limit_other_platforms(client):
-    app, root = client
-    manifest_sha = _manifest_sha(app)
-    app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-
-    instagram_at_limit = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "字" * 2200,
-            "platforms": "instagram",
-        },
-    )
-    instagram_over_limit = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "字" * 2201,
-            "platforms": "instagram",
-        },
-    )
-    facebook_over_instagram_limit = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "字" * 2201,
-            "platforms": "facebook_page",
-        },
-    )
-    youtube_over_instagram_limit = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "字" * 2201,
-            "platforms": "youtube_community",
-        },
-    )
-
-    assert instagram_at_limit.status_code == 201
-    assert instagram_over_limit.status_code == 400
-    assert "2,200" in instagram_over_limit.json()["detail"]
-    assert facebook_over_instagram_limit.status_code == 201
-    assert youtube_over_instagram_limit.status_code == 201
-    jobs = list((root / EPISODE / "ig-carousel" / "publish_jobs").glob("pj-*.json"))
-    assert len(jobs) == 3
-
-
-def test_publish_submit_is_idempotent_and_refresh_restores_job(client):
-    app, root = client
-    manifest_sha = _manifest_sha(app)
-    app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-    data = {
-        "manifest_sha256": manifest_sha,
-        "caption": "本集整理四個讓內容活得更久的策略。",
-        "platforms": ["youtube_community", "instagram"],
-    }
-
-    first = app.post(f"/bridge/ig-cards/{EPISODE}/publish/jobs", data=data)
-    duplicate = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={**data, "platforms": ["instagram", "youtube_community"]},
-    )
-    overlapping = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            **data,
-            "caption": "Different caption while the first job is active",
-            "platforms": "instagram",
-        },
-    )
-
-    assert first.status_code == 201
-    assert duplicate.status_code == 200
-    assert duplicate.json()["idempotent"] is True
-    assert duplicate.json()["job_id"] == first.json()["job_id"]
-    assert overlapping.status_code == 409
-    assert "active publish job" in overlapping.json()["detail"]
-    assert [target["platform"] for target in first.json()["targets"]] == [
-        "instagram",
-        "youtube_community",
-    ]
-    assert first.json()["targets"][0]["strategy"] == "agent_browser"
-    assert first.json()["targets"][1]["strategy"] == "agent_browser_manual"
-    assert "--executor codex" in first.json()["claim_commands"]["codex"]
-    assert "--executor claude_code" in first.json()["claim_commands"]["claude_code"]
-    assert "--capability browser_session" in first.json()["claim_commands"]["codex"]
-    # 一鍵複製的前提：指令裡不能再留要人手改的欄位。
-    assert "<agent-id>" not in first.json()["claim_commands"]["codex"]
-    assert "--executor-id codex-desktop" in first.json()["claim_commands"]["codex"]
-    assert "--executor-id claude-code-desktop" in first.json()["claim_commands"]["claude_code"]
-    jobs = list((root / EPISODE / "ig-carousel" / "publish_jobs").glob("pj-*.json"))
-    assert len(jobs) == 1
-    assert not (root / EPISODE / "ig-carousel" / "published.json").exists()
-
-    status = app.get(first.json()["status_url"])
-    refreshed = app.get(f"/bridge/ig-cards/{EPISODE}/publish")
-    assert status.status_code == 200
-    assert status.json()["status"] == "queued"
-    assert refreshed.status_code == 200
-    assert first.json()["job_id"] in refreshed.text
-    assert "本集整理四個讓內容活得更久的策略。" in refreshed.text
-
-
-def test_partial_publish_failure_requires_republish_confirmation_in_ui_and_server(client):
-    app, root = client
-    manifest_sha = _manifest_sha(app)
-    app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-    created = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Initial cross-platform release",
-            "platforms": ["instagram", "youtube_community"],
-        },
-    ).json()
-    context_before = app.get(f"/bridge/ig-cards/{EPISODE}/publish/context")
-    assert context_before.status_code == 200
-    assert context_before.json()["published_platforms"] == []
-    path = publish_job_path(root / EPISODE / "ig-carousel", created["job_id"])
-    claim_publish_job(
-        path,
-        executor="codex",
-        executor_id="release-worker",
-        executor_capabilities=["browser_session"],
-        claim_token="claim-partial-ui-0001",
-    )
-    completed_at = datetime.now(UTC)
-    results = [
-        CarouselPublishPlatformResult(
-            platform="instagram",
-            strategy="agent_browser",
-            status="published",
-            receipt_id="ig-partial-ui-receipt",
-            completed_at=completed_at,
-        ),
-        CarouselPublishPlatformResult(
-            platform="youtube_community",
-            strategy="agent_browser_manual",
-            status="failed",
-            error="manual confirmation declined",
-            completed_at=completed_at,
-        ),
-    ]
-    for index, result in enumerate(results):
-        started = start_publish_target(
-            path,
-            claim_token="claim-partial-ui-0001",
-            platform=result.platform,
-        )
-        state = next(state for state in started.target_states if state.platform == result.platform)
-        result = result.model_copy(
-            update={
-                "idempotency_key": state.idempotency_key,
-                "attempt_id": state.attempt_id,
-            }
-        )
-        results[index] = result
-        checkpoint_publish_target(
-            path,
-            claim_token="claim-partial-ui-0001",
-            result=result,
-        )
-    complete_publish_job(path, claim_token="claim-partial-ui-0001", results=results)
-    retry_preflight = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/preflight",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Initial cross-platform release",
-            "platforms": ["instagram", "youtube_community"],
-        },
-    )
-    repost_preflight = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/preflight",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Different Instagram release",
-            "platforms": ["instagram"],
-        },
-    )
-
-    page = app.get(f"/bridge/ig-cards/{EPISODE}/publish")
-    context_after = app.get(f"/bridge/ig-cards/{EPISODE}/publish/context")
-    unfinished_only = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Retry only the unfinished YouTube release",
-            "platforms": "youtube_community",
-        },
-    )
-    blocked = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Different Instagram release",
-            "platforms": "instagram",
-        },
-    )
-    confirmed = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Different Instagram release",
-            "platforms": "instagram",
-            "confirm_republish": "true",
-        },
-    )
-
-    assert page.status_code == 200
-    assert retry_preflight.json()["republish_required_platforms"] == []
-    assert repost_preflight.json()["republish_required_platforms"] == ["instagram"]
-    assert 'name="confirm_republish" value="true"' in page.text
-    assert context_after.status_code == 200
-    assert context_after.json()["published_platforms"] == ["instagram"]
-    assert unfinished_only.status_code == 201
-    assert blocked.status_code == 409
-    assert "explicit confirmation" in blocked.json()["detail"]
-    assert confirmed.status_code == 201
-
-
-def test_new_feedback_supersedes_queued_publish_before_revoking_approval(client):
-    app, _ = client
-    manifest_sha = _manifest_sha(app)
-    app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-    publish = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Approved release caption",
-            "platforms": "instagram",
-        },
-    ).json()
-
-    correction = app.post(
-        f"/bridge/ig-cards/{EPISODE}/feedback",
-        data={"manifest_sha256": manifest_sha, "feedback_cover": "change the cover"},
-    )
-    status = app.get(publish["status_url"])
-
-    assert correction.status_code == 201
-    assert status.status_code == 200
-    assert status.json()["status"] == "superseded"
-    assert "revoked the release approval" in status.json()["superseded_reason"]
-
-
-def test_new_feedback_fails_closed_while_publish_is_claimed(client):
-    app, root = client
-    manifest_sha = _manifest_sha(app)
-    app.post(
-        f"/bridge/ig-cards/{EPISODE}/approve",
-        data={"manifest_sha256": manifest_sha},
-    )
-    publish = app.post(
-        f"/bridge/ig-cards/{EPISODE}/publish/jobs",
-        data={
-            "manifest_sha256": manifest_sha,
-            "caption": "Approved release caption",
-            "platforms": "instagram",
-        },
-    ).json()
-    path = publish_job_path(root / EPISODE / "ig-carousel", publish["job_id"])
-    claim_publish_job(
-        path,
-        executor="codex",
-        executor_id="release-worker",
-        executor_capabilities=["browser_session"],
-        claim_token="claim-release-0001",
-    )
-
-    correction = app.post(
-        f"/bridge/ig-cards/{EPISODE}/feedback",
-        data={"manifest_sha256": manifest_sha, "feedback_cover": "change the cover"},
-    )
-
-    assert correction.status_code == 409
-    assert "publish job is active" in correction.json()["detail"]
-    assert app.get(publish["status_url"]).json()["status"] == "claimed"
 
 
 def test_structured_editor_apply_queues_copy_and_cover_layout_without_mutating_artifacts(client):
@@ -1441,11 +854,7 @@ def test_structured_editor_apply_queues_copy_and_cover_layout_without_mutating_a
     assert payload["status"] == "queued"
     assert payload["copy_edits"][0]["fields"] == {"headline": "更清楚地看見失敗"}
     assert payload["layout_overrides"]["values"]["guest_height_px"] == 980
-    assert payload["required_reviews"] == [
-        "ig_audience",
-        "episode_editorial",
-        "brand_evidence",
-    ]
+    assert payload["required_reviews"] == ["brand_evidence"]
     assert copy_path.read_bytes() == copy_before
     assert receipt_for(image_path) == image_before
     assert not (package / "published.json").exists()
@@ -1471,6 +880,28 @@ def test_structured_editor_queues_allowlisted_text_region_layout(client):
     )
     assert response.status_code == 201
     assert response.json()["text_layout_overrides"][0]["region"] == "bridge"
+
+
+@pytest.mark.parametrize("old_draft", [False, True])
+def test_typed_breaks_in_body_copy_are_saved_as_paragraphs(client, old_draft):
+    """修修 2026-12-24 在內文分段。舊頁面把換行記成版面的 lines，送出時一樣存成分段。"""
+    app, root = client
+    hook = receipt_for(root / EPISODE / "ig-carousel/revisions/r001/pages/02.png")
+    page = {"page_id": "hook", "role": "hook", "artifact_sha256": hook.sha256}
+    typed = "他做了三年。\n一起來聽。"
+    payload: dict = {"manifest_sha256": _manifest_sha(app)}
+    if old_draft:
+        box = {"x_px": 64, "y_px": 720, "width_px": 880, "font_start_px": 34}
+        payload["copy_edits"] = [{**page, "fields": {"bridge": typed.replace("\n", "")}}]
+        payload["text_layout_overrides"] = [
+            {**page, "region": "bridge", "values": {**box, "lines": typed.split("\n")}}
+        ]
+    else:
+        payload["copy_edits"] = [{**page, "fields": {"bridge": typed}}]
+    response = app.post(f"/bridge/ig-cards/{EPISODE}/apply-edits", json=payload)
+    assert response.status_code == 201, response.text
+    assert response.json()["copy_edits"][0]["fields"] == {"bridge": typed}
+    assert not response.json()["text_layout_overrides"]
 
 
 def test_structured_editor_fails_closed_on_noop_illegal_fields_bounds_and_manifest_drift(client):
@@ -1526,6 +957,20 @@ def test_structured_editor_preview_uses_real_render_dom_and_scoped_snapshot_asse
     base = preview.text.split('<base href="', 1)[1].split('"', 1)[0]
     asset = app.get(f"{base}preview.css")
     assert asset.status_code == 200
+
+
+def test_editor_preview_is_served_with_the_current_layout_code(client, monkeypatch):
+    import thousand_sunny.routers.carousel_review as review_module
+
+    app, _ = client
+    monkeypatch.setattr(
+        review_module, "with_current_layout", lambda source: source + "<!--現在的排版-->"
+    )
+    preview = app.get(
+        f"/bridge/ig-cards/{EPISODE}/preview/cover",
+        params={"manifest_sha256": _manifest_sha(app)},
+    )
+    assert "<!--現在的排版-->" in preview.text
 
 
 @pytest.mark.parametrize("asset_name", ["preview.css", "preview.js", "preview.png"])

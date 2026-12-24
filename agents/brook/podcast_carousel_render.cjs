@@ -3,9 +3,9 @@
 const { chromium } = require("playwright");
 
 async function main() {
-  const [chrome, url, output] = process.argv.slice(2);
-  if (!chrome || !url || !output) {
-    throw new Error("usage: render.cjs <chrome> <url> <output.png>");
+  const [chrome, url, output, width, height] = process.argv.slice(2);
+  if (!chrome || !url || !output || !Number(width) || !Number(height)) {
+    throw new Error("usage: render.cjs <chrome> <url> <output.png> <width> <height>");
   }
   const browser = await chromium.launch({
     headless: true,
@@ -14,7 +14,7 @@ async function main() {
   });
   try {
     const page = await browser.newPage({
-      viewport: { width: 1080, height: 1080 },
+      viewport: { width: Number(width), height: Number(height) },
       deviceScaleFactor: 1,
     });
     await page.goto(url, { waitUntil: "load", timeout: 30000 });

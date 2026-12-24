@@ -1,0 +1,14 @@
+{#
+  templates/bridge/_episode_bar.html — 「← 這一集」（thousand_sunny/episode_bar.py）
+
+  每個審核頁內容欄的第一行，標題上面，回這一集的專案頁（工作台）。跟專案頁的「← 專案」
+  同一個寫法。修修 2026-12-22：原本是頂端橫跨全寬的一整條，「多占了一列，又離我看的
+  區域太遠」，所以搬進內容欄、對齊內容左緣。`extra` 給頁面加自己的間距 class。
+#}
+{% macro episode_bar(bar, extra='') -%}
+{% if bar %}
+<p class="eb sho-mono{{ ' ' ~ extra if extra }}">
+  {%- if bar.home_href %}<a class="sho-lk" href="{{ bar.home_href }}">← {{ bar.name }}</a>{% else %}{{ bar.name }}{% endif -%}
+</p>
+{% endif %}
+{%- endmacro %}

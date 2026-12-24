@@ -4,7 +4,11 @@ import json
 
 import pytest
 
-from agents.brook.podcast_carousel_copy import build_transcript_index, generate_copy_spec
+from agents.brook.podcast_carousel_copy import (
+    _boxed,
+    build_transcript_index,
+    generate_copy_spec,
+)
 from shared.schemas.podcast_carousel import EpisodeMetadata
 
 
@@ -28,7 +32,6 @@ def _write_transcript(tmp_path):
 
 def _valid_response():
     return {
-        "episode_topic": "一致性背後的失敗",
         "variant_override_reason": None,
         "pages": [
             {
@@ -122,7 +125,7 @@ def test_generate_copy_spec_materialises_evidence_and_even_b_variant(tmp_path):
         episode_id="ep120",
         episode=EpisodeMetadata(
             number=120,
-            topic="待生成",
+            topic="一致性背後的失敗",
             guest_name="鄭國威",
             guest_title="泛科學共同創辦人",
         ),
@@ -134,6 +137,8 @@ def test_generate_copy_spec_materialises_evidence_and_even_b_variant(tmp_path):
     assert value.pages[-2].variant == "B"
     assert value.pages[2].evidence[0].evidence_id == "B0002"
     assert value.pages[2].evidence[0].t0 == 3.0
+    assert value.pages[-1].episode_topic == "一致性背後的失敗"  # 結尾卡＝節目標題，一字不改
+    assert "節目標題「一致性背後的失敗」" in seen_prompts[0]
     assert "沒有 social_brief" in seen_prompts[0]
 
 
@@ -159,7 +164,7 @@ def test_generate_copy_spec_retries_invalid_model_output(tmp_path):
         episode_id="ep120",
         episode=EpisodeMetadata(
             number=120,
-            topic="待生成",
+            topic="一致性背後的失敗",
             guest_name="鄭國威",
             guest_title="泛科學共同創辦人",
         ),
@@ -170,3 +175,15 @@ def test_generate_copy_spec_retries_invalid_model_output(tmp_path):
     assert value.pages[1].emphasis == "只看到別人成功"
     assert len(prompts) == 2
     assert "前次錯誤" in prompts[1]
+
+
+@pytest.mark.parametrize(
+    ("headline", "emphasis", "expected"),
+    [
+        ("下班後啟動自己的「第二曲線」", "第二曲線", "下班後啟動自己的第二曲線"),
+        ("下班後啟動自己的「第二曲線」", "下班後", "下班後啟動自己的「第二曲線」"),
+        ("家裡「我動她不動」", "我動", "家裡「我動她不動」"),
+    ],
+)
+def test_boxed_highlight_drops_its_quote_marks(headline, emphasis, expected):
+    assert _boxed(headline, emphasis) == expected

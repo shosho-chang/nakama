@@ -245,7 +245,6 @@ class _DraftPage(_DraftModel):
 
 
 class _DraftResponse(_DraftModel):
-    episode_topic: str = Field(min_length=1)
     variant_override_reason: str | None = None
     pages: list[_DraftPage] = Field(min_length=5, max_length=20)
 
@@ -281,8 +280,8 @@ def _build_prompt(
     return f"""你是《張修修的不正常人類研究所》的資深社群經理。
 
 ## 任務
-根據完整訪談產生一份、且只有一份 Podcast IG Carousel 主版本。這是可獨立發布的
-channel-native asset，不是逐字稿摘要，也不是把模板 placeholder 換字。
+根據下面的 Editorial direction 與完整訪談，產生一份、且只有一份 Podcast IG Carousel
+主版本。這是可獨立發布的 channel-native asset，不是逐字稿摘要，也不是把模板 placeholder 換字。
 
 ## Episode
 - EP{episode.number}
@@ -295,26 +294,30 @@ channel-native asset，不是逐字稿摘要，也不是把模板 placeholder �
 
 ## 硬規則
 - 結構：cover → 一個 hook → ordered points → quote → cta。
-- 中段重點數量不鎖 4/6，不湊數；全份最多 20 頁。
-- v1 不使用 Re-hook；開頭 Hook 之後直接依閱讀順序列出受眾會感興趣的 points。
+- 怎麼寫照 skills/ig-cards/references/writing.md：一張講一個重點，把原因講清楚。
+- Editorial direction 是定稿的 FB 貼文時，重點與順序都照它，不加、不換；point 的 body 是貼文的
+  原句，整句照抄。
+- 重點不湊數；全份最多 10 頁（超過只能手動發），所以重點最多 6 張。
+- v1 不使用 Re-hook；開頭 Hook 之後直接依順序列出 points。
 - 非引言頁用社群編輯聲音；不要假裝成主持人或來賓未說過的第一人稱。
 - 每頁 evidence_ids 只能填下方 transcript block ID；每個主張都要有 evidence。
-- emphasis 必須是同頁文案的完整原字串，每頁一處。
+- emphasis 必須是同頁文案的完整原字串，每頁一處，而且不能用「不是／沒有／不會」這類否定詞開頭。
 - point 的 emphasis 必須出現在 headline；body 不承擔 emphasis。
 - EP{episode.number} 預設 quote variant {"A" if episode.number % 2 else "B"}。
   B 必須使用直接相連的主持人問題與來賓回答；找不到才降級 A，
   並填 variant_override_reason。
 - quote 可以縮短順句但不得改原意；不可拼接不同時間的回答。
-- hook 使用 question + emphasis + bridge；point 使用 headline + emphasis + body。
+- hook 使用 question + emphasis + bridge；bridge 最後一句是給讀者的承諾，由 renderer 自成一段。
+- point 使用 headline + emphasis + body。
 - cover 使用 headline + emphasis + guest cutout；quote 使用 text + emphasis + guest cutout，
   B 另填 host_question、host_question_evidence_ids、host_cutout。
-- cta 使用 episode_topic + emphasis；三平台由 renderer 固定，不輸出留言互動行。
+- cta 的大字固定是修修定的節目標題「{episode.topic}」，由程式帶入，一個字都不改；
+  你只從裡面挑一段連續的字當 emphasis，中間不跨標點。三平台由 renderer 固定，不輸出留言互動行。
 - 所有 template 示例文字一律不可用。
 
 ## 輸出
 只輸出純 JSON：
 {{
-  "episode_topic": "整份 Carousel 的社群編輯主題",
   "variant_override_reason": null,
   "pages": [
     {{"page_id":"cover","role":"cover","headline":"...","emphasis":"...","cutout":"guest_x.png","evidence_ids":["B0001"]}},
@@ -336,6 +339,15 @@ def _required(value: str | None, field: str, role: str) -> str:
     return value
 
 
+def _boxed(text: str, emphasis: str) -> str:
+    """重點剛好是「」裡的字時拿掉引號：重點框已經把它標出來了。
+
+    框是不能斷開的一塊，引號留在外面，「 會被丟在上一行的行尾（2026-12-22 傑克飛副本
+    封面：「啟動自己的「」換行「第二曲線」」）；放進框裡又會寬到被來賓的頭髮蓋住。
+    """
+    return text.replace(f"「{emphasis}」", emphasis, 1)
+
+
 def _materialise_page(
     draft: _DraftPage,
     *,
@@ -348,7 +360,7 @@ def _materialise_page(
     if draft.role == "cover":
         return CoverPage(
             **common,
-            headline=_required(draft.headline, "headline", draft.role),
+            headline=_boxed(_required(draft.headline, "headline", draft.role), draft.emphasis),
             emphasis=draft.emphasis,
             guest_name=episode.guest_name,
             guest_title=episode.guest_title,
@@ -357,14 +369,14 @@ def _materialise_page(
     if draft.role == "hook":
         return HookPage(
             **common,
-            question=_required(draft.question, "question", draft.role),
+            question=_boxed(_required(draft.question, "question", draft.role), draft.emphasis),
             emphasis=draft.emphasis,
             bridge=_required(draft.bridge, "bridge", draft.role),
         )
     if draft.role == "point":
         return PointPage(
             **common,
-            headline=_required(draft.headline, "headline", draft.role),
+            headline=_boxed(_required(draft.headline, "headline", draft.role), draft.emphasis),
             emphasis=draft.emphasis,
             body=_required(draft.body, "body", draft.role),
         )
@@ -458,12 +470,11 @@ def generate_copy_spec(
         raw = call(attempt_prompt)
         try:
             draft = _DraftResponse.model_validate(_extract_json(raw))
-            resolved_episode = episode.model_copy(update={"topic": draft.episode_topic})
             materialised = [
                 _materialise_page(
                     page,
                     transcript=transcript,
-                    episode=resolved_episode,
+                    episode=episode,
                     host=host,
                 )
                 for page in draft.pages
@@ -471,7 +482,7 @@ def generate_copy_spec(
             return PodcastCarouselCopySpecV1(
                 episode_id=episode_id,
                 revision=revision,
-                episode=resolved_episode,
+                episode=episode,
                 editorial_direction_path=editorial_direction_path,
                 pages=materialised,
                 publish_compatibility=(

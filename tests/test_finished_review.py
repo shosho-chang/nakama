@@ -557,7 +557,10 @@ def test_short_review_view_discovers_packets_and_exposes_short_component_lanes(
     assert "剪輯節奏" in response.text
     assert 'class="player-shell player-shell--short"' in response.text
     assert ".finished-gate { box-sizing: border-box; width: 100%;" in response.text
-    assert 'class="cut-tab__meta sho-mono"' in response.text
+    assert 'class="cut-tab__meta"' in response.text
+    assert "看短片成片" in response.text
+    # 短片也有「這支可以」（2026-12-21 新版；以前只有長精華有核准鈕）。
+    assert 'data-submit-action="approve_cut">這支可以</button>' in response.text
     assert ".sho .cut-tab" in response.text
     assert 'class="cut-tab__title"' in response.text
     assert "目前 REVIEW" not in response.text
@@ -749,3 +752,333 @@ def test_a_rewritten_chapter_card_shows_the_old_text_and_the_new_text(
     assert "退休不會解脫<" in body or "退休不會解脫\n" in body or "退休不會解脫 " in body
     assert "改寫" in body
     assert "03:00.000" in body
+
+
+# ── 成品審核頁不重算成品檔的雜湊 ────────────────────────────────────────────────
+# 成品是 render 那一步寫的，寫的時候就記了雜湊；審核頁只是讓人看。原本播影片的每個 Range
+# 請求都把整支預覽重讀一遍算雜湊（短片審核包還把每一支都算一遍），所以每拖一下時間軸
+# 就等一次，整個 Bridge 跟著不回應。
+
+_SHORT_EPISODE_URL = "/bridge/highlights/20260721%20%E9%84%AD%E5%9C%8B%E5%A8%81/finished"
+
+
+def _count_full_reads(monkeypatch: pytest.MonkeyPatch, review_module) -> list[Path]:
+    """把「整個檔案讀一遍算雜湊」包起來；回傳的清單每完整讀一次就多一筆。"""
+    real = review_module._file_sha256
+    read: list[Path] = []
+
+    def counted(path: Path) -> str:
+        read.append(Path(path))
+        return real(path)
+
+    monkeypatch.setattr(review_module, "_file_sha256", counted)
+    return read
+
+
+def _v3_preview(episode: Path) -> Path:
+    return episode / "highlights" / "review" / "value-L03" / "value-L03.mp4"
+
+
+def _save_draft(client: TestClient, episode: Path, current: Path):
+    return client.post(
+        f"/bridge/highlights/{episode.name}/finished/review",
+        cookies=_auth_cookie(),
+        data={
+            "manifest_sha256": hashlib.sha256(current.read_bytes()).hexdigest(),
+            "submit_action": "save_draft",
+            "selected_cut_id": "value-L03",
+            "cut_status__value-L03": "needs_changes",
+            "cut_feedback__value-L03": "Hero title 必須精準。",
+        },
+        follow_redirects=False,
+    )
+
+
+def test_v3_review_never_rereads_a_finished_file_to_hash_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    episode = tmp_path / "20260805 林之晨"
+    inspection, current = _ready_inspection(episode)
+    client, _, review_module = _client(monkeypatch, tmp_path, inspection)
+    read = _count_full_reads(monkeypatch, review_module)
+    base = f"/bridge/highlights/{episode.name}/finished"
+
+    assert client.get(base, cookies=_auth_cookie()).status_code == 200
+    for start in (0, 100, 200):
+        media = client.get(
+            f"{base}/media/value-L03",
+            headers={"Range": f"bytes={start}-{start + 9}"},
+            cookies=_auth_cookie(),
+        )
+        assert media.status_code == 206
+    assert client.get(f"{base}/subtitles/value-L03", cookies=_auth_cookie()).status_code == 200
+    assert _save_draft(client, episode, current).status_code == 303
+
+    assert read == []
+
+
+def test_v3_saved_revision_records_the_fingerprint_the_release_recorded(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    episode = tmp_path / "20260805 林之晨"
+    inspection, current = _ready_inspection(episode)
+    client, _, _ = _client(monkeypatch, tmp_path, inspection)
+
+    assert _save_draft(client, episode, current).status_code == 303
+
+    feedback = episode / "highlights" / "review" / "finished_review_feedback.v3.json"
+    revision = json.loads(feedback.read_text(encoding="utf-8"))["revisions"][0]
+    assert revision["preview_sha256"] == {"value-L03": inspection.cuts[0].preview.sha256}
+
+
+def test_v3_preview_whose_size_no_longer_matches_the_release_is_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 大小是不用讀檔就看得到的：render 到一半、或檔案被截斷，這裡擋得住
+    episode = tmp_path / "20260805 林之晨"
+    inspection, current = _ready_inspection(episode)
+    client, _, _ = _client(monkeypatch, tmp_path, inspection)
+    _v3_preview(episode).write_bytes(b"v3-preview" * 39)
+
+    media = client.get(
+        f"/bridge/highlights/{episode.name}/finished/media/value-L03", cookies=_auth_cookie()
+    )
+    assert media.status_code == 409
+    assert "preview file size does not match manifest" in media.text
+    assert _save_draft(client, episode, current).status_code == 409
+    assert not (episode / "highlights" / "review" / "finished_review_feedback.v3.json").exists()
+
+
+def test_short_playback_reads_no_packet_file_to_hash_it(client, finished_episode, monkeypatch):
+    import thousand_sunny.routers.highlight_review as review_module
+
+    _, episode, _ = finished_episode
+    packet = _write_short_packet(episode, "KS1")
+    _write_short_packet(episode, "KS2")
+    read = _count_full_reads(monkeypatch, review_module)
+
+    for start in (0, 100, 200):
+        media = client.get(
+            f"{_SHORT_EPISODE_URL}/media/KS1?format=short",
+            headers={"Range": f"bytes={start}-{start + 9}"},
+            cookies=_auth_cookie(),
+        )
+        assert media.status_code == 206
+    whole = client.get(f"{_SHORT_EPISODE_URL}/media/KS2?format=short", cookies=_auth_cookie())
+    assert whole.status_code == 200
+    assert whole.content == (packet / "短1_preview.mp4").read_bytes()
+    subtitles = client.get(
+        f"{_SHORT_EPISODE_URL}/subtitles/KS1?format=short", cookies=_auth_cookie()
+    )
+    assert subtitles.status_code == 200
+    assert "但是後來就發現說" in subtitles.text
+
+    assert read == []
+
+
+def test_short_review_page_still_fingerprints_the_packets_it_shows(
+    client, finished_episode, monkeypatch
+):
+    # 短片審核包沒有上游記好的雜湊：清單的身分是審核頁現場算的，回饋靠它對上「哪一版 render」
+    import thousand_sunny.routers.highlight_review as review_module
+
+    _, episode, _ = finished_episode
+    packet = _write_short_packet(episode, "KS1")
+    _write_short_packet(episode, "KS2")
+    read = _count_full_reads(monkeypatch, review_module)
+
+    def manifest_sha256() -> str:
+        page = client.get(f"{_SHORT_EPISODE_URL}?format=short", cookies=_auth_cookie())
+        assert page.status_code == 200
+        found = re.search(r'name="manifest_sha256" value="([0-9a-f]{64})"', page.text)
+        assert found
+        return found.group(1)
+
+    first = manifest_sha256()
+    assert len(read) == 6  # 兩支 × 預覽、字幕、事件檔
+    assert manifest_sha256() == first
+
+    (packet / "短1_preview.mp4").write_bytes(b"rebuilt-short-preview" * 30)
+
+    assert manifest_sha256() != first
+
+
+# ── 2026-12-21 新版：「這支可以」只記錄；輸出是另一顆按鈕，全部可以了才收 ─────────
+
+_EP_URL = "/bridge/highlights/20260721%20%E9%84%AD%E5%9C%8B%E5%A8%81"
+
+
+def _short_sha(client: TestClient) -> str:
+    page = client.get(f"{_EP_URL}/finished?format=short", cookies=_auth_cookie())
+    assert page.status_code == 200, page.text
+    match = re.search(r'name="manifest_sha256"\s+value="([0-9a-f]{64})"', page.text)
+    assert match, page.text
+    return match.group(1)
+
+
+def _approve_short(client: TestClient, sha: str):
+    return client.post(
+        f"{_EP_URL}/finished/review?format=short",
+        data={
+            "manifest_sha256": sha,
+            "submit_action": "approve_cut",
+            "selected_cut_id": "KS1",
+            "cut_status__KS1": "approved",
+        },
+        cookies=_auth_cookie(),
+        follow_redirects=False,
+    )
+
+
+def test_this_one_is_ok_only_records_and_never_exports(client, finished_episode, monkeypatch):
+    import thousand_sunny.routers.highlight_review as review_module
+
+    _, episode, _ = finished_episode
+    _write_short_packet(episode)
+
+    def _no_export(*_args, **_kwargs):
+        raise AssertionError("「這支可以」不該開 Resolve 輸出")
+
+    monkeypatch.setattr(review_module, "_start_publish_prep", _no_export)
+    response = _approve_short(client, _short_sha(client))
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"{_EP_URL}/finished?format=short&saved=1&cut=KS1"
+    audit = json.loads(
+        (episode / "highlights/review/short_finished_review_feedback.v1.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    latest = audit["revisions"][-1]
+    assert latest["decision"] == "approved_cut"
+    assert latest["cut_statuses"] == {"KS1": "approved"}
+
+
+def test_export_waits_until_every_cut_is_ok(client, finished_episode, monkeypatch):
+    import thousand_sunny.routers.highlight_review as review_module
+
+    _, episode, _ = finished_episode
+    _write_short_packet(episode)
+    monkeypatch.setattr(
+        review_module.threading,
+        "Thread",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("還沒全部可以就開始輸出")),
+    )
+    response = client.post(
+        f"{_EP_URL}/finished/export?format=short",
+        data={"manifest_sha256": _short_sha(client)},
+        cookies=_auth_cookie(),
+        follow_redirects=False,
+    )
+    assert response.status_code == 409
+    assert "還有 1 支沒說可以" in response.text
+
+
+def test_export_button_is_disabled_until_every_cut_is_ok(client, finished_episode):
+    _, episode, _ = finished_episode
+    _write_short_packet(episode)
+    page = client.get(f"{_EP_URL}/finished?format=short", cookies=_auth_cookie())
+    button = re.search(r'<button[^>]*id="export-open"[^>]*>', page.text)
+    assert button and "disabled" in button.group(0)
+    assert "0</b> / 1 支可以了" in page.text
+
+    _approve_short(client, _short_sha(client))
+    page = client.get(f"{_EP_URL}/finished?format=short", cookies=_auth_cookie())
+    button = re.search(r'<button[^>]*id="export-open"[^>]*>', page.text)
+    assert button and "disabled" not in button.group(0)
+    assert "用 Resolve 輸出 1 支成品" in page.text
+    # 按下去先確認：視窗講清楚會佔用 Resolve。
+    assert '<dialog class="watch-dialog" id="export-dialog"' in page.text
+    assert "輸出期間 Resolve 會被佔用" in page.text
+
+
+def test_export_starts_one_background_batch_after_every_cut_is_ok(
+    client, finished_episode, monkeypatch
+):
+    import thousand_sunny.routers.highlight_review as review_module
+
+    _, episode, _ = finished_episode
+    _write_short_packet(episode)
+    _approve_short(client, _short_sha(client))
+    started: list[tuple] = []
+
+    class _FakeThread:
+        def __init__(self, *, target, args, name, daemon):
+            started.append((target, args))
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(review_module.threading, "Thread", _FakeThread)
+    for _ in range(2):  # 連按兩次只排一批
+        response = client.post(
+            f"{_EP_URL}/finished/export?format=short",
+            data={"manifest_sha256": _short_sha(client)},
+            cookies=_auth_cookie(),
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        assert response.headers["location"].endswith("/finished?format=short&exporting=1")
+    assert len(started) == 1
+    target, (episode_dir, review_format, cut_ids) = started[0]
+    assert target is review_module._run_export_batch
+    assert (episode_dir.name, review_format, cut_ids) == ("20260721 鄭國威", "short", ["KS1"])
+    review_module._EXPORT_BATCHES.clear()
+
+
+def test_export_is_refused_on_the_acceptance_site(client, finished_episode, monkeypatch):
+    _, episode, _ = finished_episode
+    _write_short_packet(episode)
+    _approve_short(client, _short_sha(client))
+    monkeypatch.setenv("NAKAMA_ACCEPTANCE", "1")
+    response = client.post(
+        f"{_EP_URL}/finished/export?format=short",
+        data={"manifest_sha256": _short_sha(client)},
+        cookies=_auth_cookie(),
+        follow_redirects=False,
+    )
+    assert response.status_code == 409
+    assert "驗收站" in response.text
+
+
+def test_batch_exports_one_after_another_and_stops_at_the_first_failure(tmp_path, monkeypatch):
+    import thousand_sunny.routers.highlight_review as review_module
+    import thousand_sunny.routers.packaging as packaging_router
+
+    episode_dir = tmp_path / "20261218 傑克飛"
+    (episode_dir / "highlights" / "exports").mkdir(parents=True)
+    order: list[str] = []
+    finished: list[str] = []
+
+    def _fake_export(ep: Path, cut_id: str) -> None:
+        order.append(cut_id)
+        status = "failed" if cut_id == "L2" else "rendered"
+        receipt = ep / "highlights" / "exports" / f".publish_prep_{cut_id}.json"
+        receipt.write_text(
+            json.dumps({"status": status, "error": "Resolve 當掉"}), encoding="utf-8"
+        )
+
+    monkeypatch.setattr(review_module, "_start_publish_prep", _fake_export)
+    monkeypatch.setattr(
+        packaging_router, "finish_export", lambda episode, cut_id: finished.append(cut_id)
+    )
+    key = (str(episode_dir.resolve()), "long")
+    review_module._EXPORT_BATCHES[key] = {
+        "queue": ["L1", "L2", "L3"],
+        "done": [],
+        "current": None,
+        "finished": False,
+    }
+    try:
+        review_module._run_export_batch(episode_dir, "long", ["L1", "L2", "L3"])
+        batch = review_module._EXPORT_BATCHES[key]
+        assert order == ["L1", "L2"]  # L2 失敗就停，不開 L3
+        assert finished == ["L1"]  # 輸出好的那支接著登錄、套標題封面
+        assert batch["done"] == ["L1"]
+        assert batch["finished"] is True
+        assert batch["error"] == "L2：Resolve 當掉"
+    finally:
+        review_module._EXPORT_BATCHES.pop(key, None)

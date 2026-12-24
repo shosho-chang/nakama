@@ -95,6 +95,30 @@ def test_stage_files_cleans_already_uploaded_keys_when_later_upload_fails(tmp_pa
     assert fake.deletes == [("nakama-meta-staging", f"meta-stage/{'a' * 24}")]
 
 
+def test_instagram_images_are_staged_as_jpeg_and_the_original_png_is_untouched(tmp_path: Path):
+    """IG 的發文 API 只收 JPEG；圖卡是 PNG（2026-12-24）。"""
+    from PIL import Image
+
+    page = tmp_path / "01.png"
+    Image.new("RGBA", (1080, 1350), "#f47430").save(page)
+    before = page.read_bytes()
+    seen = []
+
+    class ReadingS3(FakeS3):
+        def upload_file(self, filename, bucket, key, ExtraArgs=None):  # noqa: N803
+            with Image.open(filename) as image:
+                seen.append((image.format, image.size, image.mode))
+            super().upload_file(filename, bucket, key, ExtraArgs=ExtraArgs)
+
+    fake = ReadingS3()
+    [staged] = MediaStager(config(), fake).stage_images_as_jpeg([page])
+
+    assert seen == [("JPEG", (1080, 1350), "RGB")]
+    assert staged.content_type == "image/jpeg"
+    assert fake.uploads[0][3] == {"ContentType": "image/jpeg"}
+    assert page.read_bytes() == before
+
+
 def test_cleanup_deduplicates_keys_and_rejects_non_staging_key():
     fake = FakeS3()
     stager = MediaStager(config(), fake)

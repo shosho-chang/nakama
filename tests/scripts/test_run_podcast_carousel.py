@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from argparse import Namespace
+from types import SimpleNamespace
 
 import pytest
 
@@ -150,10 +151,19 @@ def test_runner_only_validates_reviewed_artifacts_and_renders(tmp_path, monkeypa
     spec_path, panel_path = _write_artifacts(tmp_path, spec, panel)
     rendered = []
     monkeypatch.setitem(sys.modules, "shared.llm", None)
+    tight = SimpleNamespace(
+        status="needs_review", notes=["hook.question=66px below pilot floor 76px"]
+    )
+    manifest = SimpleNamespace(
+        pages=[
+            SimpleNamespace(page_id="cover", page_number=1, fit=SimpleNamespace(status="fit")),
+            SimpleNamespace(page_id="hook", page_number=2, fit=tight),
+        ]
+    )
     monkeypatch.setattr(
         run_podcast_carousel,
         "render_carousel",
-        lambda **kwargs: rendered.append(kwargs),
+        lambda **kwargs: rendered.append(kwargs) or manifest,
     )
 
     summary = run_podcast_carousel.run(_args(episode_dir, template_dir, spec_path, panel_path))
@@ -163,6 +173,9 @@ def test_runner_only_validates_reviewed_artifacts_and_renders(tmp_path, monkeypa
     assert (editorial / "panel_result.v1.json").is_file()
     assert len(rendered) == 1
     assert summary["panel_status"] == "converged"
+    assert summary["layout_problems"] == [
+        "hook（02.png）：hook.question=66px below pilot floor 76px"
+    ]
 
 
 @pytest.mark.parametrize(

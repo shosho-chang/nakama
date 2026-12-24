@@ -11,7 +11,7 @@ import argparse
 import sys
 import time
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -76,8 +76,13 @@ def scan_due(
     now: datetime | None = None,
     episode: str | None = None,
     cut: str | None = None,
+    max_late: timedelta | None = None,
 ) -> dict[str, Any]:
-    """Return a portable, secret-free plan without claiming or writing state."""
+    """Return a portable, secret-free plan without claiming or writing state.
+
+    ``max_late``: an approved target this far past its anchor is left alone (the
+    computer was off); the Bridge asks whether to publish now or pick a new time.
+    """
 
     current = _clock(now)
     scope_episode, scope_cut = _validated_scope(episode, cut)
@@ -154,7 +159,9 @@ def scan_due(
             "anchor_at": anchor_at.isoformat(),
             "status": status,
         }
-        if status == "approved":
+        if status == "approved" and max_late is not None and current - anchor_at > max_late:
+            counts["excluded_missed"] += 1
+        elif status == "approved":
             plan_item["claim_reason"] = "approved_due"
             candidates.append(plan_item)
             counts["due_candidates"] += 1
@@ -194,6 +201,7 @@ def run_cycle(
     now: datetime | None = None,
     episode: str | None = None,
     cut: str | None = None,
+    max_late: timedelta | None = None,
     adapters: Mapping[str, SocialPublishAdapter] | None = None,
     record_success: Callable[[str], None] = heartbeat.record_success,
     record_failure: Callable[[str, str], None] = heartbeat.record_failure,
@@ -205,6 +213,8 @@ def run_cycle(
         scan_options: dict[str, Any] = {"now": current}
         if episode is not None or cut is not None:
             scan_options.update(episode=episode, cut=cut)
+        if max_late is not None:
+            scan_options["max_late"] = max_late
         plan = scan_due(**scan_options)
     except Exception as exc:
         payload = {

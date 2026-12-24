@@ -5,7 +5,7 @@ Coverage:
 - guest_cutout.sample：機位驗證 fail loud（占比不足 → ValueError、funnel 不被呼叫）
 - guest_cutout.sample happy path：驗證過 → funnel 收到 window、回傳 JSON-ready dicts
 - guest_cutout.finalize：檔名 = cutout_filename("guest", i, emotion)、落 vault podcast 目錄
-- render_still.ensure_recipe_supported：youtube_book fail loud 附指引、未知配方 ValueError
+- render_still.ensure_recipe_supported：youtube_book／youtube_explanation fail loud 指向 youtube-packaging、未知配方 ValueError
 - attach_packages：中間態 packages.json 回填 3 package → 整檔過 S1 validator、雙落點
 - attach_packages：CJK PNG 檔名被 schema 擋（整檔驗證 → 兩份都不落）
 - thumbnail_playbook：PlaybookPairing 帶 why_they_pair 且 compact formatter 有印
@@ -612,9 +612,10 @@ def test_sample_memo_mode_tampered_evidence_aborts_before_funnel(monkeypatch, tm
 # ---------------------------------------------------------------------------
 
 
-def test_youtube_book_fails_loud_with_guidance():
-    with pytest.raises(NotImplementedError, match="Attachments/cutouts/reference/youtube_book"):
-        render_still.ensure_recipe_supported("youtube_book")
+@pytest.mark.parametrize("recipe", ["youtube_book", "youtube_explanation"])
+def test_youtube_main_channel_recipes_point_to_youtube_packaging(recipe):
+    with pytest.raises(NotImplementedError, match="youtube-packaging"):
+        render_still.ensure_recipe_supported(recipe)
 
 
 def test_unknown_recipe_rejected():
@@ -1202,6 +1203,33 @@ def test_render_request_rerenders_textonly_after_highlight_padding_converges(mon
     # gate 上用滾輪調的字級，成品與 text-only 對照圖都要照用
     assert font_px == {148}
     assert font_weight == {"bold"}  # 配方沒寫字重＝預設粗體
+
+
+def test_render_request_default_eye_line_keeps_heads_near_the_top():
+    """沒拖過人物時，頭頂要貼近上緣——修修 2026-12-11：「你的 headspace 都留太多了」。
+
+    地標取自 20261208 張旭嵐的兩顆 serious 基準 cutout。舊預設（眼線 307）把這兩顆頭的
+    頭頂放在 70／60px；他手調過的 14 張封面，頭頂中位數是 14／19px。
+    """
+    host = {"head_top": 113, "eye": 313.9, "chin": 509.4, "cutout_h": 841, "cutout_w": 922}
+    guest = {"head_top": 148, "eye": 339.1, "chin": 509.5, "cutout_h": 842, "cutout_w": 960}
+    host["head_cols"], guest["head_cols"] = [303, 673], [182, 621]
+
+    def height_pct(lm):
+        head = lm["chin"] - lm["head_top"]
+        return render_request.TARGET_HEAD_PX / head * lm["cutout_h"] / render_request.CANVAS_H * 100
+
+    eye = render_request.EYE_TARGET_PX
+    g = render_request._solve(guest, height_pct(guest), eye, render_request.GUEST_HEAD_X, "guest")
+    h = render_request._solve(host, height_pct(host), g["eye"], render_request.HOST_HEAD_X, "host")
+
+    assert g["eye"] == pytest.approx(eye, abs=0.1) and h["eye"] == pytest.approx(eye, abs=0.1)
+    for placed in (h, g):
+        assert 0 <= placed["crown"] <= 40, placed  # 頭頂留白不超過畫布高的 6%
+        assert placed["y_pct"] < 0, placed  # 人仍然蓋到畫布底，不露背景
+
+    # CLI 的 --eye-target 預設必須接在這個常數上，不能另外寫一個數字
+    assert "default=EYE_TARGET_PX" in Path(render_request.__file__).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("failure", ["missing-sidecar", "png-tamper", "asset-path-drift"])

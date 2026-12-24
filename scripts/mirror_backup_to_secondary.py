@@ -36,6 +36,7 @@ import tempfile
 from pathlib import Path
 
 from shared.alerts import alert
+from shared.backup_targets import BACKUP_STEMS
 from shared.config import load_config
 from shared.heartbeat import record_failure, record_success
 from shared.log import get_logger
@@ -45,7 +46,7 @@ from shared.secondary_storage import B2Client, B2Unavailable
 logger = get_logger("nakama.backup_mirror")
 
 _JOB_NAME = "nakama-backup-mirror"  # heartbeat key — keep stable across releases
-_DBS = ("state", "nakama")
+_DBS = BACKUP_STEMS
 _ALL_TIERS = (
     ("daily", ""),
     ("weekly", "-weekly"),

@@ -11,17 +11,26 @@
   padding: var(--sho-s-3) var(--sho-s-4);
 }
 
+/* 2026-12-21 新版：標題、底線分頁、髮絲線列，不包盒子、不用左側彩條。 */
+.pick-h1 { margin: 0 0 var(--sho-s-3); font-size: 26px; line-height: 1.25; color: var(--sho-ink); }
+.pick-tabs { display: flex; gap: var(--sho-s-5); border-bottom: 1px solid var(--sho-line); margin-bottom: var(--sho-s-4); }
+.pick-tab { padding: 6px 0 9px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--sho-muted); font-size: 14px; text-decoration: none; }
+.pick-tab i { font-style: normal; font-size: 12px; margin-left: var(--sho-s-2); color: var(--sho-muted); font-weight: 400; }
+.pick-tab[aria-current="page"] { border-bottom-color: var(--sho-accent); color: var(--sho-ink); font-weight: 700; }
+.pick-next { display: flex; justify-content: space-between; gap: var(--sho-s-4); margin: 0 0 var(--sho-s-4); padding: var(--sho-s-2) 0; border-block: 1px solid var(--sho-line); color: var(--sho-text-2); }
+.pick-next a { color: var(--sho-ink); font-weight: 700; text-decoration: underline; text-decoration-color: var(--sho-line-2); text-underline-offset: 3px; }
+.pick-playing { margin: var(--sho-s-2) 0 0; font-size: 13px; color: var(--sho-text-2); min-height: 1.5em; }
+.pick-saved { margin-left: auto; font-size: 13px; color: var(--sho-success); }
 .highlight-theatre {
   display: grid;
-  grid-template-columns: minmax(240px, .72fr) minmax(420px, 1.6fr);
-  gap: var(--sho-s-5);
-  align-items: center;
-  padding: var(--sho-s-4);
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 760px;
 }
+.sho .highlight-theatre.sho-panel { border: 0; background: transparent; padding: 0; box-shadow: none; }
 
 .highlight-theatre h2 { margin: var(--sho-s-2) 0; }
 .highlight-theatre p { color: var(--sho-text-2); line-height: 1.65; }
-.highlight-theatre video { width: 100%; max-height: 52vh; background: var(--sho-ink); border-radius: var(--sho-r-1); }
+.highlight-theatre video { order: -1; width: 100%; max-height: 52vh; background: var(--sho-ink); border-radius: var(--sho-r-1); }
 
 /* 長／短兩個 gate 是同一張表單、同一個版面，只有讀寫的檔案不同。分頁列放在標題
    下方，讓「這一頁在審哪一種」永遠看得到——短片以前根本沒有入口。 */
@@ -47,17 +56,15 @@
   color: var(--sho-text-2);
 }
 
-.highlight-grid { display: grid; gap: var(--sho-s-3); margin-top: var(--sho-s-4); }
+.highlight-grid { display: grid; gap: 0; margin-top: var(--sho-s-4); border-bottom: 1px solid var(--sho-line); }
 .highlight-card {
   display: grid;
   grid-template-columns: 116px 1fr;
-  border: 1px solid var(--sho-line);
-  border-left: 4px solid var(--sho-line-2);
-  background: var(--sho-bg-2);
-  transition: border-color var(--sho-t-base) var(--sho-ease), background var(--sho-t-base) var(--sho-ease);
+  border-top: 1px solid var(--sho-line);
+  background: transparent;
 }
-.highlight-card.is-selected { border-left-color: var(--sho-accent); background: var(--sho-bg); }
-.highlight-card.is-previewing { border-color: var(--sho-accent-line); }
+.highlight-card.is-selected .highlight-rank { color: var(--sho-accent); }
+.highlight-card.is-previewing { background: var(--sho-bg-2); }
 
 .highlight-card__rail {
   display: flex;
@@ -103,8 +110,7 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--sho-s-4);
-  border: 1px solid var(--sho-line-2);
-  border-bottom: 0;
+  border-top: 1px solid var(--sho-line-2);
   background: color-mix(in oklch, var(--sho-bg) 94%, transparent);
   backdrop-filter: blur(12px);
   padding: var(--sho-s-3) var(--sho-s-4);

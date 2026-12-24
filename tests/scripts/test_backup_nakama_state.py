@@ -12,6 +12,15 @@ import pytest
 
 
 @pytest.fixture
+def _external_sources(tmp_path, _data_dir_with_state, monkeypatch) -> dict[str, Path]:
+    """Treat the tmp data dir as production, with cake/fleet at their own tmp paths."""
+    sources = {stem: tmp_path / "external" / f"{stem}.db" for stem in ("cake", "fleet")}
+    monkeypatch.setattr("shared.backup_targets._EXTERNAL_SOURCES", sources)
+    monkeypatch.setattr("shared.backup_targets.DEFAULT_DATA_DIR", _data_dir_with_state)
+    return sources
+
+
+@pytest.fixture
 def _data_dir_with_state(tmp_path: Path, monkeypatch) -> Path:
     """Create a realistic Nakama data/ dir with a non-empty state.db."""
     data = tmp_path / "data"
@@ -79,26 +88,17 @@ def test_main_uploads_non_empty_dbs_on_ordinary_weekday(_data_dir_with_state, _f
 
 
 def test_main_calls_retention_per_tier_per_db(_data_dir_with_state, _fake_r2):
-    """Retention runs across all 3 tiers × 2 DBs even on a daily-only day."""
+    """Retention runs across all 3 tiers × every DB even on a daily-only day."""
     from scripts.backup_nakama_state import main
+    from shared.backup_targets import BACKUP_STEMS
 
     with _patch_now(datetime(2026, 4, 24, 4, 0, tzinfo=ZoneInfo("Asia/Taipei"))):
         assert main() == 0
 
     retention_calls = _fake_r2.delete_older_than.call_args_list
-    # 2 dbs (state, nakama) × 3 tiers (daily, weekly, monthly) = 6
-    assert len(retention_calls) == 6
-
     prefixes = [c.kwargs["prefix"] for c in retention_calls]
     assert sorted(prefixes) == sorted(
-        [
-            "state/",
-            "state-weekly/",
-            "state-monthly/",
-            "nakama/",
-            "nakama-weekly/",
-            "nakama-monthly/",
-        ]
+        f"{stem}{suffix}/" for stem in BACKUP_STEMS for suffix in ("", "-weekly", "-monthly")
     )
 
 
@@ -138,6 +138,7 @@ def test_main_writes_weekly_on_sunday(_data_dir_with_state, _fake_r2):
 
 def test_weekly_retention_uses_weeks_env(_data_dir_with_state, _fake_r2, monkeypatch):
     from scripts.backup_nakama_state import main
+    from shared.backup_targets import BACKUP_STEMS
 
     monkeypatch.setenv("NAKAMA_BACKUP_WEEKLY_RETENTION_WEEKS", "4")
     with _patch_now(datetime(2026, 4, 26, 4, 0, tzinfo=ZoneInfo("Asia/Taipei"))):
@@ -148,7 +149,7 @@ def test_weekly_retention_uses_weeks_env(_data_dir_with_state, _fake_r2, monkeyp
         for c in _fake_r2.delete_older_than.call_args_list
         if c.kwargs["prefix"].endswith("-weekly/")
     ]
-    assert len(weekly_prune) == 2
+    assert len(weekly_prune) == len(BACKUP_STEMS)
     for c in weekly_prune:
         assert c.args[0] == 4 * 7  # 4 weeks → 28 days
 
@@ -401,3 +402,53 @@ def test_backed_up_content_matches_source(_data_dir_with_state, tmp_path):
         assert row == ("hello",)
     finally:
         conn.close()
+
+
+# ---- DBs outside the Nakama data dir ----------------------------------------
+
+
+def test_main_backs_up_external_and_data_dir_dbs(_data_dir_with_state, _external_sources, _fake_r2):
+    from scripts.backup_nakama_state import main
+
+    for path in (
+        _external_sources["cake"],
+        _external_sources["fleet"],
+        _data_dir_with_state / "conversations.db",
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(path))
+        conn.execute("CREATE TABLE t (id INTEGER)")
+        conn.commit()
+        conn.close()
+
+    with _patch_now(datetime(2026, 4, 24, 4, 0, tzinfo=ZoneInfo("Asia/Taipei"))):
+        assert main() == 0
+
+    assert sorted(c.args[1] for c in _fake_r2.upload_file.call_args_list) == [
+        "cake/2026/04/24/cake.db.gz",
+        "conversations/2026/04/24/conversations.db.gz",
+        "fleet/2026/04/24/fleet.db.gz",
+        "state/2026/04/24/state.db.gz",
+    ]
+
+
+def test_all_backup_scripts_share_one_db_list():
+    from scripts import (
+        backup_nakama_state,
+        mirror_backup_to_secondary,
+        restore_from_r2,
+        verify_backup_integrity,
+    )
+    from shared.backup_targets import BACKUP_STEMS
+
+    assert backup_nakama_state._DBS == tuple(f"{s}.db" for s in BACKUP_STEMS)
+    assert mirror_backup_to_secondary._DBS == BACKUP_STEMS
+    assert verify_backup_integrity._DBS == BACKUP_STEMS
+    assert restore_from_r2._VALID_DBS == BACKUP_STEMS
+
+
+def test_source_path_overridden_data_dir_sandboxes_external_dbs(tmp_path):
+    from shared.backup_targets import DEFAULT_DATA_DIR, source_path
+
+    assert source_path("cake", DEFAULT_DATA_DIR) == Path("/var/lib/cake/cake.db")
+    assert source_path("cake", tmp_path) == tmp_path / "cake.db"

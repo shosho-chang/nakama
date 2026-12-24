@@ -32,6 +32,14 @@ from publish_upload import (  # noqa: E402
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_playlists_by_default(tmp_path_factory, monkeypatch):
+    """舊測試的假 YouTube 沒有 playlistItems；播放清單只在下面專門的測試開。"""
+    monkeypatch.setattr(
+        publish_upload, "PLAYLISTS_CONFIG", tmp_path_factory.mktemp("cfg") / "none.yaml"
+    )
+
+
 def test_to_utc_iso_converts_taipei():
     assert to_utc_iso("2026-08-10T20:00:00+08:00") == "2026-08-10T12:00:00Z"
 
@@ -45,7 +53,7 @@ def test_to_utc_iso_rejects_naive():
 TARGET = {
     "title": "腦科學家的腦腐自救 3 步",
     "description": "hook…\n\n00:00 開場",
-    "publish_at": "2026-08-10T20:00:00+08:00",
+    "publish_at": "2099-08-10T20:00:00+08:00",
 }
 RELEASE = {"cut_id": "punch-L5"}
 
@@ -53,8 +61,30 @@ RELEASE = {"cut_id": "punch-L5"}
 def test_build_insert_body_private_with_schedule():
     body = build_insert_body(TARGET, RELEASE)
     assert body["status"]["privacyStatus"] == "private"
-    assert body["status"]["publishAt"] == "2026-08-10T12:00:00Z"
+    assert body["status"]["publishAt"] == "2099-08-10T12:00:00Z"
     assert body["snippet"]["defaultAudioLanguage"] == "zh-TW"
+
+
+def test_publish_now_waits_for_cover_and_captions_before_going_public():
+    """「現在發布」：上傳時不帶過去的 publishAt（YouTube 會立刻公開），都處理完才公開。"""
+    from unittest.mock import MagicMock
+
+    from scripts.publish_upload import _go_public
+
+    now = {**TARGET, "publish_at": "2026-01-01T00:00:00+00:00", "video_id": "v1"}
+    assert build_insert_body(now, RELEASE)["status"] == {
+        "privacyStatus": "private",
+        "selfDeclaredMadeForKids": False,
+    }
+    yt = MagicMock()
+    assert _go_public(yt, RELEASE, now) is None
+    assert yt.videos().update.call_args.kwargs["body"]["status"]["privacyStatus"] == "public"
+    yt = MagicMock()
+    for later in (None, "2099-01-01T00:00:00+00:00"):
+        assert _go_public(yt, RELEASE, {**now, "publish_at": later}) is None
+    yt.videos.assert_not_called()
+    yt.videos().update().execute.side_effect = TimeoutError("x")
+    assert "沒有設成公開" in _go_public(yt, RELEASE, now)
 
 
 def test_build_insert_body_no_schedule_stays_private():
@@ -729,3 +759,90 @@ def test_reconcile_not_found_fails_loud_without_clearing_video_id(tmp_path):
     stored = get_release("ep", "short-1")["targets"][0]
     assert stored["status"] == "uploaded"
     assert stored["video_id"] == "yt-short-1"
+
+
+# ---------------------------------------------------------------- 播放清單
+
+
+def test_repo_playlist_config_routes_full_long_short():
+    """真正的 config：完整節目進 Podcast＋完整訪談、長精華進精華段落、短片不加。"""
+    cfg = Path(__file__).resolve().parent.parent / "config" / "youtube_playlists.yaml"
+    titles = lambda rel: [e["title"] for e in publish_upload.playlists_for(rel, cfg)]  # noqa: E731
+    assert titles({"cut_id": "full", "format": "long"}) == [
+        "張修修的不正常人類研究所 Podcast",
+        "完整訪談",
+    ]
+    assert titles({"cut_id": "story-L01", "format": "long"}) == ["精華段落"]
+    assert titles({"cut_id": "punch-S01", "format": "short"}) == []
+
+
+class _PlaylistYouTube:
+    def __init__(self, already_in=(), fail_on=()):
+        self.already_in, self.fail_on, self.inserted = set(already_in), set(fail_on), []
+
+    def playlistItems(self):  # noqa: N802 - mirrors googleapiclient
+        return self
+
+    def list(self, *, part, playlistId, videoId, maxResults):  # noqa: N803
+        items = [{"id": "x"}] if playlistId in self.already_in else []
+        return SimpleNamespace(execute=lambda: {"items": items})
+
+    def insert(self, *, part, body):
+        pid = body["snippet"]["playlistId"]
+        assert body["snippet"]["resourceId"] == {"kind": "youtube#video", "videoId": "vid"}
+
+        def run():
+            if pid in self.fail_on:
+                raise RuntimeError("quota")
+            self.inserted.append(pid)
+            return {}
+
+        return SimpleNamespace(execute=run)
+
+
+def _write_cfg(tmp_path):
+    cfg = tmp_path / "pl.yaml"
+    cfg.write_text(
+        "full:\n  - {id: P1, title: Podcast}\n  - {id: P2, title: 完整訪談}\n"
+        "long:\n  - {id: P3, title: 精華段落}\nshort: []\n",
+        encoding="utf-8",
+    )
+    return cfg
+
+
+def test_ensure_playlists_skips_ones_already_containing_the_video(tmp_path, monkeypatch):
+    monkeypatch.setattr(publish_upload, "PLAYLISTS_CONFIG", _write_cfg(tmp_path))
+    yt = _PlaylistYouTube(already_in={"P1"})
+    errors = publish_upload._ensure_playlists(yt, {"cut_id": "full"}, {"video_id": "vid"})
+    assert errors == []
+    assert yt.inserted == ["P2"]
+
+
+def test_playlist_failure_keeps_video_uploaded_with_recoverable_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(publish_upload, "PLAYLISTS_CONFIG", _write_cfg(tmp_path))
+    monkeypatch.setattr(publish_upload, "_reconcile_best_effort", lambda *_a: None)
+    updates = []
+    monkeypatch.setattr(
+        "shared.release_store.update_target",
+        lambda target_id, **fields: updates.append(fields),
+    )
+    yt = _PlaylistYouTube(fail_on={"P1"})
+    release = {"cut_id": "full", "format": "short", "episode": "ep", "file_path": "x.mp4"}
+    target = {"id": 1, "video_id": "vid", "thumbnail_status": "skipped"}
+    publish_upload._finish_ancillary_steps(yt, release, target, tmp_path)
+    final = updates[-1]
+    assert final["status"] == "uploaded"
+    assert "--playlists-only" in final["error"] and "Podcast" in final["error"]
+    assert yt.inserted == ["P2"]
+
+
+def test_short_adds_no_playlist(tmp_path, monkeypatch):
+    monkeypatch.setattr(publish_upload, "PLAYLISTS_CONFIG", _write_cfg(tmp_path))
+    yt = _PlaylistYouTube()
+    assert (
+        publish_upload._ensure_playlists(
+            yt, {"cut_id": "punch-S01", "format": "short"}, {"video_id": "vid"}
+        )
+        == []
+    )
+    assert yt.inserted == []

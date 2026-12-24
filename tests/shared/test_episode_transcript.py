@@ -46,15 +46,23 @@ def test_editorial_master_wins_over_legacy_file(tmp_path, monkeypatch):
 
     import agents.brook.script_video.editorial_master as em
 
+    asked: list[dict] = []
+
+    def _open(_self, **kwargs):
+        asked.append(kwargs)
+        return _Selection()
+
     monkeypatch.setattr(
         em,
         "EditorialMasterRequest",
-        lambda *a, **k: type("R", (), {"open": lambda _s: _Selection()})(),
+        lambda *a, **k: type("R", (), {"open": _open})(),
     )
     source = resolve_transcript_srt(tmp_path)
     assert source.origin == "editorial_master"
     assert source.srt_path == master_srt
     assert source.lineage == {"episode_id": "ep", "content_hash": "abc"}
+    # 找字幕檔不需要把 8 GB 的 master.mp4 整支重讀一遍
+    assert asked == [{"rehash_media": False}]
 
 
 def test_broken_editorial_master_does_not_fall_back(tmp_path, monkeypatch):

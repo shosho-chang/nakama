@@ -535,7 +535,7 @@ def _complete_fixture(
         population=population if population != "zero" else "zero",
         decision=decision,
     )
-    request_path = release.init_request(root, episode_id="fixture-episode")
+    request_path = release.init_request(root, episode_id="fixture-episode", audio_reading=False)
     release.seal_request(request_path)
     return request_path
 
@@ -562,7 +562,7 @@ def _mutate_evidence(root: Path, family: str, mutation) -> None:
 
 def test_init_status_progresses_to_finalize_without_future_hashes(tmp_path: Path) -> None:
     _early_inputs(tmp_path)
-    request_path = release.init_request(tmp_path, episode_id="fixture-episode")
+    request_path = release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
     request_raw = json.loads(request_path.read_bytes())
     assert request_raw["inputs"]["text_audit_a"]["sha256"] is None
     code, raw = release.status(release.load_request(request_path))
@@ -652,7 +652,7 @@ def test_missing_one_major_asr_fails_closed(tmp_path: Path) -> None:
         population="major",
         include_qwen=False,
     )
-    request_path = release.init_request(tmp_path, episode_id="fixture-episode")
+    request_path = release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
     with pytest.raises(release.SubtitleReleaseError, match="missing keys"):
         release.build_release(release.load_request(request_path))
 
@@ -667,7 +667,7 @@ def test_unknown_audio_category_fails_closed(tmp_path: Path) -> None:
         population="major",
         reason_code="invented_category",
     )
-    request_path = release.init_request(tmp_path, episode_id="fixture-episode")
+    request_path = release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
     with pytest.raises(release.SubtitleReleaseError, match="unknown audio reason"):
         release.build_release(release.load_request(request_path))
 
@@ -973,7 +973,7 @@ def test_tampered_dual_asr_evidence_fails_closed(tmp_path: Path) -> None:
 
 def test_request_path_escape_is_rejected(tmp_path: Path) -> None:
     _early_inputs(tmp_path)
-    request_path = release.init_request(tmp_path, episode_id="fixture-episode")
+    request_path = release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
     payload = json.loads(request_path.read_bytes())
     payload["inputs"]["normalized_audio"]["path"] = "../escape.wav"
     request_path.write_bytes(_canonical(payload))
@@ -990,7 +990,7 @@ def test_init_rejects_episode_id_different_from_episode_directory(
 
 def test_load_rejects_tampered_episode_id(tmp_path: Path) -> None:
     _early_inputs(tmp_path)
-    request_path = release.init_request(tmp_path, episode_id="fixture-episode")
+    request_path = release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
     payload = json.loads(request_path.read_bytes())
     payload["episode_id"] = "tampered-episode"
     request_path.write_bytes(_canonical(payload))
@@ -1002,7 +1002,7 @@ def test_cli_status_output_is_replaceable_across_phase_transitions(
     tmp_path: Path,
 ) -> None:
     _early_inputs(tmp_path)
-    request_path = release.init_request(tmp_path, episode_id="fixture-episode")
+    request_path = release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
     status_path = tmp_path / "subtitle-release/memo-dual-audit-v1/status.json"
     assert (
         release.main(
@@ -1077,9 +1077,9 @@ def test_same_input_rerun_is_byte_identical(tmp_path: Path) -> None:
 
 def test_init_rerun_is_byte_identical(tmp_path: Path) -> None:
     _early_inputs(tmp_path)
-    first = release.init_request(tmp_path, episode_id="fixture-episode")
+    first = release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
     first_raw = first.read_bytes()
-    second = release.init_request(tmp_path, episode_id="fixture-episode")
+    second = release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
     assert second == first
     assert second.read_bytes() == first_raw
 
@@ -1099,14 +1099,16 @@ def test_prepare_major_audio_and_run_both_official_asr_families(
         audio=_pcm_wav(6000, sample_width_bytes=3, channels=2),
     )
     _text_inputs(tmp_path, unresolved="major")
-    request_path = release.init_request(tmp_path, episode_id="fixture-episode")
+    request_path = release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
     request = release.seal_request(request_path)
 
-    plan_raw = release.prepare_major_audio(request, padding_ms=1000)
+    # Legacy v1 producer: still reachable for replaying already-finished episodes.
+    plan_raw = release.prepare_major_audio(request, padding_ms=1000, schema_version=1)
     plan_path = tmp_path / release.DEFAULT_MAJOR_AUDIO_PLAN
     assert plan_path.read_bytes() == plan_raw
     plan = json.loads(plan_raw)
     assert plan["contract"] == release.MAJOR_AUDIO_PLAN_CONTRACT
+    assert plan["schema_version"] == 1
     assert len(plan["jobs"]) == 1
     assert plan["jobs"][0]["target"] == {"start_ms": 2000, "end_ms": 2900}
     clip = tmp_path / plan["jobs"][0]["clip"]["path"]
@@ -1190,9 +1192,9 @@ def test_audio_decision_accepts_only_exact_audit_candidate_and_replays(
 ) -> None:
     _early_inputs(tmp_path)
     _text_inputs(tmp_path, unresolved="major")
-    request_path = release.init_request(tmp_path, episode_id="fixture-episode")
+    request_path = release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
     request = release.load_request(request_path)
-    release.prepare_major_audio(request, padding_ms=1000)
+    release.prepare_major_audio(request, padding_ms=1000, schema_version=1)
     plan_path = tmp_path / release.DEFAULT_MAJOR_AUDIO_PLAN
 
     def candidate_provider(**_kwargs):
@@ -1253,17 +1255,22 @@ def test_audio_decision_candidates_ignore_explicit_null_audit_proposals() -> Non
 def test_prepare_major_audio_zero_major_is_complete_empty_plan(tmp_path: Path) -> None:
     _early_inputs(tmp_path)
     _text_inputs(tmp_path, unresolved="none")
-    request = release.load_request(release.init_request(tmp_path, episode_id="fixture-episode"))
+    request = release.load_request(
+        release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
+    )
     plan = json.loads(release.prepare_major_audio(request))
     assert plan["jobs"] == []
     assert plan["major_component_count"] == 0
 
 
-def test_audio_decisions_retain_nonmajor_without_provider_calls(tmp_path: Path) -> None:
+def test_v1_audio_decisions_retain_nonmajor_without_provider_calls(tmp_path: Path) -> None:
+    """v1 only: non-major never got audio.  v2 clips every unresolved component."""
     _early_inputs(tmp_path)
     _text_inputs(tmp_path, unresolved="nonmajor")
-    request = release.load_request(release.init_request(tmp_path, episode_id="fixture-episode"))
-    release.prepare_major_audio(request)
+    request = release.load_request(
+        release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
+    )
+    release.prepare_major_audio(request, schema_version=1)
     plan_path = tmp_path / release.DEFAULT_MAJOR_AUDIO_PLAN
 
     def forbidden_provider(**_kwargs):
@@ -1305,7 +1312,9 @@ def test_run_major_asr_rejects_plan_tamper_and_unpinned_revision(
 ) -> None:
     _early_inputs(tmp_path)
     _text_inputs(tmp_path, unresolved="major")
-    request = release.load_request(release.init_request(tmp_path, episode_id="fixture-episode"))
+    request = release.load_request(
+        release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
+    )
     release.prepare_major_audio(request)
     plan_path = tmp_path / release.DEFAULT_MAJOR_AUDIO_PLAN
     plan = json.loads(plan_path.read_bytes())
@@ -1328,8 +1337,10 @@ def test_major_asr_loads_once_and_resumes_only_missing_components(
 ) -> None:
     _early_inputs(tmp_path)
     _text_inputs(tmp_path, unresolved="major")
-    request = release.load_request(release.init_request(tmp_path, episode_id="fixture-episode"))
-    release.prepare_major_audio(request, padding_ms=1000)
+    request = release.load_request(
+        release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
+    )
+    release.prepare_major_audio(request, padding_ms=1000, schema_version=1)
     plan_path = tmp_path / release.DEFAULT_MAJOR_AUDIO_PLAN
     plan = json.loads(plan_path.read_bytes())
     second = json.loads(json.dumps(plan["jobs"][0]))
@@ -1467,15 +1478,17 @@ def _run_both_families(tmp_path: Path, plan_path: Path, runner) -> None:
         )
 
 
-def _major_audio_fixture(tmp_path: Path):
+def _major_audio_fixture(tmp_path: Path, *, schema_version: int = 1):
     _early_inputs(tmp_path, audio=_pcm_wav(6000, sample_width_bytes=3, channels=2))
     _text_inputs(tmp_path, unresolved="major")
-    request = release.seal_request(release.init_request(tmp_path, episode_id="fixture-episode"))
-    release.prepare_major_audio(request, padding_ms=1000)
+    request = release.seal_request(
+        release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
+    )
+    release.prepare_major_audio(request, padding_ms=1000, schema_version=schema_version)
     return request, tmp_path / release.DEFAULT_MAJOR_AUDIO_PLAN
 
 
-def test_silent_major_component_is_a_valid_negative_observation(tmp_path: Path) -> None:
+def test_v1_silent_major_component_is_a_valid_negative_observation(tmp_path: Path) -> None:
     """跑完卻沒聽到語音 != provider 壞掉，整條線不該卡在這裡。
 
     2026-09-10 20260721 呂冠緯：Memo 在收工後的室內底噪上幻覺出四條 cue，兩份 text
@@ -1582,3 +1595,929 @@ def test_clamped_segment_end_survives_the_evidence_boundary_check() -> None:
     clip_start, clip_end = 3_048_340, 3_060_460
     duration = clip_end - clip_start
     assert release._clamped_segment_end_ms(12_160, duration) <= duration + 2
+
+
+# --- v2 tolerant dual-ASR adjudication (ADR-063 amendment 2026-12-04) -------------
+
+
+def _item(
+    original: str,
+    *,
+    a: list[str | None],
+    b: list[str | None],
+    b_risks: list[str] | None = None,
+    cue_numbers: list[int] | None = None,
+    major_risk: bool = True,
+) -> dict[str, object]:
+    return {
+        "a_proposals": a,
+        "b_proposals": b,
+        "b_risks": b_risks or [],
+        "cue_numbers": cue_numbers or [1],
+        "major_risk": major_risk,
+        "original": original,
+    }
+
+
+def test_v2_normalization_converts_simplified_and_strips_fillers() -> None:
+    assert release._tolerant_normalize("我们有医生") == release._tolerant_normalize("我們有醫生")
+    assert release._tolerant_normalize("嗯，我们 有医生！") == "我們有醫生"
+    assert release._tolerant_normalize("呃啊哦喔欸誒齁") == ""
+    assert release._tolerant_normalize("ＡＢＣ") == "abc"
+    # The old exact normalizer is what made v1 accept nothing.
+    assert release._normalize_recognition_text("我们有医生") != (
+        release._normalize_recognition_text("我們有醫生")
+    )
+
+
+def test_v2_semiglobal_distance_ignores_neighbour_words() -> None:
+    assert release._semiglobal_edit_distance("abc", "xxabcxx") == 0
+    assert release._semiglobal_edit_distance("abc", "xxabxx") == 1
+    assert release._semiglobal_edit_distance("abc", "") == 3
+    assert release._semiglobal_edit_distance("", "abc") == 0
+    faster = "我们有医生也有做金融理财相关领域的"
+    assert release._asr_distance("我們有醫生", faster) == 0
+    assert release._asr_distance("我沒有醫生", faster) == 1
+    assert release._match_tolerance("我們有醫生") == 1
+    assert release._match_tolerance("或是來一對一都可以") == 2
+
+
+@pytest.mark.parametrize(
+    ("item", "faster", "qwen", "expected"),
+    [
+        pytest.param(
+            _item("你沒去上很多課嘛", a=["你們去上很多課嘛"], b=["你不是去上很多課嘛"]),
+            "你们去上很多课嘛对",
+            "你们去上多课嘛",
+            ("accept_replacement", "dual_asr_consensus", "你們去上很多課嘛"),
+            id="cue-774",
+        ),
+        pytest.param(
+            _item("我沒有醫生", a=["我們有醫生"], b=["我們有醫生"]),
+            "我们有医生也有做金融理财相关领域的",
+            "嗯我们有医生",
+            ("accept_replacement", "dual_asr_consensus", "我們有醫生"),
+            id="cue-1750",
+        ),
+        pytest.param(
+            _item("或是來一堆都可以", a=["或是來一對一都可以"], b=["或是來一對一都可以"]),
+            "或是来一对一都可以我们只会",
+            "啊或是来对一都可以对",
+            ("accept_replacement", "dual_asr_consensus", "或是來一對一都可以"),
+            id="cue-2773",
+        ),
+        pytest.param(
+            _item("你現在有三家相機", a=["你現在有三台相機"], b=["你現在有三台相機"]),
+            "你现在有三家相机我也觉得不可思议",
+            "少你现在三架相机",
+            ("retain_memo_original", "dual_asr_conflict", None),
+            id="cue-2530-memo-supported-by-faster",
+        ),
+        pytest.param(
+            _item("就很像獵人的力者", a=["就很像獵人的念能力者"], b=["就很像獵人的念能力者"]),
+            "就像戀人的戀人立則你有那個影響力",
+            "就像猎人的猎能力者",
+            ("flag_for_review", "memo_unsupported", None),
+            id="cue-2647-zero-support",
+        ),
+        pytest.param(
+            _item(
+                "沒想到我們就看到那天航班",
+                a=["沒想到我們就看到那個看板"],
+                b=["沒想到我們就看到那塊看板"],
+                major_risk=False,
+            ),
+            "没想到我们就看到那个看板",
+            "没想到我们就看到那个看板",
+            ("accept_replacement", "dual_asr_consensus", "沒想到我們就看到那個看板"),
+            id="cue-178-nonmajor-consensus",
+        ),
+        pytest.param(
+            _item(
+                "沒想到我們就看到那天航班",
+                a=["沒想到我們就看到那個看板"],
+                b=["沒想到我們就看到那塊看板"],
+                major_risk=False,
+            ),
+            "没想到我们就看到那个看板",
+            "没想到我们就看到那块看板",
+            ("flag_for_review", "memo_unsupported", None),
+            id="cue-178-nonmajor-engines-split",
+        ),
+        pytest.param(
+            # Real 2026-12-04 observations: Taiwanese 看板 heard as neither reading.
+            # Each engine is equally far from Memo and the candidates — a tie is
+            # not support, so the rejected Memo text goes to human review.
+            _item(
+                "沒想到我們就看到那天航班",
+                a=["沒想到我們就看到那個看板"],
+                b=["沒想到我們就看到那塊看板"],
+                major_risk=False,
+            ),
+            "没想到我们就看到那边行榜",
+            "没想我们就看到那边扛棒",
+            ("flag_for_review", "memo_unsupported", None),
+            id="cue-178-real-taiwanese-tie",
+        ),
+    ],
+)
+def test_v2_real_episode_decisions(item, faster, qwen, expected) -> None:
+    memo = str(item["original"])
+    assert (
+        release._v2_component_decision(
+            item,
+            memo_text=memo,
+            single_cue=True,
+            faster_observation=faster,
+            qwen_observation=qwen,
+        )
+        == expected
+    )
+
+
+def test_v2_silence_on_both_engines_flags_when_both_audits_flagged() -> None:
+    both = _item("原文", a=["甲文"], b=[None], b_risks=["否定"])
+    for faster, qwen in (("", ""), ("  ", "嗯"), ("", "。")):
+        assert release._v2_component_decision(
+            both,
+            memo_text="原文",
+            single_cue=True,
+            faster_observation=faster,
+            qwen_observation=qwen,
+        ) == ("flag_for_review", "memo_unsupported", None)
+    only_a = _item("原文", a=["甲文"], b=[])
+    assert release._v2_component_decision(
+        only_a, memo_text="原文", single_cue=True, faster_observation="", qwen_observation=""
+    ) == ("retain_memo_original", "dual_asr_conflict", None)
+
+
+def test_v2_one_engine_silent_or_disagreeing_never_accepts() -> None:
+    item = _item("我沒有醫生", a=["我們有醫生"], b=["我們有醫生"])
+    assert (
+        release._v2_component_decision(
+            item,
+            memo_text="我沒有醫生",
+            single_cue=True,
+            faster_observation="我们有医生",
+            qwen_observation="",
+        )[0]
+        != "accept_replacement"
+    )
+    assert release._v2_component_decision(
+        item,
+        memo_text="我沒有醫生",
+        single_cue=True,
+        faster_observation="我们有医生",
+        qwen_observation="我没有医生",
+    ) == ("retain_memo_original", "dual_asr_conflict", None)
+
+
+def test_v2_multi_cue_component_never_auto_accepts() -> None:
+    item = _item("我沒有\n醫生", a=["我們有\n醫生"], b=["我們有\n醫生"], cue_numbers=[1, 2])
+    assert release._v2_component_decision(
+        item,
+        memo_text="我沒有\n醫生",
+        single_cue=False,
+        faster_observation="我们有医生",
+        qwen_observation="我们有医生",
+    ) == ("flag_for_review", "memo_unsupported", None)
+
+
+def test_v2_filler_only_candidate_is_never_preferred() -> None:
+    item = _item("我們有醫生", a=["嗯"], b=["嗯"])
+    assert (
+        release._v2_component_decision(
+            item,
+            memo_text="我們有醫生",
+            single_cue=True,
+            faster_observation="完全不同",
+            qwen_observation="完全不同",
+        )[0]
+        != "accept_replacement"
+    )
+
+
+_ASR_ROOT = "subtitle-work/memo-dual-audit-v1/major-audio/asr"
+
+
+def _v2_pipeline(
+    tmp_path: Path,
+    *,
+    unresolved: str,
+    observations: dict[str, str],
+    context: dict[str, str] | None = None,
+    audio_reading: bool = False,
+) -> tuple[Path, dict[str, object], list[str]]:
+    """prepare (v2 default) → both ASR families → build_audio_decisions → sealed request.
+
+    ``context`` adds a padding-only segment (outside the target window) per family, so
+    the full clip transcript differs from the target observation.
+    """
+    _early_inputs(tmp_path, audio=_pcm_wav(6000))
+    _text_inputs(tmp_path, unresolved=unresolved)
+    request_path = release.init_request(
+        tmp_path, episode_id="fixture-episode", audio_reading=audio_reading
+    )
+    request = release.seal_request(request_path)
+    plan = json.loads(release.prepare_major_audio(request, padding_ms=1000))
+    assert plan["schema_version"] == 2
+    assert plan["policy_version"] == release.POLICY_VERSION_V2
+    calls: list[str] = []
+
+    def provider(**kwargs):
+        calls.append(f"{kwargs['family']}:{kwargs['clip'].stem}")
+        text = observations[kwargs["family"]]
+        prefix = (context or {}).get(kwargs["family"], "")
+        segments = [{"start_ms": 0, "end_ms": 900, "text": prefix}] if prefix else []
+        if text:
+            segments.append({"start_ms": 1000, "end_ms": 1900, "text": text})
+        return {
+            "transcript": prefix + text,
+            "segments": segments,
+            "provider_result": {"completed": True},
+            "runtime": "fixture-runtime",
+        }
+
+    _run_both_families(tmp_path, tmp_path / release.DEFAULT_MAJOR_AUDIO_PLAN, provider)
+    decisions = json.loads(
+        release.build_audio_decisions(
+            request,
+            faster_manifest=tmp_path / f"{_ASR_ROOT}/faster/manifest.json",
+            qwen_manifest=tmp_path / f"{_ASR_ROOT}/qwen/manifest.json",
+        )
+    )
+    release.seal_request(request_path)
+    return request_path, decisions, calls
+
+
+def test_v2_plan_clips_every_unresolved_component_including_nonmajor(tmp_path: Path) -> None:
+    request_path, decisions, calls = _v2_pipeline(
+        tmp_path, unresolved="nonmajor", observations={"faster": "甲", "qwen": "甲"}
+    )
+    plan = json.loads((tmp_path / release.DEFAULT_MAJOR_AUDIO_PLAN).read_bytes())
+    assert plan["component_count"] == 1
+    assert plan["major_component_count"] == 0
+    assert plan["jobs"][0]["major_risk"] is False
+    assert calls == ["faster:cue-2", "qwen:cue-2"]
+    assert decisions["schema_version"] == 2
+    component = decisions["components"][0]
+    assert component["major_risk"] is False
+    assert component["decision"] == "accept_replacement"
+    assert component["replacements"] == {"2": "甲"}
+    bundle = release.build_release(release.load_request(request_path))
+    assert simple._parse_srt(bundle.release_srt)[1].text == "甲"
+    gates = json.loads(bundle.stage5_handoff)["gates"]
+    assert gates["major_component_count"] == 0
+    assert gates["nonmajor_retained_original_count"] == 0
+
+
+def test_v2_end_to_end_flagged_release_and_stage5_handoff(tmp_path: Path) -> None:
+    from agents.brook.script_video.subtitle_handoff import select_stage5_subtitle
+
+    request_path, decisions, _ = _v2_pipeline(
+        tmp_path, unresolved="major", observations={"faster": "完全不同的話", "qwen": "说了别的"}
+    )
+    component = decisions["components"][0]
+    assert (component["decision"], component["reason_code"]) == (
+        "flag_for_review",
+        "memo_unsupported",
+    )
+    bundle = release.finalize(release.load_request(request_path))
+    assert simple._parse_srt(bundle.release_srt)[1].text == "原文2"
+    ledger = json.loads(bundle.release_ledger)
+    assert ledger["policy_version"] == release.POLICY_VERSION_V2
+    assert ledger["release_policy"] == release.RELEASE_POLICY_V2
+    audio = ledger["audio_audit"]
+    assert audio["component_count"] == audio["audio_reviewed_count"] == 1
+    assert audio["review_component_count"] == 1
+    assert audio["accepted_component_count"] == audio["changed_cue_count"] == 0
+    assert audio["review_items"] == [
+        {
+            "component_id": "cue-2",
+            "cue_numbers": [2],
+            "start_ms": 2000,
+            "end_ms": 2900,
+            "original": "原文2",
+            "candidates": ["甲", "乙"],
+            "faster_observation": "完全不同的話",
+            "qwen_observation": "說了別的",
+        }
+    ]
+    assert audio["evidence"][0]["decision"] == "flag_for_review"
+    selection = select_stage5_subtitle(episode_root=tmp_path)
+    assert selection.mode == "memo-dual-audit-v1"
+    assert selection.handoff.policy_version == release.POLICY_VERSION_V2
+    assert selection.handoff.review_items == tuple(audio["review_items"])
+    # Same input, same bytes.
+    assert release.build_release(release.load_request(request_path)) == bundle
+
+
+def test_v2_accept_replays_and_rejects_tampered_decisions(tmp_path: Path) -> None:
+    request_path, decisions, _ = _v2_pipeline(
+        tmp_path, unresolved="major", observations={"faster": "嗯甲", "qwen": "甲。"}
+    )
+    assert decisions["components"][0]["replacements"] == {"2": "甲"}
+    bundle = release.build_release(release.load_request(request_path))
+    assert simple._parse_srt(bundle.release_srt)[1].text == "甲"
+    audio = json.loads(bundle.release_ledger)["audio_audit"]
+    assert audio["changed_cue_ids"] == [2]
+    assert audio["review_items"] == []
+    decision_path = tmp_path / release._DEFAULT_INPUT_PATHS["audio_decisions"]
+    for mutate, message in (
+        (lambda c: c.update(replacements={"2": "任意注入"}), "fresh audit/dual-ASR"),
+        (lambda c: c.update(decision="retain_memo_original", replacements={}), "reason"),
+        (
+            lambda c: c.update(
+                decision="retain_memo_original", reason_code="dual_asr_conflict", replacements={}
+            ),
+            "fresh audit/dual-ASR",
+        ),
+        (lambda c: c.update(major_risk=False), "major_risk"),
+    ):
+        tampered = json.loads(json.dumps(decisions))
+        mutate(tampered["components"][0])
+        decision_path.write_bytes(_canonical(tampered))
+        with pytest.raises(release.SubtitleReleaseError, match=message):
+            release.build_release(release.seal_request(request_path))
+    tampered = json.loads(json.dumps(decisions))
+    tampered["components"] = []
+    decision_path.write_bytes(_canonical(tampered))
+    with pytest.raises(release.SubtitleReleaseError, match="not every unresolved component"):
+        release.build_release(release.seal_request(request_path))
+
+
+def test_v2_build_audio_decisions_rejects_manifest_population_drift(tmp_path: Path) -> None:
+    _v2_pipeline(tmp_path, unresolved="major", observations={"faster": "甲", "qwen": "甲"})
+    manifest_path = tmp_path / f"{_ASR_ROOT}/qwen/manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest["evidence"] = []
+    manifest["evidence_count"] = 0
+    manifest_path.write_bytes(_canonical(manifest))
+    request = release.load_request(tmp_path / "subtitle-release-request.v1.json")
+    with pytest.raises(release.SubtitleReleaseError, match="population differs"):
+        release.build_audio_decisions(
+            request,
+            faster_manifest=tmp_path / f"{_ASR_ROOT}/faster/manifest.json",
+            qwen_manifest=manifest_path,
+            output=tmp_path / "subtitle-work/other-decisions.json",
+        )
+
+
+def test_v1_audio_decisions_still_replay_with_v1_ledger(tmp_path: Path) -> None:
+    request_path = _complete_fixture(tmp_path, decision="accept")
+    bundle = release.build_release(release.load_request(request_path))
+    ledger = json.loads(bundle.release_ledger)
+    assert ledger["policy_version"] == release.POLICY_VERSION
+    assert ledger["release_policy"] == release.RELEASE_POLICY_V1
+    assert set(ledger["audio_audit"]) == {
+        "major_component_count",
+        "major_audio_reviewed_count",
+        "accepted_major_component_count",
+        "retained_major_component_count",
+        "nonmajor_retained_original_count",
+        "changed_cue_count",
+        "changed_cue_ids",
+        "retained_major",
+        "evidence",
+    }
+    assert simple._parse_srt(bundle.release_srt)[1].text == "甲"
+
+
+def test_v1_and_v2_plans_cover_different_populations(tmp_path: Path) -> None:
+    _early_inputs(tmp_path)
+    _text_inputs(tmp_path, unresolved="nonmajor")
+    request = release.load_request(
+        release.init_request(tmp_path, episode_id="fixture-episode", audio_reading=False)
+    )
+    v1 = json.loads(release.prepare_major_audio(request, schema_version=1))
+    assert v1["schema_version"] == 1 and v1["jobs"] == [] and "component_count" not in v1
+    v2 = json.loads(
+        release.prepare_major_audio(
+            request, schema_version=2, plan_output=tmp_path / "subtitle-work/plan-v2.json"
+        )
+    )
+    assert v2["component_count"] == 1 and v2["jobs"][0]["component_id"] == "cue-2"
+    with pytest.raises(release.SubtitleReleaseError, match="schema_version"):
+        release.prepare_major_audio(request, schema_version=3)
+
+
+# --- v3: candidate default + Reader C audio reading (ADR-063 2026-12-04 extension) ---
+
+
+@pytest.mark.parametrize(
+    ("item", "faster", "qwen", "expected"),
+    [
+        pytest.param(
+            _item(
+                "沒想到我們就看到那天航班",
+                a=["沒想到我們就看到那個看板"],
+                b=["沒想到我們就看到那塊看板"],
+            ),
+            "没想到我们就看到那边行榜",
+            "没想我们就看到那边扛棒",
+            "沒想到我們就看到那個看板",
+            id="cue-178-tie-keeps-audit-a",
+        ),
+        pytest.param(
+            _item("我就已經被拔得很痛了", a=["我就已經被扒得很透了"], b=[None]),
+            "我就已经被扒了很头了对对对",
+            "就经被扒的很透了",
+            "我就已經被扒得很透了",
+            id="cue-447",
+        ),
+        pytest.param(
+            _item("都是一來一去的企業家", a=[None], b=["都是億來億去的企業家"]),
+            "都是亦来亦去的企业家",
+            "都是易来易去的企业家",
+            "都是億來億去的企業家",
+            id="cue-901",
+        ),
+        pytest.param(
+            _item("就很像獵人的力者", a=["就很像獵人的念能力者"], b=[None]),
+            "就像恋人的恋人立则你有那个影响力",
+            "就像猎人的猎能力者",
+            "就很像獵人的念能力者",
+            id="cue-2647",
+        ),
+        pytest.param(
+            _item("原文", a=["甲文"], b=["乙文"]),
+            "乙文",
+            "",
+            "乙文",
+            id="closest-wins-and-silence-costs-full-length",
+        ),
+        pytest.param(
+            _item("原文", a=[None], b=[None], b_risks=["同音詞"]),
+            "什么都有",
+            "什么都有",
+            None,
+            id="no-candidate-shows-memo",
+        ),
+        pytest.param(
+            _item("原文", a=["嗯"], b=["原文"]),
+            "别的",
+            "别的",
+            None,
+            id="filler-only-and-memo-equal-candidates-are-skipped",
+        ),
+    ],
+)
+def test_v3_flagged_item_shows_closest_audit_candidate(item, faster, qwen, expected) -> None:
+    assert (
+        release._default_review_candidate(
+            item,
+            memo_text=str(item["original"]),
+            faster_observation=faster,
+            qwen_observation=qwen,
+        )
+        == expected
+    )
+
+
+# Real 2026-12-04 毛巾 full clip transcripts (already s2tw), copied as strings.
+_MAOJIN_TRANSCRIPTS = {
+    "cue-91": (
+        "那種哇就是南就是就是本來本來是北漂現在回去臺南對房下初雨山哦對啊初雨山然後臺北搬到臺南"
+        "然後而且而且那個空間大很多啊我住市政府旁邊",
+        "那種哇就是南就就是本來是北漂現在回去臺南對房價除以三哦啊對啊除以三然搬到臺南然後而且"
+        "而且那個空間大很多我住市政府旁",
+    ),
+    "cue-2325": (
+        "超多我們以前完全沒有想過我們會去上的課也好或是探險我們也去土耳其我們然後還去還去什麼"
+        "就是去上了像愛玲去上",
+        "超多我們以前完全沒有想過我們會去上的課也好或是探險我們去土耳其我們然後還去還去什麼"
+        "就是去上了像艾琳去上很",
+    ),
+    "cue-2646": (
+        "他一定會變顯學然後變常態我認為未來絕對都是影響力者就很像念能力者一樣就像獵人的念能力者"
+        "你有那個影響力你才有辦法在S",
+        "是它一定會變顯學然後也變常態我認未來絕對都是影響力者就很像獵人獵者一樣就像獵人的獵人獵者"
+        "你有你那個影響力你才有辦法在AS",
+    ),
+    "cue-302": (
+        "因為在臺灣做科技很難因為中國太強了對對對什麼極客灣啊什麼對那真的很強對啊那太強太強"
+        "我們這裡真的很難很難找到就是你",
+        "因為在臺灣做科技很難因為中國太強了哦對對對什極客灣啊什麼對那真的很強對呀那太強太強"
+        "們這裡真的很難很難找到就是你",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("component_id", "memo", "proposed", "expected"),
+    [
+        pytest.param("cue-91", "對 房下處理商", "對 房價除以三", True, id="cue-91-qwen-heard"),
+        pytest.param("cue-2325", "我們也去吐個氣", "我們也去土耳其", True, id="cue-2325-both"),
+        pytest.param(
+            "cue-2646",
+            "就很像獵人的力者一樣",
+            "就很像獵人的念能力者一樣",
+            True,
+            id="cue-2646-faster-heard-memo-not",
+        ),
+        pytest.param("cue-302", "什麼平平", "什麼影視颶風", False, id="cue-302-nobody-heard"),
+        pytest.param(
+            "cue-91", "對 房下處理商", "對 房下處理商", False, id="memo-is-never-a-reading"
+        ),
+    ],
+)
+def test_v3_reading_guard_requires_an_engine_to_have_heard_it(
+    component_id: str, memo: str, proposed: str, expected: bool
+) -> None:
+    transcripts = _MAOJIN_TRANSCRIPTS[component_id]
+    assert (
+        release._reading_audio_supported(proposed, memo=memo, transcripts=transcripts) is expected
+    )
+
+
+def test_v3_reading_guard_tie_only_counts_when_memo_is_out_of_tolerance() -> None:
+    faster = _MAOJIN_TRANSCRIPTS["cue-2646"][0]
+    reading, memo = "就很像獵人的念能力者一樣", "就很像獵人的力者一樣"
+    # The tie clause is what admits cue 2646: equal distance, but only the reading
+    # is inside its own tolerance.
+    assert release._asr_distance(reading, faster) == release._asr_distance(memo, faster) == 3
+    assert release._match_tolerance(reading) == 3 and release._match_tolerance(memo) == 2
+    assert release._engine_heard_reading(reading, memo=memo, transcript=faster)
+    # A tie where the engine also heard Memo within tolerance is not support.
+    assert not release._engine_heard_reading("甲乙丙丁", memo="甲乙丙戊", transcript="甲乙丙己")
+    assert not release._engine_heard_reading("甲乙", memo="丙丁", transcript="")
+    assert not release._engine_heard_reading("嗯", memo="丙丁", transcript="嗯")
+
+
+_READING_INPUT = "subtitle-work/memo-dual-audit-v1/audio-reading-input.json"
+_READING_PATH = "subtitle-work/memo-dual-audit-v1/audio-reading.json"
+_FLAG_OBSERVATIONS = {"faster": "完全不同的話", "qwen": "说了别的"}
+_FLAG_CONTEXT = {"faster": "原来是丙丁", "qwen": "嗯就是丙丁啦"}
+
+
+def _v3_pipeline(
+    tmp_path: Path,
+    *,
+    observations: dict[str, str] | None = None,
+    context: dict[str, str] | None = None,
+) -> tuple[Path, bytes, dict[str, object]]:
+    request_path, decisions, _ = _v2_pipeline(
+        tmp_path,
+        unresolved="major",
+        observations=observations or _FLAG_OBSERVATIONS,
+        context=_FLAG_CONTEXT if context is None else context,
+        audio_reading=True,
+    )
+    packet = release.prepare_audio_reading(release.seal_request(request_path))
+    assert packet == (tmp_path / _READING_INPUT).read_bytes()
+    return request_path, packet, decisions
+
+
+def _reading_payload(packet: bytes, **overrides) -> dict[str, object]:
+    packet_value = json.loads(packet)
+    readings = [
+        {
+            "component_id": component["component_id"],
+            "cue_numbers": component["cue_numbers"],
+            "proposed": overrides.get("proposed"),
+            "confidence": overrides.get("confidence", "low"),
+            "evidence": "Faster 全文「原來是丙丁」；cue 1 上下文"
+            if overrides.get("proposed")
+            else "",
+            "reason": "fixture" if overrides.get("proposed") else "",
+        }
+        for component in packet_value["components"]
+    ]
+    return {
+        "schema_version": 1,
+        "contract": release.AUDIO_READING_CONTRACT,
+        "episode_id": "fixture-episode",
+        "input_packet_sha256": _digest(packet),
+        "reader": "reader-c",
+        "readings": readings,
+    }
+
+
+def _write_reading(tmp_path: Path, payload: dict[str, object]) -> None:
+    _write(tmp_path, _READING_PATH, _canonical(payload))
+
+
+def test_v3_status_progresses_through_awaiting_audio_reading(tmp_path: Path) -> None:
+    request_path, packet, _ = _v3_pipeline(tmp_path)
+    code, raw = release.status(release.seal_request(request_path))
+    assert code == 3
+    assert json.loads(raw)["phase"] == "awaiting_audio_reading"
+    assert json.loads(raw)["expected_inputs"] == {"audio_reading": _READING_PATH}
+    _write_reading(tmp_path, _reading_payload(packet))
+    code, raw = release.status(release.seal_request(request_path))
+    assert (code, json.loads(raw)["phase"]) == (0, "ready_to_finalize")
+    assert release.main(["finalize", "--request", str(request_path)]) == 0
+    code, raw = release.status(release.load_request(request_path))
+    assert (code, json.loads(raw)["phase"]) == (0, "complete")
+
+
+def test_v3_init_declares_audio_reading_and_legacy_init_does_not(tmp_path: Path) -> None:
+    _early_inputs(tmp_path)
+    v3 = json.loads(release.init_request(tmp_path, episode_id="fixture-episode").read_bytes())
+    assert v3["inputs"]["audio_reading"] == {
+        "path": _READING_PATH,
+        "sha256": None,
+        "size_bytes": None,
+    }
+    legacy_path = tmp_path / "legacy-request.json"
+    assert (
+        release.main(
+            [
+                "init",
+                "--episode-root",
+                str(tmp_path),
+                "--episode-id",
+                "fixture-episode",
+                "--request-output",
+                str(legacy_path),
+                "--without-audio-reading",
+            ]
+        )
+        == 3
+    )
+    assert "audio_reading" not in json.loads(legacy_path.read_bytes())["inputs"]
+    with pytest.raises(release.SubtitleReleaseError, match="needs a request with audio reading"):
+        release.init_request(
+            tmp_path,
+            episode_id="fixture-episode",
+            request_path=legacy_path,
+            overrides=["audio_reading=x.json"],
+            audio_reading=False,
+        )
+
+
+def test_v3_flagged_item_defaults_to_candidate_and_keeps_marker(tmp_path: Path) -> None:
+    from agents.brook.script_video.subtitle_handoff import select_stage5_subtitle
+
+    request_path, packet, decisions = _v3_pipeline(tmp_path)
+    assert decisions["components"][0]["decision"] == "flag_for_review"
+    packet_value = json.loads(packet)
+    [component] = packet_value["components"]
+    assert component["shown_before_reading"] == {"2": "甲"}  # tie 甲/乙 → audit A
+    assert component["shown_source_before_reading"] == "audit_candidate"
+    assert component["faster"]["full_transcript"] == "原來是丙丁完全不同的話"
+    assert component["faster"]["target_observation"] == "完全不同的話"
+    assert component["neighbours"] == [
+        {"cue_number": 1, "text": "原文1"},
+        {"cue_number": 3, "text": "原文3"},
+        {"cue_number": 4, "text": "原文4"},
+    ]
+    _write_reading(tmp_path, _reading_payload(packet, proposed="戊己", confidence="high"))
+    bundle = release.finalize(release.seal_request(request_path))
+    assert simple._parse_srt(bundle.release_srt)[1].text == "甲"
+    ledger = json.loads(bundle.release_ledger)
+    assert ledger["policy_version"] == release.POLICY_VERSION_V3
+    assert ledger["release_policy"] == release.RELEASE_POLICY_V3
+    assert "audio_reading" in ledger["inputs"]
+    audio = ledger["audio_audit"]
+    assert audio["review_items"] == [
+        {
+            "component_id": "cue-2",
+            "cue_numbers": [2],
+            "start_ms": 2000,
+            "end_ms": 2900,
+            "original": "原文2",
+            "candidates": ["甲", "乙"],
+            "faster_observation": "完全不同的話",
+            "qwen_observation": "說了別的",
+            "shown_text": "甲",
+            "shown_source": "audit_candidate",
+            "reading_proposed": "戊己",
+            "reading_confidence": "high",
+        }
+    ]
+    assert audio["audio_reading"]["readings"] == [
+        {
+            "component_id": "cue-2",
+            "cue_numbers": [2],
+            "proposed": "戊己",
+            "confidence": "high",
+            "audio_supported": False,
+            "applied": False,
+        }
+    ]
+    assert (audio["changed_cue_ids"], audio["review_candidate_shown_count"]) == ([2], 1)
+    assert audio["evidence"][0]["reason_code"] == "memo_unsupported"
+    selection = select_stage5_subtitle(episode_root=tmp_path)
+    assert selection.handoff.policy_version == release.POLICY_VERSION_V3
+    assert selection.handoff.review_items == tuple(audio["review_items"])
+    # Fresh replay is byte-identical.
+    assert release.build_release(release.load_request(request_path)) == bundle
+
+
+def test_v3_high_confidence_heard_reading_replaces_without_marker(tmp_path: Path) -> None:
+    from agents.brook.script_video.subtitle_handoff import select_stage5_subtitle
+
+    request_path, packet, _ = _v3_pipeline(tmp_path)
+    _write_reading(tmp_path, _reading_payload(packet, proposed="丙丁", confidence="high"))
+    bundle = release.finalize(release.seal_request(request_path))
+    assert simple._parse_srt(bundle.release_srt)[1].text == "丙丁"
+    audio = json.loads(bundle.release_ledger)["audio_audit"]
+    assert audio["review_items"] == []
+    assert audio["reading_accepted_component_count"] == 1
+    assert audio["review_component_count"] == 0
+    assert audio["changed_cue_ids"] == [2]
+    assert audio["evidence"][0]["decision"] == "accept_audio_reading"
+    assert audio["evidence"][0]["reason_code"] == "reader_high_confidence"
+    assert audio["audio_reading"]["readings"][0]["applied"] is True
+    assert select_stage5_subtitle(episode_root=tmp_path).handoff.review_items == ()
+    assert release.build_release(release.load_request(request_path)) == bundle
+
+
+@pytest.mark.parametrize("confidence", ["medium", "low"])
+def test_v3_medium_or_low_reading_is_never_applied(tmp_path: Path, confidence: str) -> None:
+    request_path, packet, _ = _v3_pipeline(tmp_path)
+    _write_reading(tmp_path, _reading_payload(packet, proposed="丙丁", confidence=confidence))
+    bundle = release.build_release(release.seal_request(request_path))
+    assert simple._parse_srt(bundle.release_srt)[1].text == "甲"
+    audio = json.loads(bundle.release_ledger)["audio_audit"]
+    [item] = audio["review_items"]
+    assert (item["reading_proposed"], item["reading_confidence"]) == ("丙丁", confidence)
+    assert audio["audio_reading"]["readings"][0]["audio_supported"] is True
+    assert audio["audio_reading"]["readings"][0]["applied"] is False
+
+
+def test_v3_reading_also_applies_to_retained_component(tmp_path: Path) -> None:
+    # Faster heard Memo → retain_memo_original; Reader C high + Qwen heard 丙丁.
+    request_path, packet, decisions = _v3_pipeline(
+        tmp_path,
+        observations={"faster": "原文2", "qwen": "说了别的"},
+        context={"qwen": "就是丙丁"},
+    )
+    assert decisions["components"][0]["decision"] == "retain_memo_original"
+    assert json.loads(packet)["components"][0]["shown_source_before_reading"] == "memo"
+    _write_reading(tmp_path, _reading_payload(packet, proposed="丙丁", confidence="high"))
+    bundle = release.build_release(release.seal_request(request_path))
+    assert simple._parse_srt(bundle.release_srt)[1].text == "丙丁"
+    # The same reading at medium leaves the retained Memo text, with no marker.
+    _write_reading(tmp_path, _reading_payload(packet, proposed="丙丁", confidence="medium"))
+    bundle = release.build_release(release.seal_request(request_path))
+    assert simple._parse_srt(bundle.release_srt)[1].text == "原文2"
+    assert json.loads(bundle.release_ledger)["audio_audit"]["review_items"] == []
+
+
+def test_v3_accepted_component_is_not_in_the_reading_packet(tmp_path: Path) -> None:
+    request_path, packet, decisions = _v3_pipeline(
+        tmp_path, observations={"faster": "甲", "qwen": "甲"}, context={}
+    )
+    assert decisions["components"][0]["decision"] == "accept_replacement"
+    assert json.loads(packet)["component_count"] == 0
+    _write_reading(tmp_path, _reading_payload(packet))
+    bundle = release.build_release(release.seal_request(request_path))
+    assert simple._parse_srt(bundle.release_srt)[1].text == "甲"
+    audio = json.loads(bundle.release_ledger)["audio_audit"]
+    assert audio["audio_reading"]["reading_count"] == 0
+    assert audio["accepted_component_count"] == 1
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda p: p.update(readings=[]), "population differs"),
+        (lambda p: p["readings"].append(dict(p["readings"][0])), "duplicates"),
+        (lambda p: p["readings"][0].update(component_id="cue-3"), "outside the input packet"),
+        (lambda p: p["readings"][0].update(cue_numbers=[2, 3]), "cue_numbers differ"),
+        (lambda p: p["readings"][0].update(confidence="certain"), "unknown confidence"),
+        (
+            lambda p: p["readings"][0].update(proposed="丙\n丁", confidence="high"),
+            "multiple lines",
+        ),
+        (lambda p: p["readings"][0].update(proposed="   "), "proposed text is invalid"),
+        (lambda p: p["readings"][0].update(proposed="丙丁", evidence=""), "must explain"),
+        (lambda p: p["readings"][0].pop("reason"), "missing keys"),
+        (lambda p: p.update(input_packet_sha256="0" * 64), "different input packet"),
+        (lambda p: p.update(episode_id="other-episode"), "another episode"),
+        (lambda p: p.update(contract="other"), "unsupported audio reading contract"),
+        (lambda p: p.update(reader=" "), "reader identity"),
+    ],
+)
+def test_v3_reading_population_and_schema_fail_closed(tmp_path: Path, mutate, message) -> None:
+    request_path, packet, _ = _v3_pipeline(tmp_path)
+    payload = _reading_payload(packet)
+    mutate(payload)
+    _write_reading(tmp_path, payload)
+    with pytest.raises(release.SubtitleReleaseError, match=message):
+        release.build_release(release.seal_request(request_path))
+
+
+def test_v3_tampered_reading_or_rebuilt_packet_fails_closed(tmp_path: Path) -> None:
+    request_path, packet, _ = _v3_pipeline(tmp_path)
+    _write_reading(tmp_path, _reading_payload(packet, proposed="戊己", confidence="high"))
+    request = release.seal_request(request_path)
+    # Editing the reading after seal is sealed-input drift.
+    _write_reading(tmp_path, _reading_payload(packet, proposed="丙丁", confidence="high"))
+    with pytest.raises(release.SubtitleReleaseError, match="sealed input drift: audio_reading"):
+        release.build_release(request)
+    # A reading bound to a hand-edited packet does not match the fresh derivation.
+    edited = json.loads(packet)
+    edited["components"][0]["memo"] = {"2": "被改過"}
+    forged = _canonical(edited)
+    payload = _reading_payload(forged)
+    _write_reading(tmp_path, payload)
+    with pytest.raises(release.SubtitleReleaseError, match="different input packet"):
+        release.build_release(release.seal_request(request_path))
+
+
+def test_v3_prepare_audio_reading_requires_v3_request_and_refuses_overwrite(
+    tmp_path: Path,
+) -> None:
+    request_path, _, _ = _v2_pipeline(tmp_path, unresolved="major", observations=_FLAG_OBSERVATIONS)
+    with pytest.raises(release.SubtitleReleaseError, match="no audio_reading input"):
+        release.prepare_audio_reading(release.load_request(request_path))
+
+
+def test_v3_prepare_audio_reading_cli_receipt_and_rerun(tmp_path: Path, capsys) -> None:
+    request_path, packet, _ = _v3_pipeline(tmp_path)
+    capsys.readouterr()
+    assert release.main(["prepare-audio-reading", "--request", str(request_path)]) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt == {
+        "audio_reading_output": _READING_PATH,
+        "component_count": 1,
+        "contract": release.AUDIO_READING_INPUT_CONTRACT,
+        "path": _READING_INPUT,
+        "sha256": _digest(packet),
+        "size_bytes": len(packet),
+        "status": "awaiting_audio_reading",
+    }
+    (tmp_path / _READING_INPUT).write_bytes(b"{}\n")
+    with pytest.raises(release.SubtitleReleaseError, match="overwrite refused"):
+        release.prepare_audio_reading(release.load_request(request_path))
+
+
+def test_v3_reading_requires_v2_audio_decisions(tmp_path: Path) -> None:
+    _complete_fixture(tmp_path)
+    request_path = release.init_request(
+        tmp_path,
+        episode_id="fixture-episode",
+        request_path=tmp_path / "v3-request.json",
+    )
+    _write_reading(tmp_path, {"placeholder": True})
+    with pytest.raises(release.SubtitleReleaseError, match="requires v2 audio decisions"):
+        release.build_release(release.seal_request(request_path))
+
+
+def test_v3_multi_cue_reading_may_span_lines() -> None:
+    packet = _canonical(
+        {
+            "components": [
+                {"component_id": "cue-2-3", "cue_numbers": [2, 3]},
+            ]
+        }
+    )
+    payload = {
+        "schema_version": 1,
+        "contract": release.AUDIO_READING_CONTRACT,
+        "episode_id": "fixture-episode",
+        "input_packet_sha256": _digest(packet),
+        "reader": "reader-c",
+        "readings": [
+            {
+                "component_id": "cue-2-3",
+                "cue_numbers": [2, 3],
+                "proposed": "丙\n丁",
+                "confidence": "high",
+                "evidence": "fixture",
+                "reason": "fixture",
+            }
+        ],
+    }
+    reader, readings = release._validated_audio_readings(
+        _canonical(payload), packet_raw=packet, episode_id="fixture-episode"
+    )
+    assert reader == "reader-c"
+    assert readings["cue-2-3"].proposed == "丙\n丁"
+
+
+def test_v3_baseline_shows_candidate_only_for_single_cue_flags() -> None:
+    def entry(cues: tuple[int, ...], decision: str, accepted: str | None = None):
+        return release._V2Component(
+            component=cues,
+            component_id=release._component_id(cues),
+            major_risk=True,
+            decision=decision,
+            accepted=accepted,
+            memo_text="\n".join(f"原文{cue}" for cue in cues),
+            start_ms=0,
+            end_ms=1,
+            clip={},
+            faster={"target_observation": "别的"},
+            qwen={"target_observation": ""},
+            unresolved=_item("x", a=["甲"], b=["乙"], cue_numbers=list(cues)),
+        )
+
+    replay = release._V2Replay(
+        cues=[],
+        cue_text={cue: f"原文{cue}" for cue in range(1, 6)},
+        major={},
+        nonmajor={},
+        components=(
+            entry((1,), "accept_replacement", "甲"),
+            entry((2, 3), "flag_for_review"),
+            entry((4,), "flag_for_review"),
+            entry((5,), "retain_memo_original"),
+        ),
+    )
+    defaults, texts = release._v3_baseline(replay)
+    assert defaults == {(2, 3): None, (4,): "甲"}
+    assert texts == {1: "甲", 2: "原文2", 3: "原文3", 4: "甲", 5: "原文5"}

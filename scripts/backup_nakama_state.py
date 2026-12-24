@@ -1,4 +1,4 @@
-"""Daily snapshot of Nakama state DBs into the R2 nakama-backup bucket.
+"""Daily snapshot of the DBs in `shared/backup_targets.py` into the R2 nakama-backup bucket.
 
 Runs every day at 04:00 Asia/Taipei. The same gzip is uploaded to up to three
 tier-specific prefixes, each with its own retention window:
@@ -43,6 +43,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from shared.alerts import alert
+from shared.backup_targets import BACKUP_STEMS, source_path
 from shared.config import load_config
 from shared.heartbeat import record_failure, record_success
 from shared.log import get_logger
@@ -52,9 +53,7 @@ logger = get_logger("nakama.backup")
 
 _JOB_NAME = "nakama-backup"  # heartbeat key — keep stable across releases
 
-# `nakama.db` is currently unused (0 bytes) but lives alongside state.db and was in
-# the original Phase 1 layout; back it up too so future use doesn't silently bypass.
-_DBS = ("state.db", "nakama.db")
+_DBS = tuple(f"{stem}.db" for stem in BACKUP_STEMS)
 
 
 # ---- tier model -------------------------------------------------------------
@@ -141,7 +140,8 @@ def _backup_one(data_dir: Path, db_name: str, client: R2Client, now: datetime) -
 
     Returns True on success (uploaded or gracefully skipped); False on real failure.
     """
-    src = data_dir / db_name
+    stem = db_name.removesuffix(".db")  # "state" / "cake" / ...
+    src = source_path(stem, data_dir)
     if not src.exists():
         logger.info("skip db=%s reason=not_found", db_name)
         return True
@@ -149,7 +149,6 @@ def _backup_one(data_dir: Path, db_name: str, client: R2Client, now: datetime) -
         logger.info("skip db=%s reason=empty", db_name)
         return True
 
-    stem = db_name.removesuffix(".db")  # "state" / "nakama"
     tier_writes = _build_tier_writes(stem, db_name, now)
 
     with tempfile.TemporaryDirectory() as tmp_str:

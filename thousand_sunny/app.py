@@ -48,7 +48,6 @@ from thousand_sunny.routers import (  # noqa: E402
     bridge_weekly,
     bridge_zoro,
     brook,
-    brook_video,
     carousel_review,
     centaur_zettel,
     crew,
@@ -59,12 +58,17 @@ from thousand_sunny.routers import (  # noqa: E402
     kb_review,
     llm_lane,
     packaging,
+    podcast_pipeline,
     progress,
     promotion_review,
-    publish_calendar,
     publish_review,
+    publish_schedule,
     repurpose,
+    social_cover,
+    social_post_review,
+    video_plan,
     writing_assist,
+    youtube_packaging,
     zoro,
 )
 
@@ -113,6 +117,24 @@ def _start_carousel_autorun_sweep() -> None:
     ).start()
 
 
+def _start_youtube_status_checks() -> None:
+    """每 30 分鐘問一次 YouTube：已上傳的影片公開了沒（只讀，見 `youtube_status`）。"""
+    if not _serving_for_real():
+        return
+    from thousand_sunny.youtube_status import start_background_checks
+
+    start_background_checks()
+
+
+def _start_due_publish() -> None:
+    """時間到了自己發 IG 圖卡、IG Reels（見 `due_publish`）；要設 NAKAMA_DUE_PUBLISH=1。"""
+    if not _serving_for_real():
+        return
+    from thousand_sunny.due_publish import start_background
+
+    start_background()
+
+
 @asynccontextmanager
 async def _lifespan(app_: FastAPI):
     """FastAPI lifespan that wires ADR-024 promotion surfaces at startup.
@@ -135,6 +157,8 @@ async def _lifespan(app_: FastAPI):
         config = load_promotion_wiring_config()
         wire_promotion_surfaces(config)
     _start_carousel_autorun_sweep()
+    _start_youtube_status_checks()
+    _start_due_publish()
     yield
     # No teardown wired in N518 — services hold no per-request state.
 
@@ -152,16 +176,19 @@ app.include_router(bridge_models.router)
 app.include_router(llm_lane.router)
 app.include_router(bridge_projects.page_router)
 app.include_router(packaging.page_router)
+app.include_router(youtube_packaging.page_router)
 app.include_router(highlight_review.page_router)
+app.include_router(video_plan.page_router)
 app.include_router(carousel_review.page_router)
-app.include_router(publish_calendar.page_router)
+app.include_router(social_post_review.page_router)
+app.include_router(social_cover.page_router)
+# /bridge/publish/schedule、/calendar、/time 要排在 publish_review 的 /bridge/publish/{episode} 前面
+app.include_router(publish_schedule.page_router)
 app.include_router(publish_review.page_router)
 app.include_router(bridge_weekly.page_router)
 app.include_router(focus_music.page_router)
 app.include_router(bridge_zoro.page_router)
 app.include_router(bridge_rental.page_router)
-app.include_router(brook_video.page_router)
-app.include_router(brook_video.legacy_router)
 app.include_router(repurpose.page_router)
 # Franky /healthz must be mounted unconditionally — UptimeRobot probes this regardless of
 # DISABLE_ROBIN or any other feature flag (ADR-007 §2).
@@ -175,6 +202,9 @@ app.include_router(franky.page_router)
 app.include_router(progress.router)
 app.include_router(architecture.router)
 app.include_router(inventory.page_router)
+# /bridge/podcast-pipeline：Podcast 全流程圖＋開發進度（Ops 下拉，內容在
+# docs/pages/podcast_pipeline.yaml 手工維護，走 docs 快速通道）。
+app.include_router(podcast_pipeline.page_router)
 # Public, indexable crew/system-architecture showcase (linked from shosho.tw).
 app.include_router(crew.router)
 # Public, indexable Centaur Zettelkasten methodology doc (shareable, iterated).

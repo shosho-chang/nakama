@@ -55,6 +55,16 @@ def _approve(release: dict) -> list[dict]:
     )
 
 
+def test_only_meta_platforms_ask_for_the_comment(release_store):
+    """留言轉私訊是 Meta 的功能：IG、FB 的描述多那一句，YouTube 照原本的。"""
+    ask = "想聽完整節目的話，在底下留言「第二曲線」，我把連結傳給你。"
+    source = {"title": "標題", "description": "介紹。\n\n#張修修"}
+    targets = approve_short_targets(_short(release_store, 50), source, ask)
+    said = {t["platform"]: t["description"] for t in targets}
+    assert said["youtube"] == source["description"]
+    assert said["instagram_reels"] == said["facebook_reels"] == f"介紹。\n\n{ask}\n\n#張修修"
+
+
 @dataclass
 class FakeAdapter:
     platform: str

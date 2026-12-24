@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shared.alerts import alert
+from shared.backup_targets import BACKUP_STEMS
 from shared.config import load_config
 from shared.heartbeat import record_failure, record_success
 from shared.log import get_logger
@@ -45,7 +46,7 @@ from shared.sqlite_integrity import verify_db
 logger = get_logger("nakama.backup_integrity")
 
 _JOB_NAME = "nakama-backup-integrity"  # heartbeat key — keep stable across releases
-_DBS = ("state", "nakama")
+_DBS = BACKUP_STEMS
 # Tier prefix layout: keep in sync with `scripts/backup_nakama_state.py`.
 # Phase 2A introduces -weekly / -monthly prefixes; this script verifies
 # whichever exist (no error if the bucket is still all-daily).

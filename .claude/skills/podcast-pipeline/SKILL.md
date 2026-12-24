@@ -7,7 +7,13 @@ description: >
   or diagnose the podcast pipeline.
   **也用在他說「定稿了」「完整版定稿」「這集可以了」「這集 OK 了」的時候**——
   那句話是派工令（見 S8F），不是閒聊：完整版剪定之後他不按按鈕，直接講一句，
-  就要開始平行派工（三長三短＋carousel），不要回問「要開始了嗎」。
+  就要開始平行派工（三長三短），不要回問「要開始了嗎」。
+  他在 Bridge 按貼文「定稿」，carousel 就由 Bridge 在背景開工（2026-12-22 起），不用派；
+  只有 Bridge 那邊沒做成時，他說「貼文定稿了」或 fan-out 清單列出 carousel，才由 session 接手
+  （見〈carousel 這一條的入口〉）。
+  也用在「幫我寫這集的 intro／outro（草稿）」——規則在 references/intro-outro-draft.md。
+  也用在他說「剪好了」「正片剪好了」的時候——那是 S7 停點結束（還不是核准）：
+  我接著剪片頭片尾、配音樂、上字幕，標題同時開工（見〈S7 停點〉）。
   The default subtitle contract follows ADR-063.
 ---
 
@@ -66,6 +72,11 @@ consumer 已切換；缺少／stale／tampered receipt 一律 fail closed，不�
   「可以直接這麼做嗎」**——授權明明已經在使用者最初那句「跑這集」裡給了。看到這句仍然想確認，代表在
   自我懷疑，不是規則不夠清楚：**不要問，直接做，出事再停**。
 - 雙 text audit 或雙 ASR 的一般衝突不是 human gate：保留 Memo 原文、寫入 ledger、繼續。
+  Release v2（ADR-063 2026-12-04 修訂）起，「兩份 audit 都標記、兩家 ASR 都不支持 Memo」的項目
+  列進 ledger 的 `review_items`，Resolve 建置時在主影片 clip 打紅色「字幕待確認」marker，由修修在
+  既有的 Resolve 校對中處理——**不是停線 gate**。Release v3（新集預設）同一批項目畫面上直接顯示
+  最接近兩家 ASR 的校對候選（不再顯示已知錯的 Memo），Reader C `high` 且有 ASR 聽到的讀法直接換字、
+  不留 marker；Reader C 也是 agent-owned deterministic step，不是 human gate。
 - 之後的人類 gate 依序是 Highlight shortlist、finished-cut review、packaging review、explicit YouTube
   upload approval。
 
@@ -78,9 +89,10 @@ consumer 已切換；缺少／stale／tampered receipt 一律 fail closed，不�
 | S2 NORMALIZED | `normalized.wav` + `normalized-handoff.v1.json` exact-match | 可識別 E2E 命令即 Auphonic GO |
 | S3 MEMO | bundled Memo recognition、cue repair/QC、agent-quorum acceptance 完成 | 只有 catastrophic coverage/timebase |
 | S4 TEXT AUDIT | 兩份獨立全文 audit 完整且 source-bound | 無普通人工 gate |
-| S5 MAJOR AUDIO | 所有 major-risk components 有 Faster＋Qwen evidence；衝突 retain Memo | 無普通人工 gate |
+| S5 MAJOR AUDIO | v2：所有 unresolved components（major＋non-major）有 Faster＋Qwen evidence；兩家偏好同一候選才換字、零支持標記待確認、其餘 retain Memo（v1 舊集：只 major）。v3（新集預設）再加 Reader C 聽讀判斷：待確認單句先顯示最接近的候選；`high`＋ASR 有聽到才換字 | 無普通人工 gate |
 | S6 RELEASE | release／ledger／manifest／handoff hash-bound，fresh replay byte-identical | 無普通人工 gate |
 | S7 RESOLVE | project/timeline 建立，字幕 handoff exact-copy | 非字幕 GUI requirement 不算 editorial gate |
+| S7I INTERVIEW BRIEF | Vault `NN-訪談簡介.md`＋`NN-intro講稿.md`（[§S7I](#s7i-訪談簡介寫-intro-的參考修修-2026-11-20)），時間碼／引句抽查過、講稿出處表逐筆核對 | 無；與 timeline 一起交給修修 |
 | S7E EDITORIAL MASTER | Intro/Outro 剪入且字幕已上 ST1 並逐句驗證（[§S7E Intro／Outro 字幕上軌](#s7e-introoutro-字幕上軌)）、完整節目人工剪輯、master media/SRT/receipt hash-bound | **Editorial Master approval** |
 | S7P FULL PACKAGING | 完整節目 title／thumbnail／description variants 已產生 | 可非阻塞 review；發布前必須核准 |
 | S8 HIGHLIGHTS | mining、validate、persona review、long shortlist 完成 | **Highlight shortlist review** |
@@ -114,6 +126,26 @@ powershell -ExecutionPolicy Bypass -File E:\nakama\scripts\repair_venv_v2.ps1
 
 先以 `ffprobe` 驗證 `Live-Mix.wav`、Combo 1、Combo 2 的 codec、duration、channels 與 clock，再 hash。
 不要因收尾聊天詢問裁切。正式 episode workspace、命令與 receipts 固定在同一 worktree／commit。
+
+### S0.1 — 開工就派封面素材 subagent（修修 2026-12-18）
+
+> 「應該可以在最一開始就派一個 subagent 去做吧，也就是在處理這一集節目的一開始。」
+
+20261218 傑克飛：封面到封存後才派，光抽格＋去背＋懸臂處理就花了半小時以上，修修在 gate 前乾等。
+人物去背只需要原始機位檔、兩軌麥克風與說話者時間，跟剪輯、master 都無關，所以 **S0 三軌驗過就派**，
+不問、不等。一個背景 subagent，照 `thumbnail-brainstorm` Step 3 分兩段：
+
+1. **開工就做（CPU）**：認機位（看畫面，不猜）→ `Audio/1_COMBO-1.wav`（主持人）、`Audio/2_COMBO-2.wav`
+   （來賓）能量找強表情窗 → 抽格 → mediapipe blendshape 量表情 → vision 挑格（每人至少
+   serious／surprised／excited／laughing，同一個裁切框）。產物在 `<episode>\packaging\_work\frames\`。
+2. **S6 release 定稿後接著做（GPU）**：這時才有 release ledger，補跑 `guest_cutout.py sample` 的正式
+   來賓機位驗證（紅線 2；ledger 不存在時它會 SystemExit，這是為什麼不能一開始就跑完）→ BiRefNet 去背
+   （`finalize`）→ 懸臂處理 → `face_measure.py cutouts --write` → `cutouts_manifest.json`。
+   要等到這時才碰 GPU：S3 Memo、S5 Faster-Whisper／Qwen 也在 GPU 上，同時跑輕則互拖、重則 OOM。
+
+它**不出圖、不 attach**：標題與大字要等定稿，封存後的第二批封面只剩 Step 4 起（render、量測驗收、
+attach、送 gate）。表情格可能落在修修後來剪掉的段落——沒關係，那只是同一天同一場景的臉；
+標題與封面大字照舊只能引用定稿裡保留的話。
 
 Reference source 預設 `contextual`、零 authority scope。只有使用者提供 exact、source-bound authority
 attestation 才能提升；訪綱永遠不能自行成為 authoritative。Reference bytes、extract、locator、version
@@ -201,8 +233,13 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py init `
   --path text_corrected_srt="<relative-path>" `
   --path text_arbitration_ledger="<relative-path>" `
   --path unresolved_components="<relative-path>" `
-  --path audio_decisions="<relative-path>"
+  --path audio_decisions="<relative-path>" `
+  --path audio_reading="<relative-path>"
 ```
+
+新 request 預設帶 `audio_reading`（Reader C 的輸出，預設
+`subtitle-work/memo-dual-audit-v1/audio-reading.json`）＝ release v3。只有重建 v1／v2 舊集才加
+`--without-audio-reading`（舊 request 沒有這個 role，照原樣 replay）。
 
 `init` 預設 request 是 `<episode>/subtitle-release-request.v1.json`、output directory 是
 `<episode>/subtitle-release/memo-dual-audit-v1/`。所有 `--path` 都是 episode-root-contained relative path；
@@ -228,9 +265,13 @@ awaiting_memo_acceptance
 awaiting_text_audits
 awaiting_arbitration
 awaiting_major_dual_asr
+awaiting_audio_reading
 ready_to_finalize
 complete
 ```
+
+`awaiting_audio_reading` 只出現在 v3 request（有 `audio_reading` role）；舊 request 從
+`awaiting_major_dual_asr` 直接到 `ready_to_finalize`。
 
 `status` pending exit code 是 3，ready／complete 是 0，fatal contract／drift 是 2。Exit 3 代表執行其列出的
 下一項 deterministic work；不能退回 Formal V2，也不能把 pending 當失敗。
@@ -273,13 +314,44 @@ Importer 必須從 exact raw audit record derive proposals 與 risk metadata；�
 
 ### Major-risk dual ASR
 
-每個 `major_risk=true` component 都切成綁 normalized-audio hash、target window 與 context 的 immutable
-PCM clip。分別執行 Faster-Whisper 與 Qwen3-ASR，保存 raw output、execution identity、Recognition
-Evidence 與 replay。數字／否定／單位／日期／跨 cue 修改要求兩家 audio evidence 一致；專名只可在
-audio observation 加 enrolled reference 唯一對應時接受。
+Release v2（`memo-dual-audit-release-v2`，ADR-063 2026-12-04 修訂；新集預設）：**每個** unresolved
+component——major 與 non-major 都算——都切成綁 normalized-audio hash、target window 與 context 的
+immutable PCM clip。分別執行 Faster-Whisper 與 Qwen3-ASR，保存 raw output、execution identity、
+Recognition Evidence 與 replay。（v1 舊集只切 `major_risk=true`，non-major 一律保留 Memo、沒有音檔；
+已完成的 v1 集照舊 replay，不重跑。）
 
-任何 dual-ASR 衝突保留 Memo 原文；non-major unresolved 也明示保留 Memo。兩者都寫 ledger 後繼續，
-不可由文字猜改或把普通衝突轉成人工逐句 gate。
+兩家 ASR 都吐簡體、Memo／候選是繁體，所以比對先過 tolerant normalization：OpenCC `s2tw`（字元轉換，
+不是 `s2twp`）→ NFKC → casefold → 去空白、標點、符號與語助詞 `嗯呃啊哦喔欸誒齁`；距離用 semi-global
+Levenshtein（讀法可以落在 observation 任何位置，Faster 拖進來的鄰句不扣分），容忍
+`max(1, 長度 // 4)`。每個 component 三選一：
+
+1. **accept_replacement**（`dual_asr_consensus`）：單 cue，兩家都「偏好」同一個 audit 候選（在容忍內、
+   比 Memo 近、也比其他候選近）→ release 換成該候選原字串。major／non-major 同規則；跨 cue 不自動換。
+2. **flag_for_review**（`memo_unsupported`）：A 有標、B 有標（提案或 risk），且兩家都不支持 Memo
+   （「支持」＝在容忍內、且比**每個**候選都嚴格更近；平手不算支持——毛巾 cue 178 台語「看板」被聽成
+   「那邊行榜」，離 Memo「那天航班」和候選「那個看板」一樣遠）→
+   release 文字仍是 Memo，但列進 `review_items`，Resolve 主影片 clip 上會有紅色「字幕待確認」marker。
+3. **retain_memo_original**（`dual_asr_conflict`）：其餘一律保留 Memo。
+
+三種都寫 ledger 後繼續，不可由文字猜改或把普通衝突轉成人工逐句 gate。
+
+Release v3（`memo-dual-audit-release-v3`，新集預設；audio decisions 檔本身仍是上面的 v2 三選一）在
+finalize 時多做兩件事，目標是「有把握的就直接改進字幕」：
+
+- **待確認單句預設顯示候選**：`flag_for_review` 且單 cue、有 audit 候選時，release 文字換成
+  `dist(候選, Faster) + dist(候選, Qwen)` 最小的候選（target observation、同一個 `_asr_distance`；
+  沒聽到語音的一家算 `len(norm(候選))`；平手取 A 的）。仍列 `review_items`、仍打紅色 marker，
+  `shown_text`／`shown_source` 記錄畫面上是哪個字。跨 cue 仍顯示 Memo。
+- **Reader C 聽讀判斷**：每個不是 `accept_replacement` 的 component，由一個訂閱 worker 照
+  [`references/audio-reading-brief.md`](references/audio-reading-brief.md) 讀 Memo、前後各 3 句、
+  audit 候選與理由、兩家 ASR 完整 clip 逐字稿（s2tw），提出
+  `{proposed, confidence: high|medium|low, evidence, reason}`。程式只在 **`high`＋單 cue＋聽音支持**
+  時換字（`accept_audio_reading`／`reader_high_confidence`，不留 marker）。聽音支持＝至少一家的完整
+  逐字稿：`dist(proposed, 逐字稿) <= max(1, len // 4)`，且比 Memo 嚴格更近——平手只在該家
+  離 Memo 已超出 Memo 自己的容忍時才算（該家聽到了讀法、沒聽到 Memo）。Reader C 不能發明任何
+  一家都沒聽到的字（例：毛巾 cue 302「什麼影視颶風」兩家都沒聽到 → 不套用）。其餘
+  （medium／low／null／不支持）照舊：待確認顯示候選或 Memo＋marker、retain 保留 Memo；marker note
+  會附上 Reader C 的讀法與 confidence。
 
 當 `status` 是 `awaiting_major_dual_asr`，依固定順序執行以下四個 producer／decision commands；這是
 agent-owned deterministic work，不是 human gate：
@@ -318,10 +390,31 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py build-
 `subtitle-work/memo-dual-audit-v1/major-audio/plan.json`。每個 `run-major-asr` command 對該 family
 只載入模型一次；重跑會 exact-verify 並沿用已完成 provider outputs，只處理缺少的 clips。不要傳
 手寫 transcript／segments；runner 必須從 official provider output bytes derive。Faster 與 Qwen 都完成後，
-`build-audio-decisions` 只接受 A/B audit-derived exact candidate 且兩個 target observations normalization 後
-完全一致的修正；其他一律 retain Memo。
+`build-audio-decisions` 依 plan 版本產出：v2 plan → 上面三選一的 v2 decisions（只接受 A/B audit-derived
+candidate、且兩家都偏好它的修正）；v1 plan → 舊版 exact-match decisions。`prepare-major-audio` 預設產
+v2 plan（`--schema-version 1` 只給重建舊集用）。
 
-四步完成後執行 `seal`、再跑 `status`；不得先 finalize、不得要求使用者逐段確認。只有 status 進到
+四步完成後執行 `seal`、再跑 `status`；不得先 finalize、不得要求使用者逐段確認。v3 request 這時會是
+`awaiting_audio_reading`（下一節）；舊 request 直接進 `ready_to_finalize`。
+
+### Reader C audio reading（v3）
+
+當 `status` 是 `awaiting_audio_reading`：
+
+```powershell
+E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py prepare-audio-reading `
+  --request "<episode>\subtitle-release-request.v1.json"
+```
+
+它 deterministic 地寫出 `subtitle-work/memo-dual-audit-v1/audio-reading-input.json`
+（`podcast-subtitle-memo-dual-audit-audio-reading-input-v1`，以 sha256 綁 audio decisions 與每家 ASR
+evidence），stdout 回報 packet 的 `sha256` 與 component 數。接著派**一個**訂閱 worker 照
+[`references/audio-reading-brief.md`](references/audio-reading-brief.md)（填入 episode 路徑與 packet
+sha256）寫 `subtitle-work/memo-dual-audit-v1/audio-reading.json`
+（`podcast-subtitle-memo-dual-audit-audio-reading-v1`）。完成後 `seal`、`status`。Finalize 會重新推導
+packet 並逐項驗：packet sha256 相符、readings 剛好涵蓋 packet 每個 component、cue 編號相符、
+confidence 合法、單 cue 不得多行；任一不合就 fail closed。順序固定：dual ASR → `build-audio-decisions`
+→ `seal` → `prepare-audio-reading` → Reader C → `seal` → `status` → `finalize`。只有 status 進到
 `ready_to_finalize` 才執行下一節。
 
 ### Finalize
@@ -343,8 +436,8 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\podcast_subtitle_release.py finali
 <episode>/subtitle-release/memo-dual-audit-v1/STAGE5-HANDOFF.json
 ```
 
-Finalization 必須證明 100% text-audit coverage、major reviewed == major total、conflicts/non-major
-retention 明列、sequential/non-empty/positive/zero-overlap cues、hash／size／relative-path 互綁、fresh replay
+Finalization 必須證明 100% text-audit coverage、v2／v3 audio reviewed == 全部 unresolved（v1：major reviewed ==
+major total）、accept／Reader C 換字／retain／待確認逐項明列、sequential/non-empty/positive/zero-overlap cues、hash／size／relative-path 互綁、fresh replay
 byte-identical，以及 partial/destination collision fail closed。`release.srt` 存在本身不代表完成。
 
 ## S7–S8 — Resolve, Editorial Master, packaging, then Highlight shortlist
@@ -383,6 +476,20 @@ E:\nakama\.venv-v2\Scripts\python.exe `
   scripts\build_resolve_project.py "<episode>"
 ```
 
+### 字幕待確認 marker（release v2／v3）
+
+v2／v3 release 的 `review_items`（兩份 audit 都標、兩家 ASR 都不支持 Memo 的句子）在完整建置時自動打成
+**主影片 media-pool clip 上的紅色 clip marker**，名稱 `字幕待確認 cue <n>`，note 列 Memo／校對候選／
+Faster／Qwen 聽到的內容；v3 第一行是 `畫面字幕：<畫面上顯示的字>`，Reader C 有讀法就加
+`判讀：<讀法> (<confidence>)`。Reader C `high` 且通過聽音檢查而換掉的句子不會有 marker。用 clip marker 不用 timeline marker：修修會剪 timeline，clip marker 跟著素材走。
+同一 frame 已有 marker 就跳過（冪等）。專案已存在、只想補 marker：
+
+```powershell
+E:\nakama\.venv-v2\Scripts\python.exe scripts\build_resolve_project.py "<episode>" --review-markers
+```
+
+`--review-markers` 不建專案；專案不存在就拒絕。v1 release 沒有 `review_items`，不會打任何 marker。
+
 ### 字幕語助詞清理（修修 2026-09-03）
 
 上 timeline 的字幕副本會自動移除遲疑語助詞。**`release.srt` 本體永遠不動**——它是 ADR-063 的
@@ -402,17 +509,85 @@ E:\nakama\.venv-v2\Scripts\python.exe `
 
 清理數量必須印進 log，不得靜默。要調整詞表改 `HESITATION_FILLERS` / `POSITIONAL_FILLERS`。
 
-Actual build exit 0 只代表 base timeline 建立成功；agent 必須把 base full-program timeline 交給使用者。
-此時 normalization／subtitle
-已完成，而使用者可放入自己錄好的 Intro／Outro，完整觀看並移除咳嗽、道歉、卡頓、中斷與不要的段落。
+Actual build exit 0 只代表 base timeline 建立成功；agent 必須把 base full-program timeline 交給使用者，
+同一輪做完 S7I（訪談簡介＋Intro／Outro 講稿草稿，見下一節），然後**停下來等他**。
 使用者明確核准並鎖定後，才可建立 `podcast-editorial-master-v1` receipt 並開始任何 repurpose。
+
+### S7 停點：修修手上的三件事（修修 2026-12-04）
+
+字幕鋪上 timeline、講稿草稿交出去之後，換他動手。三件事順序不拘，他一次做完：
+
+1. 改講稿草稿、錄 Intro／Outro（raw 機位檔，不用自己剪）。
+2. 把整段訪談不要的地方剪掉：咳嗽、道歉、卡頓、中斷、不要的段落。
+3. 順手處理紅色「字幕待確認」marker（見〈字幕待確認 marker〉；不是停線 gate）。
+
+做完他會說「剪好了」。**這句不是 Editorial Master approval**，是下一輪的開工令，同一輪平行：
+
+- 【不碰 Resolve】完整節目標題立刻開工（見〈完整節目 packaging 不等 seal〉）。
+- 【序列·Resolve】剪片頭片尾、配音樂、接到正片前後（〈S7E 片頭片尾剪輯與音樂〉）→ 片頭片尾字幕上 ST1
+  （〈S7E Intro／Outro 字幕上軌〉）→ seal 前清理（長句、書名號、標點、中英空格）→ 交給他看。
+
+他看過沒問題，才是 Editorial Master approval（「定稿了」）→ seal → verify --live。
+
+講稿錄完之後，FB 宣傳貼文那條線就不再需要他：主軸從他的片頭講稿取，封存後自動派、一路做到
+審核頁（見〈封存後的先後順序〉）。不要在這裡或之後的任何一步問他貼文要講什麼。
+
+### S7I 訪談簡介（寫 Intro 的參考，修修 2026-11-20）
+
+> 「在我做 intro 跟 outro 的字幕之前，你要先針對這個逐字稿出一個訪談的簡介，裡面講了些什麼事情，
+> 給我寫 intro 的參考。」
+
+**時機**：S7 actual build 成功、把 base timeline 交給修修的**同一輪**就做，不要問。修修要在錄 Intro
+**之前**拿到它，所以不可以等到 S7E 才做。這一步是語意工作，不碰 Resolve，可以和其他工作並行。
+
+**輸入**：只有 `<episode>\subtitle-release\memo-dual-audit-v1\release.srt`（正式字幕）。人名、書名、
+機構名的寫法可以對照本集前期 `report.md`，但**簡介的內容只能來自這集訪談實際講到的**（intro 草稿的
+事實來源比較寬，見下節）。report 裡有、
+訪談裡沒講的事不可以寫進來；逐字稿不清楚的地方就照實標出來，不要猜（CLAUDE.md「嚴禁幻想」）。
+
+**做法**：派一個 subagent 讀完整份逐字稿（不可抽樣）起草。草稿回來後，orchestrator 自己挑 ≥10 個
+時間碼和引句，回到 `release.srt` 逐一核對：時間對、字對、說話的人對。核對不過的要先修好，才能交出去。
+
+**輸出**：寫到 Vault 本集前期資料夾
+`E:\Shosho LifeOS\AgentOutputs\interviews\<日期>-<來賓>\NN-訪談簡介.md`。資料夾和編號不要自己猜：
+用 `shared.vault_interviews.interview_dir(<episode_id>)` 找資料夾，再用
+`next_numbered_name(<dir>, "訪談簡介")` 取下一個編號。frontmatter 要記 `source`（release.srt 路徑）與 `source_sha256`。內容固定五節：
+
+1. 正式訪談起訖（扣掉開頭暖身與收工閒聊，附判斷依據）
+2. 來賓在這集怎麼介紹自己（每條附時間碼）
+3. 這集聊了什麼：照實際順序分 5–10 段，每段寫時間範圍、標題、摘要，以及 1–2 句逐字原話
+4. 適合放進 intro 的亮點（3–6 個，說明為什麼適合當鉤子）
+5. intro 可以帶到的事實（數字、年份、書名，各附時間碼；ASR 數字有疑慮的要標出來）
+
+這份簡介只放素材，不寫 intro 本文；本文是下一步的草稿。
+
+#### Intro／Outro 講稿草稿（修修錄片頭片尾之前）
+
+簡介核對完之後，**同一輪**接著寫草稿，不要問（修修 2026-11-20：「根據訪談簡介，參考我之前寫的文字寫一版
+intro 講稿」）。他也常在看完字幕後直接請我寫。這份只是草稿：他會自己改寫後再錄音；錄完之後 S7E 照樣以
+**口說**為準，草稿不是講稿權威。
+
+**動筆前必讀 [`references/intro-outro-draft.md`](references/intro-outro-draft.md)**。檔案位置、專案還沒建時
+怎麼用樣板建、事實表、結構，以及從他改稿歸納出的寫法規則都在那份文件（結構與十條規則，歸納自毛巾、楊智鈞、傑克飛三集），
+這裡不重複。他改完之後，要比對差異，把新規則補回那份文件。
+
+在那份文件之外，這條線另外要做的：
+
+- **輸出兩處**：
+  - 草稿正文寫進本集 TaskNote〈後製與上架〉的 `## Intro`／`## Outro`。
+  - 同時在 Vault 本集前期資料夾留一份 `NN-intro講稿.md`，檔名用 `next_numbered_name(<dir>, "intro講稿")`
+    取。內容是正文、可替換的句子、刻意沒寫的（附原因）、出處表（草稿內容｜時間碼或檔名｜原文）。
+    出處表要用程式逐筆回 `release.srt` 核對。
+- **不覆蓋他的字**：`## Intro` 裡除了固定開場已經有別的文字（代表他已經自己寫了），就不要覆蓋，改成問他。
+  TaskNote 找不到或找到不只一個，照參考文件的建檔流程處理；不確定是哪一個就停下來問。
 
 ### S7E Intro／Outro 字幕上軌
 
 > 2026-10-02（20260722 李海碩）第一次做，當時全靠臨時腳本；本節與
 > `scripts/resolve_subtitle_rebuild.py` 是事後整理的固定程序。下一集照這裡跑，不要重新摸索。
 
-**時機**：修修把自己錄的 Intro／Outro 剪進完整節目 timeline 之後、Editorial Master approval 之前。
+**時機**：修修說「剪好了」、片頭片尾已接到正片前後之後（預設由我剪，見〈S7E 片頭片尾剪輯與音樂〉；
+他自己剪進去也一樣），Editorial Master approval 之前。
 S3–S6 的 release 只涵蓋訪談本體，片頭片尾沒有字幕；這一步把它們補進 ST1，讓他在同一條 timeline
 上看完整版。工作檔全部放 `<episode>\intro-outro\`。
 
@@ -421,7 +596,7 @@ S3–S6 的 release 只涵蓋訪談本體，片頭片尾沒有字幕；這一步
 - Intro／Outro 是**另一支機位檔**，幀率可能和 timeline 不同（2026-10-02：`C5497.MP4` 29.97fps，
   timeline 30fps），而且被剪成好幾段（NG take 剪掉）。
 - 講稿在本集 TaskNote
-  `E:\Shosho LifeOS\TaskNotes\Tasks\【Pod】<guest> - 【Pod】<guest>－後製與上架.md`（唯讀）。
+  `E:\Shosho LifeOS\TaskNotes\Tasks\【Pod】<guest> - 後製與上架.md`（唯讀）。
   講稿**只是參考**：修修錄音時會即興，以口說為準；專有名詞照講稿。
 
 **步驟**（Resolve scripting 是單執行緒：碰 Resolve 的步驟一次一個，不要和其他上軌工作並行）
@@ -612,6 +787,67 @@ S3–S6 的 release 只涵蓋訪談本體，片頭片尾沒有字幕；這一步
 5. **修修會在重建後直接在 Resolve 改字幕（文字或時間），live 狀態才是權威**。為什麼：每次重建都必須
    重讀 live ST1；不可拿舊快照（包括 `--out-dir` 裡的 `.pre-snapshot.json`）重建，否則會無聲洗掉他的手改。
 
+### S7E 片頭片尾剪輯與音樂（修修 2026-12-04 定案，20261128 毛巾）
+
+**預設由我剪**（修修 2026-12-04）：他錄好 raw 片頭片尾、剪好正片、說「剪好了」之後，我把片頭片尾剪好、
+放到完整節目前後、配音樂，再上字幕（見〈S7 停點〉）。要等他說剪好了才動手：下面的放法是複製出
+「含片頭片尾」timeline、把整段正片整體後移，他之後在原 timeline 上的剪輯不會跟過去。
+規則是從 8 集舊 timeline 機器實測出來、再由他口頭定案的。數字與量法的細節記在
+`memory/claude/reference_podcast_intro_outro_music_rules.md`。**不要開舊 project 複製 clip**，照下面做。
+
+**剪 raw**
+
+- 依 TaskNote 講稿把 raw 切成段（P1…Pn、OUT），NG take 只留最後一次。
+- **拍手要挑掉**：修修的錄影協議是「拍手 → 段首重唸」。用 youtube-rough-cut 的偵測器
+  `agents/brook/youtube_video/rough_cut/claps.py` 的 `detect_file()` 找拍手，把拍手和它前面的 NG 一起剪掉，
+  不要自己用能量門檻另寫一套（2026-12-04 就是這樣漏掉一堆拍手）。
+- 放法：`DuplicateTimeline` 成 `<timeline> 含片頭片尾`（原 timeline 不動）→ 清空 V1／A1／ST1 →
+  片頭段、整段正片（整體後移）、片尾段依序 append → ST1 用絕對時間 SRT 重建。Resolve API 沒有 ripple，
+  只能清空重放。29.97 機位放 30 timeline 時長度依時間換算後取整（src × 1.001 無條件捨去）。
+- 片頭片尾人聲 +4.1 dB。
+- **每個剪點前後都要留氣口**（修修 2026-12-18：「jump cut 之後沒有留足夠的空間，至少要 3 到 5 個 frame」）：
+  入點放在開口前 4–5 格、出點放在講完後 4–5 格。開口／講完的位置用原始機位音軌的 10 ms 能量包絡找，
+  不要直接拿 ASR 時間戳（faster-whisper 在機位檔上會早 0.3–0.8 秒）。緊鄰剪點有換氣聲時才少留一點。
+- **片頭最後一句和正片之間留 1 秒**（修修 2026-12-18：「intro 跟主要節目中間……留個 1 秒是合理的做法」）：
+  片頭最後一段的出點＝講完後 1 秒（用原機位的 room tone，不要塞黑場）。
+
+**片頭**
+
+- **音樂第 0 格先出，畫面從第 0 格用 14 格淡入，人聲約 0.5–0.6 秒進**（修修 2026-12-18 在 20261218 傑克飛
+  手改：P1 拉到第 0 格、加 14 格溶入；比 2026-12-04 的「第 15 格畫面才進」更早）。Resolve API 加不了影像轉場
+  （`AddTransition` 對 Cross Dissolve 一律回 None），用 `SetFades({"FadeIn": 14})` 做淡入——第一格之前沒有畫面，
+  效果等於從黑溶入；音訊照樣加 14 格 `Cross Fade 0 dB`。
+- 片頭音樂放 A2 第 0 格，底音量 −17.647 dB；**開頭到人聲進來前比較大聲**（約 −3.9 dB），人聲一進就壓回底音量。
+  API 寫不了音量關鍵格，做法是把音樂拆兩段：`0–14` 設 −3.9 dB、`14–結尾` 設 −17.647，接縫加 4 格
+  `Cross Fade 0 dB`（alignment center）。
+- **片頭音樂用固定的 5 分 21 秒長版**（2026-12-18 起）：
+  `F:\Project Files\Assets\Music\Upperbeat\俏皮\excusez-moi-intro-remix-5m21s-0dB.wav`
+  （旁邊同名 `.json` 記接點與做法）。**一段從第 0 格放到底，中間不接**；正片開始後 90 格開始淡出、
+  210 格淡完（`SetFades({"FadeOut": 210})`，clip 結尾＝正片起點＋300 格）。片頭最長可到約 5 分 10 秒。
+  - 為什麼不再用 4847 格 Compound：它只有 2 分 41 秒，片頭一長就得拆兩段再接，2026-12-18 第一版讓第二段
+    從曲子開頭重來，拍子和段落都對不上，修修一聽就聽出接縫。
+  - 這個檔是**原始 Compound 的 0 dB 音量**（32-bit float，峰值 +2.4 dBFS 不會削峰），用法跟 Compound 一樣設
+    −17.647。不要用同資料夾沒有 `-0dB` 的那個檔：那是從修修的 Timeline 8 算繪出來的，已經含 −17.647 dB，
+    再設一次會小 18 dB（2026-12-18 就這樣放錯，算繪純音樂量到底音量 −46 dB，正常是 −28.5）。
+  - 長版怎麼做的（要再做別首時照這個）：算繪 Compound 成無損音訊 → librosa 抓拍點（90 BPM）與每拍 chroma／MFCC
+    → 自相似矩陣找出整段重複（這首第 108–187 拍與第 28–107 拍幾乎相同，差 80 拍＝53.327 秒，波形相關 0.996）
+    → 在重複段裡挑兩份差異最小、又有起音蓋住的拍（第 175 拍，差 −31 dB）→ 起音前 5 ms 接回 80 拍前，40 ms
+    交叉淡化，重複三次，結尾保留原曲收尾。驗收：接點前後拍距和全曲一樣、接點前後 1 秒與原曲同位置差 −60 dB。
+  - Resolve 21 的 AI Remix 修修找不到入口（2026-12-18），不要叫他用。
+
+**片尾**（全部對齊歌曲結尾；歌曲結尾＝timeline 結尾）
+
+1. 量「拜拜」那個字結束的 timeline 格：從原始機位音軌找最後一段高於底噪 12 dB 的 10 ms 窗格。
+2. 音樂結尾＝拜拜＋126 格；最後 126 格是拉高段（約 4.2 秒、+10 dB），接縫正好在拜拜。
+   做法同片頭：mp3 拆兩段，本體 −25 dB、開頭 69 格 `Cross Fade 0 dB`（alignment right）淡入；拉高段在 Resolve 設 −16.0 dB
+   （實際量到 −14.6，因為原曲尾巴本身會往下掉），接縫 12 格 crossfade。
+3. **畫面切在歌曲結尾前 80 格**——那是一記重拍，切點跟音樂拍點走，不跟拜拜走（拜拜→切點各集 35–50 格不等）。
+4. Resolve 把 mp3 當 23.976 fps，長度一樣會取整：拆段時挑「換算成 timeline 格幾乎是整數」的 src 起點，接縫才對得齊。
+
+**驗證**：用聽的不準，要算繪純音樂來比。`SetTrackEnable` 不影響算繪，要逐一 `SetClipEnabled(False)` A1 的 clip，
+算繪 mp4／H264（這台 Wave 格式拿不到 codec），量完復原、`SaveProject`。舊集 timeline 上的音量關鍵格
+`GetProperty("AudioVolume")` 讀不到，DRT 搬 Compound 也不會帶走，只能用算繪比對看出來。
+
 ### Editorial Master：approval → inspect → seal → verify
 
 Human approval 之前只能 `inspect`，不得自行傳 `--human-approved`。核准後 exact exporter route 是：
@@ -659,6 +895,57 @@ for b in text.strip().split('\n\n'):
 且只掃 SRT 的文字行、不要連 timestamp 行的逗號（`00:00:00,000`）一起算進去）。列舉用的「、」
 （「國中、高中、大學」）不算違規；其餘任何標點都是清理沒跑到，seal 前先處理，不要留到封存後才發現。
 
+### 封存後的先後順序（修修 2026-12-04 裁決）
+
+> 「Editorial Master 確定之後，最緊要的是做標題、節目敘述以及 MP3，我要先上傳到 Podcast 平台上面；
+> 接下來才是 export MP4 跟做封面。」
+
+封存＋`verify --live` 一過，**同一輪、不問**，第一批三件平行：
+
+1. **MP3**——直接從 `master.mp4` 抽，不等 Resolve 算上傳版 mp4（mp4 要算十幾分鐘，mp3 一分鐘）：
+
+   ```powershell
+   E:\nakama\.venv-v2\Scripts\python.exe -c "import sys; sys.path.insert(0,'.'); from pathlib import Path; from scripts.publish_prep import _extract_podcast_mp3, _master_media; ep=Path(r'<episode>'); print(_extract_podcast_mp3(_master_media(ep), ep/'final'/(ep.name+'.mp3')))"
+   ```
+
+   之後 `publish_prep --cut full` 會再抽一次同一份（原子覆寫、內容相同），不衝突。
+2. **節目敘述（description）**——**跟標題無關，不要等標題**。開頭就是本集 TaskNote `## Intro` 講稿，
+   去掉第一段固定開場（「大家好！歡迎收聽…」），從「今天邀請到的來賓…」那段起**原文照放**；接著是
+   章節（`author_chapters.py --cut full`，切章是語意工作，派 subagent 讀完整 master.srt）；最後是固定段，
+   用 `agents/usopp/video_description.py` 的 `load_footer()`（2026-12-04 起範本的訂閱連結已改指 Podcast
+   頻道、IG／FB 分行，跟 20261118 楊智鈞上架版一致；改之前的範本指向主頻道，不要拿更早的集數描述當範本）。
+   落檔 `<episode>\final\description-full.txt`；release 登錄後再寫進 packaging 頁（見〈完整節目描述不等 packaging〉）。
+   Outro 講稿若答應「連結放在敘述區」（來賓的諮詢、講座、新書連結），那些網址**我沒有**——列出來問修修，
+   不要猜、不要留 `{{TODO}}` 上架。
+3. **標題**——`title-brainstorm --cut-id full` → emit，標題先出、先回報。
+
+第二批：上傳版 mp4（`publish_prep --cut full`，碰 Resolve）與封面（`thumbnail-brainstorm`）。
+精華開採不依賴以上任何一件，封存後就可以同時開跑。
+
+**FB 宣傳貼文**（修修 2026-12-19：「我希望我介入的次數是 0」）——分兩段：
+
+**先建剪輯對應表（序列·Resolve·唯讀）**：`scripts/build_conform_map.py "<episode>"`，產
+`editorial-master/v1/conform-map.v1.json`。逐字稿要靠它把字幕對回麥克風軌判講者，沒有它
+`run_transcript_prose.py` 直接報錯（20261218 傑克飛實況：封存兩天後才發現沒有這份檔）。它從開著的
+Resolve 讀 Master timeline，不改任何東西，但 Resolve 一次只能做一件事，所以排進 Resolve 的序列
+（封存後、`publish_prep --cut full` 的前或後），不要丟給背景 subagent。短片線也要這份檔，建一次
+兩邊都用；已經有就跳過。
+
+**完整節目的標題定了（`final/title-full.txt` 出現）就派一個背景 subagent**，不碰 Resolve、不碰 GPU，
+跟精華開採平行：
+
+1. `scripts/run_transcript_prose.py "<episode>" --guest <來賓>` 產 `transcript_prose.md`（已經有就跳過）。
+2. `/social-post`：從定方向一路做到 `repurpose/fb.md` 與 `social_brief.md`，方法都在那份手冊裡。
+
+等標題，是因為貼文的方向和第一行都是他定的那個標題；講稿寫完到標題定案通常不到兩小時。
+
+**全程不問他**：不問主軸、不問要不要看草稿。做到貼文出現在 `/bridge/social-post/<集數資料夾名>`
+為止，集數頁「FB 宣傳貼文」那一列會變成輪到他。他在那一頁讀完、改完、填 EP 編號按「定稿」，carousel 就由 Bridge 在背景開工
+（修修 2026-12-20：「Carousel 就等我看過貼文再做」；2026-12-22：「定稿鈕直接開工」）。要發的圖也在那一頁選：定稿封面、他與來賓各三張
+原始機位的全圖（S0.1 挑好的表情格）、他放在集數資料夾最上層的合照都會自己出現，不用另外準備，
+也不要去搬他的照片。排在封存之後而不是「剪好了」那一刻，是因為逐字稿與出處檢查都要對封存後的
+`master.srt`——他剪掉的話不能被引用。
+
 ### 定稿後立刻出完整版上傳檔＋上傳字幕（修修 2026-10-26 裁決）
 
 > 「我希望上傳檔以及上傳的字幕，都是在定稿之後就會直接做出來。」
@@ -675,9 +962,14 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\publish_prep.py "<episode>" --cut 
 （修修 2026-11-13：「為什麼會在 Highlights 裡面？應該在 Final 裡面才對」。2026-11-13 以前的集數在
 `highlights\exports\`，不搬，程式仍認得）：
 
+產出順序固定為**音檔先、影像後**（修修 2026-11-27：「音檔的輸出也要放在影像檔的前面」）。
+`publish_prep --cut full` 一開始就先抽 mp3，才開始一兩小時的燒字幕 render；這個順序由
+`tests/test_full_cut_publish.py::test_full_cut_extracts_podcast_mp3_before_the_video_render` 鎖住。
+mp3 一落檔就告訴修修，讓 podcast 平台可以先上，不必等 mp4：
+
+- `<episode>\final\<episode>.mp3`——podcast 平台音檔（320k／48 kHz／stereo），從封存的 `master.mp4` 抽音軌（上傳版 mp4 算到主畫面為止，會少片尾音樂尾巴）
 - `<episode>\final\<episode>.mp4`——上傳用影片，Shosho YT 字幕樣式燒進畫面
 - `<episode>\final\<episode>.srt`——上傳用 CC，與 `master.srt` byte-identical
-- `<episode>\final\<episode>.mp3`——podcast 平台音檔（320k／48 kHz／stereo），從封存的 `master.mp4` 抽音軌（上傳版 mp4 算到主畫面為止，會少片尾音樂尾巴）
 
 **不要為了 podcast 音檔另外叫 Resolve 算純音訊**（Deliver 的 Audio Only／Wave）：2026-11-13 這樣做之後
 render 格式卡在非 H264，Editorial Master seal 算出只有聲音的 master.mp4 被擋。修修急著要音檔時，
@@ -692,14 +984,28 @@ carousel）的唯一 media/timebase，檔名是 ADR-064 封存契約的一部分
 「不是 Shosho YT 樣式的字幕」，那是播放器自動載入了同名 sidecar `master.srt`，不是燒進去的
 （2026-10-26 20261021 Kelly Tsai 實查：畫面無字幕）。
 
-Editorial Master receipt 驗證成功後，**立刻**對 `cut_id=full` 啟動 `title-brainstorm` 與
-`thumbnail-brainstorm`——這是 seal 核准後的自動下一步，不是要另外徵詢的新工作，**不要問「要不要現在
-開始」**（2026-09-04 20260901 蘇予昕 agent 在這裡多問了一次；使用者回饋是每一步都問會累，這裡本就不
-該是決策點）。在開始 miners 前完成。產生完整節目的三組 title／thumbnail／description 草稿，這一步不依賴 Highlight winner；評審可與 S8 並行，未核准不得進完整節目發布，但不得阻塞 Highlight mining。
+**完整節目 packaging 不等 seal**（修修 2026-11-27：「至少 package 的發想是可以從現在開始就派上排程去
+執行了」）。修修一說「剪好了」（正片剪完、還沒核准，見〈S7 停點〉），就在**同一輪**對 `cut_id=full` 啟動
+`title-brainstorm`，跟 S7E 片頭片尾剪輯與字幕、seal 前清理、seal **平行**跑；它不碰 Resolve，不會跟 Resolve 搶。
+標題是封存後第一批要交的三樣之一（見〈封存後的先後順序〉），提早開工就能在封存時直接交。
+封面照 12-04 裁決排第二批（封存後、跟上傳版 mp4 同批）——但那時只剩出圖：人物去背在開工時就派出去了
+（見〈S0.1 開工就派封面素材 subagent〉）。
+
+- 標題發想不需要 master：此時 `master.srt` 還不存在，cite 改指 `subtitle-release/memo-dual-audit-v1/release.srt#N`。
+- 封面抽格也不需要 master：素材是原始機位檔，說話者時間取自 release ledger；所以在 S0.1 就做。
+- 修修在 Editorial Master 剪掉的段落不可以拿來當標題或封面的依據。核對方法：讀 live timeline V1 上主影片
+  各段的 `GetLeftOffset()` 和長度，算出保留了原始錄音的哪些時間範圍；每個 cite 的時間都要落在這些範圍內。
+- 若到 Editorial Master receipt 驗證成功時還沒啟動，**立刻**啟動——這是自動下一步，不是要另外徵詢的新工作。
+
+**不要問「要不要現在開始」**（2026-09-04 20260901 蘇予昕 agent 在這裡多問了一次；使用者回饋是每一步
+都問會累，這裡本就不該是決策點）。它和 S8 miners **沒有先後**（見下方 §S8F 派工圖；
+`scripts/episode_fanout_status.py` 也是這樣派：「完整版跟 miners 沒有先後關係」）。產生完整節目的三組
+title／thumbnail／description 草稿，這一步不依賴 Highlight winner；評審可與 S8 並行，未核准不得進完整節目發布，但不得阻塞 Highlight mining。
+
 作者／新書訪談的完整節目封面，若有可驗證書封，必須使用 N1 的暗色書封中景；詳細參數以
 `thumbnail-brainstorm` 為準。
 
-完整節目 packaging staging 完成後，立即啟用 `highlight-cut` skill，完整執行 Step 1 到 Step 2.4，不得從
+Editorial Master 驗證成功後，與完整節目 packaging 同時，立即啟用 `highlight-cut` skill，完整執行 Step 1 到 Step 2.4，不得從
 `--mining-input` 直接跳 `--validate`。Exact routing 是：
 
 ```text
@@ -742,6 +1048,71 @@ E:\nakama\.venv-v2\Scripts\python.exe `
   scripts\run_highlight_cut.py "<episode>" --materialize
 ```
 
+### 完整節目描述不等 packaging（修修 2026-11-27）
+
+> 「寫節目的 description 也是可以平行去處理的事情，在我的 Editorial Master 確定之後就可以開始做了，
+> 根本不需要等到 Packaging 確定才開始跑。」
+
+Editorial Master **seal 並 `verify --live` 通過的同一輪**，與 packaging、選段平行開工，不要問
+（它是〈封存後的先後順序〉第一批三件之一）。
+
+為什麼可以：YouTube 描述由四段組成：hook、章節時間戳、本集引用、固定頁尾。這四段都不需要 packaging 核准。
+舊流程是 gate 核准後才由 Bridge 背景自動生成，原因只是 `generate_description_draft` 會先讀 `approval.json`
+拿「已決定的標題」，而這個標題只拿來提醒 hook 不要重複它。另外，`ensure_description_draft` 看到
+release target 的 description 已經有內容就保留，所以先寫進去，之後核准也不會覆寫。
+
+做法：步驟 1–2 封存後立刻做，組好的全文先落檔 `<episode>\final\description-full.txt`；release 與
+YouTube target 要等第二批 `publish_prep --cut full` render 完才登錄，登錄後才把同一份寫進 release（步驟 3 最後三行）。
+
+1. **切章節**（語意工作，agent 自己做）：讀 `editorial-master/v1/master.srt`，切出 3 章以上，首章 0:00，
+   每章至少 10 秒，`t0` 用成品時鐘。用 `author_chapters.py` 驗證並落檔：
+
+   ```powershell
+   E:\nakama\.venv-v2\Scripts\python.exe scripts\author_chapters.py "<episode>" --cut full --duration-sec <master 秒數> < chapters.json
+   ```
+
+2. **描述開頭＝修修的 intro**（修修 2026-11-27：「你的 description 的前面介紹，其實就可以用我的 introduction 就好了」）：
+   - 取本集 TaskNote〈後製與上架〉`## Intro` 裡固定開場段之後的全部段落，也就是來賓介紹到結尾鉤子，原文照搬。
+   - 不另外生成 hook，也不套 `validate_description_hook` 的 200–320 字上限：那條上限是管 AI 寫的稿，
+     這段是他自己定稿、錄過音的文字。仍然要跑 `shared.ai_slop.slop_hits` 確認沒有 AI 腔。
+   - 他的 intro 還沒寫好時，才退回自己寫 hook：1–4 段、約 200–300 字，直接進入內容，不要「這集我請到…」，
+     不重述標題，要過 `validate_description_hook`。之後 intro 定稿了，就換成 intro。
+   - **排版：照手機閱讀斷短行**（修修 2026-12-18，20261218 傑克飛上 Podcast 平台的定稿）。
+     原話：「整個句子斷行的地方比你的還短……這樣用手機閱讀起來比較不會全部擠在一起。」只動換行，不動字：
+     - intro 拆成**一句一段**：在每個「。」「！」「？」後面斷開；一句太長、中間有「；」接下一個獨立的意思時，
+       也在「；」後面斷開。兩句都很短、意思連在一起，可以留在同一段
+       （他的定稿：「這集節目他分享了這一路上的心法。他是怎麼先從身邊的人脈找客戶……」同一段）。
+     - **段與段之間空一行**（修修同日補充：「在每個段落中間都要加一個空行」）。課程推廣那兩行（連結＋折扣碼）
+       是一組，中間不空行，跟 intro 之間空一行。
+     - 區塊之間空**兩行**：intro、來賓連結、報名／優惠連結、章節、固定段、hashtag 各是一塊。
+     - 來賓給的連結放在 intro 之後、章節之前，一組連結一塊（標題一行＋網址各一行）。
+     - 最上面的課程推廣（例：「👉《AI Agent 訓練營》課程…」＋折扣碼）是他自己加的，我不寫。
+     - `build_description()` 目前用一個空行接區塊、照搬 intro 的段落，產出的不是這個格式；組好後要照上面重排，
+       再寫進 release。
+3. **組裝並寫進 release**：
+
+   ```python
+   import sys, json; sys.path.insert(0, ".")
+   from pathlib import Path
+   from agents.usopp.video_description import (validate_description_hook, resolve_chapters,
+       load_citations, build_description, load_footer)
+   from shared.release_store import get_release, update_target
+   ep = Path(r"<episode>")
+   hook = Path("intro-guest-paragraphs.txt").read_text(encoding="utf-8")  # 修修的 intro；退回自寫時改用 validate_description_hook(...)
+   pkg_path = Path(r"<vault packaging dir>/packages.json")  # 標題還沒 emit 時不存在，引用段先空著
+   cites = load_citations(json.loads(pkg_path.read_text(encoding="utf-8")), "full") if pkg_path.exists() else []
+   desc = build_description(hook, resolve_chapters(ep, "full"), cites, load_footer())
+   (ep / "final" / "description-full.txt").write_text(desc, encoding="utf-8")
+   # ↓ release 登錄之後才跑
+   target = next(t for t in get_release(ep.name, "full")["targets"] if t["platform"] == "youtube")
+   assert not (target.get("description") or "").strip(), "已有描述（可能是修修手改的），不要覆寫"
+   update_target(target["id"], description=desc)
+   ```
+
+   有一個子步驟失敗（例如 hook 被 `validate_description_hook` 退回），只重做那一步。
+4. 交給修修時告訴他描述已經在 `/bridge/publish/<episode>/full`，可以直接改。packaging 核准後如果他換了
+   標題，回頭看一次 hook 有沒有跟新標題重複；有就改 hook，不用整份重寫。
+
 ## S8F — 「定稿了」＝派工令（修修 2026-09-10 裁定：沒有按鈕）
 
 > 「完整版定稿之後，我不會按一個按鈕，我會直接跟你說已經定稿了。**現在不要有按鈕可以按了**，
@@ -777,14 +1148,37 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
 ### 派工圖（哪些真的能平行，哪些只是看起來像）
 
 ```
-Editorial Master 封存
+修修說「剪好了」（正片剪完；還沒核准、還沒 seal，見〈S7 停點〉）
  │
- ├─ [序列·Resolve] publish_prep.py --cut full —— 定稿後立刻出，不等任何人
- │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）＋ <episode>.mp3（podcast）
+ ├─【平行·不碰 Resolve】完整節目標題（S7P）—— 立刻開工，標題先出、先回報
+ │     title-brainstorm --cut-id full（cite＝release.srt）→ emit_packages
  │
- ├─【平行】完整節目 packaging（S7P）—— 一路跑到 gate，中間不要停下來問
- │     title-brainstorm --cut-id full → emit_packages
- │     cutout 抽格（麥克風能量取窗 → blendshape → vision 複驗）→ face_measure --write
+ ├─ [序列·Resolve] S7E 剪片頭片尾＋配樂 → 片頭片尾字幕 → seal 前清理（長句、《》、標點、中英空格）→ 給他看
+ ▼
+■ 他看過沒問題＝Editorial Master approval（「定稿了」）→ seal → verify --live
+ │
+ ├─【第一批·平行】podcast 平台要的三樣（見〈封存後的先後順序〉）
+ │     mp3（從 master.mp4 直接抽）＋ description（Intro 講稿＋章節＋固定段）＋ 標題（seal 前還沒出就現在出）
+ │     description 寫進 release target，修修在 packaging 頁直接改（見〈完整節目描述不等 packaging〉）
+ │
+ ├─ [序列·Resolve·唯讀] build_conform_map.py ⇒ editorial-master\v1\conform-map.v1.json
+ │     逐字稿與短片線都要它；封存後就建，已經有就跳過
+ │
+ ├─【標題定了就派·平行】FB 宣傳貼文 —— 一路跑到審核頁，中間不要停下來問
+ │     run_transcript_prose → social-post（方向從他定的標題與片頭講稿取）
+ │     ⇒ 到 `/bridge/social-post/<集數資料夾名>` **為止**；主軸、要發哪幾張圖，他在那一頁看和選
+ │     ■ 他在那一頁按「定稿」→ carousel（`skills/ig-cards/SKILL.md`，從 `repurpose/.final/fb.md` 做），
+ │       發 IG 的文案也一起寫好（`references/caption.md`），圖卡的發布頁會帶入
+ │       他按定稿＝Bridge 背景開工（ig_cards_autostart），session 不派；Bridge 沒做成，
+       fan-out 清單才會列出 carousel，那時由 session 接手
+ │     ■ 完整節目傳上 YouTube、貼文有關鍵字之後：設這一集的 Meta 自動私訊（見〈留言轉私訊〉）
+ │
+ ├─ [第二批·序列·Resolve] publish_prep.py --cut full
+ │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）
+ │
+ ├─【第二批·平行】完整節目封面（S7P）—— 一路跑到 gate，中間不要停下來問
+ │     thumbnail-brainstorm（吃已 emit 的標題）
+ │     cutout 早在 S0.1 開工時就做好了（cutouts_manifest.json）；這裡從 Step 4 出圖開始
  │     ⇒ 到 `/bridge/packaging/<slug>` **為止**；標題／臉／大字他在 gate 上挑，不在對話裡問
  ▼
 定稿
@@ -800,32 +1194,34 @@ Editorial Master 封存
  [序列] run_cut_shortlist.py --format long ＋ --format short
  │        → Vault 選段報告（長短合併；修修讀的唯一一份，episode 資料夾不另存）
  ▼
-■ 停點 1：他挑（長短各幾支都行，順序＝rank）
+■ 停點 1：他在 Bridge 選段頁挑（/bridge/highlights/<ep>，長短各幾支都行，預設三支，順序＝rank）
+ │        按「確定」只記錄他挑了哪幾支，不排工作、不輸出
  │
  ▼
  [序列] 邊界打磨 → --materialize（Resolve，單執行緒）
  │
- ├─【平行準備】6 支 cut 的語意工作 ＋ carousel
+ ├─【平行準備】6 支 cut 的語意工作
  │     長片：**ADR-066**（`run_finished_cut_production.py --semantic-worker handoff`）
  │           手冊＝`longform-cut/SKILL.md`。（ADR-065 的 `podcast_highlight_visual_orchestrator.py` 已刪除）
  │     短片：緊湊化複審／字卡企劃／素材選型（`shortform-director` / `shortform-dp`）
- │     carousel：見 `skills/ig-cards/SKILL.md`（不是 `.claude/skills/ig-cards/`，那只是入口）
+ │     carousel 不在這一批：它等 FB 貼文定稿（見上面貼文那一條），跟選段、精華都沒有先後關係
  │  【序列上軌】每一支輪流進 Resolve
  ▼
-■ 停點 2：他在 Resolve timeline 上看六支，用自然語言講要改什麼
- │        （改動代價查各 skill 的「改動代價表」，不要憑印象整支重跑）
- ▼
-■ 他說第二次「定稿」＝ 出成品
+■ 停點 2：他在 Bridge 看成片（/bridge/highlights/<ep>/finished，長短各一個分頁）
+ │        每一支按「這支可以」，或寫意見按「送出修改」——兩顆都只記錄
+ │        要改的照意見改（改動代價查各 skill 的「改動代價表」，不要憑印象整支重跑）
  │
- ├─ [序列] publish_prep.py --cut <每一支精華>（Resolve render → 登錄 draft Release；完整版已在封存時出過）
- ├─【平行】長片 packaging：title-brainstorm ×3（短片不做封面）
- │  [序列] emit_packages ×3
- ├─ [序列] thumbnail-brainstorm ×3（封面）
+ ├─【平行】某一支「可以」了，就做它的 packaging：title-brainstorm（長片 5 條、短片 1 條）
+ │  [序列] emit_packages；長片再 [序列] thumbnail-brainstorm（封面 3 個包，短片不做封面）
  ▼
-■ 停點 3：packaging review（Bridge）
+■ 全部「可以」了，他在同一頁按「用 Resolve 輸出 N 支成品」並確認
+ │   Bridge 依序 render → 登錄 Release → 套上已選的標題封面 → 寫描述草稿
+ │   ⛔ 精華的 publish_prep 不要自己跑：那顆鈕就是他的核准；自己跑會跟 Bridge 搶 Resolve
  ▼
- [序列] author_chapters.py --cut <每一支，含 full>（切章節；描述要帶時間戳）
- publish_description.py → /bridge/publish/<ep>/<cut> → 上傳（**要他明確核准**）
+■ 停點 3：標題與封面（/bridge/packaging/<slug>）——輸出前就可以挑，按鈕只記錄
+ ▼
+ [序列] author_chapters.py --cut <每一支精華>（切章節；描述要帶時間戳。full 已在 seal 後做過）
+ /bridge/publish/<ep>/<cut>：他按「上傳到 YouTube」並確認，才上傳
 ```
 
 ### 三條併發紅線（違反會靜默壞掉，不會報錯）
@@ -842,14 +1238,17 @@ Editorial Master 封存
 
 ### 停點只有三個，其餘一律不要問
 
-選段（停點 1）、timeline review（停點 2）、packaging review（停點 3），
-加上最後 YouTube 上傳要他明確核准。**其餘每一次「要不要繼續」都是在把決策成本丟回給他。**
+選段（停點 1）、看成片（停點 2）、標題與封面（停點 3），全部在 Bridge 上；
+加上「用 Resolve 輸出成品」與最後的上傳，是他在頁面上按、按了先確認的兩顆鈕。**其餘每一次「要不要繼續」都是在把決策成本丟回給他。**
 中途失敗就修，修不動才停下來報——見 §Stop and recovery policy。
 
 ⛔ **不要自己發明第四個停點。** 尤其不要把「做好了、先給他在對話裡看一眼」當成停點——
 packaging 的 review 介面**就是 gate**（ADR-054 D11：gate 端零 render、零 LLM，桌機先把 PNG 做完，
 Bridge 只勾）。標題挑哪一條、用哪兩張臉、大字打什麼，全部是 gate 上〈組封面〉區的欄位，
 不是對話題目。在對話裡問＝把他從那個介面拉出來，還要他自己記得回去。
+
+FB 宣傳貼文同理：它沒有停點。企劃、草稿、候選圖做完就在審核頁上，他在那裡讀、改、選圖；
+方向不對他會回來講，那時才重做。
 
 2026-09-11 血淚：20260721 呂冠緯，我叫 title-brainstorm subagent「不要 emit，修修要先看過」——
 那句是我編的，流程裡沒有。結果 packaging 全部做完卻沒進 gate，他問「我不是這時候應該進
@@ -860,18 +1259,31 @@ Packaging Gate 去 review 嗎？Packaging Gate 上沒看到啊」。他的原話
 
 canonical workflow 在 **`skills/ig-cards/SKILL.md`**（`.claude/skills/ig-cards/` 只是一頁入口）。
 
-前置只有兩樣：`transcript_prose.md`（唯一證據來源，每一筆 `evidence[]` 含 `t0`/`t1` 都以
-SHA-256 綁它）與 `packaging/cutouts/*.png`。`social_brief.md` 可有可無。
+前置三樣：`transcript_prose.md`（唯一證據來源，每一筆 `evidence[]` 含 `t0`/`t1` 都以
+SHA-256 綁它）、`packaging/cutouts/*.png`，以及他定稿的 FB 貼文 `repurpose/.final/fb.md`。
+
+**等貼文定稿才做**（修修 2026-12-20：「Carousel 製作的 base 就是我們的社群貼文，只是把它精簡
+圖像化而已」「Carousel 就等我看過貼文再做」）。定稿＝他在 `/bridge/social-post/<集數資料夾名>`
+按了「定稿」而且之後沒再改，或標記了已發布。`episode_fanout_status.py` 只在這時候才列 carousel；
+總覽的圖卡那一格在這之前顯示「等貼文定稿」。頁面顯示「定稿後改過」就再等他按一次，兩版都不要拿。
+圖卡的問題、重點、順序與來賓頭銜都照定稿的貼文，一個小標一張（修修 2026-12-23）；逐字稿證明每一句，
+也從那裡挑金句（見 ig-cards 第 2 步）。
+
+**誰開工**（修修 2026-12-22：「定稿鈕直接開工」）：他在審核頁填 EP 編號、按定稿（或標記已發布），
+Bridge 就開 `scripts/run_ig_cards_agent.py`——一個走訂閱的 Claude，照 ig-cards 寫文案、查一輪出處、
+出圖，只能寫這一版的 `ig-carousel/editorial/rNNN/`、只能跑 materialise、panel 與出圖三個指令
+（`agents/brook/podcast_carousel_agent.py` 的權限 hook）。進度在 `ig-carousel/.autostart.json`，
+工作台圖卡那一列顯示「做圖卡」或「圖卡沒做成」與原因（旁邊有「再試一次」）。Bridge 正在做時
+`episode_fanout_status.py` 不會列 carousel；只有那邊沒做成或根本沒開工時才列，那時 session 接手。
 
 ```powershell
 E:\nakama\.venv-v2\Scripts\python.exe scripts\run_podcast_carousel.py "<episode>" --copy-spec "<episode>/ig-carousel/editorial/rNNN/copy_spec.v1.json" --panel-result "<episode>/ig-carousel/editorial/rNNN/panel_result.v1.json" --template-dir <template-dir>
 ```
 
-文案是語意工作：三個盲審 lens（IG Audience／Episode Editorial／Evidence）跑到收斂。Evidence lens
-只查文案對不對得上逐字稿（說話者、引句連續、沒有捏造因果），不做品牌審查；收據 key 仍是
-`brand_evidence`，舊 artifact 照樣有效。
-**文字聲音走 `skills/ig-cards/references/copy-voice.md`**，不要用預設模型語氣（那份是 r001→r002
-的真實對照，七條）。
+文案照 `skills/ig-cards/references/writing.md` 寫：把這集的重點整理出來，一張講一個，把原因講清楚。
+寫完派一位獨立的 Evidence reviewer 看一次，只查對不對得上逐字稿（說話者、引句連續、沒有捏造因果），
+改過的卡再查一次，沒有未解的高、中出處問題就出圖。不做品牌審查，也不派人扮演讀者或編輯；收據 key
+仍是 `brand_evidence`，兩位、三位審稿的舊 artifact 照樣有效。
 
 之後 `/bridge/ig-cards/<episode>` 是唯一人工核准面。他在上面改的**純結構化**修正單會自動執行
 （`NAKAMA_CAROUSEL_AUTORUN=1`），Bridge 開機也會掃一次還孤在 `queued` 的單。
@@ -968,22 +1380,37 @@ execution；它只處理鏡位、構圖與 derived Timeline。
 human gate。`verify` 必須在 renderer 前 fresh 重讀 canonical recipe；開始點不得早於或漂出 accepted cue，
 identity lineage 過期也 fail closed。林之晨 `value-L01` 的已核准 fixture 是 43.0–48.2 秒。
 
-在 `/bridge/highlights/<episode>/finished` 停下來。Approval 後的 full-resolution `publish_prep` 必須有
-pid/start/deadline/exit receipt；child crash／逾時轉 failed 並允許 retry，未完成不能跳 Packaging。
+在 `/bridge/highlights/<episode>/finished` 停下來。「這支可以」只記錄；全部可以了，他按「用 Resolve 輸出
+N 支成品」並確認，Bridge 才在背景依序跑 full-resolution `publish_prep`。每一支都有
+pid/start/deadline/exit receipt；child crash／逾時轉 failed、停在那一支，按鈕回來就能重試。
+**agent 不自己跑精華的 `publish_prep`**（2026-12-21：會開 Resolve 的事只由他按的那顆鈕觸發）。
 
 ## S10–S11 — packaging and publish
 
-Highlight shortlist 核准時，Bridge 只原子建立 video／Packaging 兩條 queued 工作並快速返回；不得在
-HTTP request 內同步跑 LLM。**Packaging 由當下對話中的 agent 執行**（修修 2026-11-14 裁決；ADR-070
-〈修修裁決（2026-11-14）〉）：照 S8F 派工圖，在他說第二次「定稿」之後依序完整執行
-`title-brainstorm`、`thumbnail-brainstorm`。`scripts/render_watcher.py` 不再認領 Packaging branch、也不在
-背景另開 agent——它只負責存配方後的出圖。`packages.json` 出現該 cut 後，Bridge packaging 頁自動從
-queued 轉 ready；三張 1280×720 PNG、schema 與 composition receipt 仍要通過 skill 自己的驗收。
+選段按「確定」時，Bridge 只記錄他挑了哪幾支（winners），不排任何工作、不在 HTTP request 內跑 LLM
+（2026-12-21 起不再建 queued 的 video／Packaging 工作——從來沒有程式去領）。**Packaging 由當下對話中的
+agent 執行**（修修 2026-11-14 裁決；ADR-070〈修修裁決（2026-11-14）〉）：照 S8F 派工圖，某一支在看成片頁
+「可以」了之後，依序完整執行 `title-brainstorm`、`thumbnail-brainstorm`（`episode_fanout_status.py` 會
+列出來）。`scripts/render_watcher.py` 不再認領 Packaging branch、也不在背景另開 agent——它只負責存配方
+後的出圖。`packages.json` 出現該 cut 後，Bridge 標題與封面頁那一支就可以挑；三張 1280×720 PNG、schema
+與 composition receipt 仍要通過 skill 自己的驗收。
 
 長 highlight 縮圖中央必須是圖像素材，不是文字；人物／標題不得侵入保護區。到
 `/bridge/packaging/<episode-slug>` 給使用者選。
 
-Packaging 核准後自動產生可編輯 description 草稿；不能覆蓋非空人工稿。空白稿不能進 publish。
+完整節目的描述在 Editorial Master seal 後就平行寫好（見〈完整節目描述不等 packaging〉）；精華 cut 仍由 Packaging 核准後自動產生可編輯 description 草稿。兩者都不能覆蓋非空人工稿；空白稿不能進 publish。
+
+**發布時間**（修修 2026-12-24）：IG 圖卡、FB 貼文、完整版、長精華、短片，都在自己的發布頁選時間按
+「排定發布」，或按「現在發布」；`/bridge/publish` 排程頁改的是同一個時間。agent 不自己按這兩顆。
+
+| 內容 | 時間到誰發 | 電腦要開著嗎 |
+|---|---|---|
+| YouTube 完整版、長精華、Shorts | YouTube（上傳時帶 `publishAt`） | 不用 |
+| FB 貼文、FB Reels | FB 內建排程 | 不用 |
+| IG 圖卡、IG Reels | Bridge（`thousand_sunny/due_publish.py`，每分鐘看一次） | 要 |
+| YouTube 社群貼文、Spotify | 沒有 API，他自己發；排程頁只記時間 | — |
+
+晚了一小時以上就不自動補發，工作台寫「過了時間沒發」，等他按。
 
 YouTube upload 必須取得針對 exact episode/cut 的明確核准。Worker 執行 OAuth preflight、進度落盤、
 resumable session、video-ID 去重、縮圖、zh-TW CC 與 reconciliation。影片存在但 CC 失敗只補字幕，
@@ -997,6 +1424,28 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\youtube_publish_reconcile.py --epi
 ```
 
 只有平台狀態與 zh-TW caption serving 都經 reconciliation 回寫，發布才閉環。
+
+上傳之後公開了沒，Bridge 自己問 YouTube（2026-12-22 修修：「我 YouTube 早就已經設公開，
+為什麼這邊還是顯示還沒排？」）：Bridge 開著時每 30 分鐘一次問所有「已上傳、還沒公開」的
+影片（一批一次 `videos.list`，只讀；`thousand_sunny/youtube_status.py`），工作台與發布頁
+另有「現在確認」。公開時間在發布頁改（傳上去之後長片也能改、
+取消、現在公開）；他在 Studio 改也可以，不用回來標記。上傳後要換標題或封面：
+在標題與封面頁選好、按「用這組標題和封面」記下，再按「把新⋯換到 YouTube」（先確認），
+描述與公開設定不動。agent 不自己按這顆。
+
+### 留言轉私訊（每一集，完整節目傳上 YouTube 之後自己設好）
+
+貼文結尾請讀者留言一個關鍵字，Meta 內建的「Comment to message」就把節目連結傳給他（修修 2026-12-24：
+「每集都加」「你就要自動去做這件事情」）。**不問他、不等他說「打開」、不等影片公開**：上傳一完成就有連結，
+貼文也有關鍵字了就設。Claude 桌面版的排程任務 `podcast-comment-dm` 每天凌晨跑一次，用 `scripts/comment_dm.py due`
+找出該設的集數，進 Meta 後台設好、打開、記下來。步驟在 [references/comment-dm.md](references/comment-dm.md)。
+
+登入由他自己來，密碼和驗證碼都不碰；登入過期時記下原因、請他登入一次。貼文先發、這一組還沒開，讀者留了言會
+收不到連結，所以工作台的「社群」、FB 貼文頁、圖卡審核頁與發布頁、短片發布頁都有「自動私訊」那一塊：開了沒、讀者
+留什麼、會收到什麼。發布頁的確認視窗也會再說一次。
+
+短片的描述照舊寫，不用自己加請人留言那一句：按下發布時，程式把這一集貼文裡的那一句放進 IG、FB 的描述（介紹後面、
+連結前面），YouTube Shorts 不加，因為「留言轉私訊」只在 Meta 上有用。
 
 ## Explicit legacy forensic only
 
@@ -1023,7 +1472,8 @@ V2 模組，照常可用。legacy/degraded 與 `memo-dual-audit-v1` handoff rout
 
 - Wrong episode/audio、hash/path/receipt drift、coverage/timebase catastrophic：立即停，保留 exact state。
 - Status exit 3：執行列出的 next work，完成後重跑 status；不是 human gate。
-- Text/ASR conflict：retain Memo，寫 ledger，繼續。
+- Text/ASR conflict：retain Memo，寫 ledger，繼續。v2／v3 零支持項目同樣繼續，只是進 `review_items`＋Resolve marker。
+- Reader C 輸出被 finalize 拒絕（population／packet sha256／enum 不合）：照錯誤訊息重派 Reader C，不手改 JSON 湊過。
 - Partial output／destination collision：finalize fail closed，不得手動拼檔。
 - Provider failure：保存 resumable state；不可靜默改 paid API 或 data destination。
 - 同一失敗兩次：診斷三個新假設，不要重複盲跑。

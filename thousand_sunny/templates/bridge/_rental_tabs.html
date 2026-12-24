@@ -1,0 +1,7 @@
+{#- 租屋追蹤頁的分頁：辦公室租屋 / 買新家（修修 2026-12-03）。底線分頁，不用藥丸。 -#}
+{% macro rental_tabs(active) -%}
+<nav class="rt-tabs" aria-label="追蹤類別">
+  <a class="rt-tab" href="/bridge/rental"{% if active == 'rent' %} aria-current="page"{% endif %}>辦公室租屋</a>
+  <a class="rt-tab" href="/bridge/rental/home"{% if active == 'home' %} aria-current="page"{% endif %}>買新家</a>
+</nav>
+{%- endmacro %}

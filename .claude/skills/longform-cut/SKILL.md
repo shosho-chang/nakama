@@ -710,10 +710,12 @@ util-L4 完成後修修裁決：「長影片的剪輯已經慢慢可以收斂了
 經過 Human in the Loop。」自此每支長片 Step 6–11 的**製作動作自動跑完**（含
 hero 自裁、stock 演算法、視覺語彙套定版系統），但產物仍需在三個 gate 停下來：
 
-1. **Finished-cut gate**（`/bridge/highlights/<episode>/finished` 看 preview 與 final QA，
-   核准後才觸發 full-resolution `publish_prep`）
-2. **Packaging gate**（PACKAGING 頁選主打組——TF-duo 三組由 thumbnail 線自動產）
-3. **發布審核頁**（/bridge/publish 看 preview、潤文案、明確核准排程／上傳）
+1. **Finished-cut gate**（`/bridge/highlights/<episode>/finished` 看 preview 與 final QA；
+   「這支可以」只記錄，全部可以了他按「用 Resolve 輸出 N 支成品」並確認，才依序跑
+   full-resolution `publish_prep`——agent 不自己跑）
+2. **標題與封面**（`/bridge/packaging/<slug>` 選標題、選封面組——TF-duo 三組由 thumbnail 線自動產；
+   描述也在這一頁改）
+3. **發布頁**（`/bridge/publish/<ep>/<cut>` 看成品與文案、排時間，按「上傳到 YouTube」並確認）
 
 preview 照樣交付（他要看隨時能看），但**不阻塞產線**。
 

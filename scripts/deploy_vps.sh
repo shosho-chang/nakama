@@ -9,11 +9,16 @@
 # Path → service mapping:
 #   thousand_sunny/                → thousand-sunny.service
 #   gateway/                       → nakama-gateway.service
-#   agents/usopp/                  → nakama-usopp.service
+#   agents/usopp/                  → nakama-usopp.service + thousand-sunny
+#                                    (Bridge 的 packaging／publish 頁 import agents.usopp)
 #   agents/<other>/, shared/       → thousand-sunny + nakama-gateway
 #                                    (all import these)
 #   requirements.txt               → all services (deps changed)
 #   docs/, memory/, prompts/, tests/, .github/, *.md → no restart
+#
+# thousand-sunny 那一欄必須跟 thousand_sunny/build_info.py 的 _BRIDGE_RESTART_RULES
+# 一致：Bridge header 的「⚠ 需重啟」用那張表判斷，這裡沒重啟的變更它就不能報過期。
+# tests/test_deploy_vps_script.py 拿同一組路徑實際跑兩邊比對。
 #
 # 自由艦隊（Sanji 遊戲化服務 ＋ fleet-gamification plugin）2026-11-09 起拆到
 # shosho-chang/freedom-fleet，由該 repo 的 scripts/deploy.sh 負責，本腳本不再管
@@ -45,7 +50,7 @@ for arg in "$@"; do
     --dry-run) DRY_RUN=1 ;;
     --force-all) FORCE_ALL=1 ;;
     -h|--help)
-      sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -125,7 +130,9 @@ if [ "$FORCE_ALL" -eq 1 ]; then
   PIP_INSTALL=1
   CHANGED_FILES="(--force-all)"
 else
-  CHANGED_FILES=$(git diff --name-only "$OLD_SHA" "$NEW_SHA")
+  # quotepath=off：中文檔名原樣輸出（預設會變成 "docs/\344..." 而比對不到規則）。
+  # --no-renames：搬走的檔案連舊路徑一起列出，搬出 thousand_sunny/ 也算動到它。
+  CHANGED_FILES=$(git -c core.quotepath=off diff --name-only --no-renames "$OLD_SHA" "$NEW_SHA")
   echo "==> Changed files:"
   echo "$CHANGED_FILES" | sed 's/^/    /'
 
@@ -137,7 +144,10 @@ else
       gateway/*)
         NEED[nakama-gateway]=1 ;;
       agents/usopp/*|agents/usopp.py)
-        NEED[nakama-usopp]=1 ;;
+        # Bridge 的 packaging／publish／highlight 頁直接 import agents.usopp
+        # （2026-12-04 查到；舊版只重啟 usopp，Bridge 會留在舊的 usopp 程式碼上）
+        NEED[nakama-usopp]=1
+        NEED[thousand-sunny]=1 ;;
       agents/*|shared/*)
         # imported by web and slack gateway
         NEED[thousand-sunny]=1

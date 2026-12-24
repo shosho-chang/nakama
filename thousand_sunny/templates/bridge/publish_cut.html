@@ -1,290 +1,376 @@
 <!DOCTYPE html>
+{# ── 單支發布頁（這一集的「發布」關卡）──────────────────────────────────────
+   修修 2026-12-21 整合：頂端是集數列，回這一集、跳其他關卡；樣式照 design system 換成
+   髮絲線＋排版層級，不包卡片。表單欄位、按鈕、上傳進度的 polling 都跟原本一樣。 #}
+{%- set STATUS = {
+  "draft": "還沒上傳", "approved": "已核准", "uploading": "上傳中", "uploaded": "已上傳",
+  "published": "已發布", "failed": "失敗", "needs_restart": "要重來", "ineligible": "不發",
+} -%}
+{%- set TONE = {
+  "approved": "me", "uploading": "me", "uploaded": "plain", "published": "done",
+  "failed": "stuck", "needs_restart": "stuck", "ineligible": "idle",
+} -%}
+{%- set PRIVACY = {"private": "私人", "unlisted": "不公開", "public": "公開"} -%}
+{%- set SYNC = {
+  "missing": "還沒有", "processing": "處理中", "processed": "處理完成", "serving": "已生效",
+  "set": "已設定", "failed": "失敗", "skipped": "略過", "unknown": "不明",
+} -%}
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Bridge · Publish · {{ t.title or rel.work_title }}</title>
+<title>Bridge · 發布 · {{ t.title or rel.work_title }}</title>
 <script src="/static/shosho/theme.js?v={{ asset_version }}"></script>
 <link rel="stylesheet" href="/static/shosho/tokens.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/publish-time.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/comment-dm.css?v={{ asset_version }}">
 <style>
-  /* 頁面局部佈局——tokens 全走 --sho-*，不硬寫色碼 */
-  .pub-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
-  @media (max-width: 960px) { .pub-grid { grid-template-columns: 1fr; } }
-  /* 修修 2026-08-04：section 卡片之間要留空隙 */
-  .pub-grid > div { display: flex; flex-direction: column; gap: 24px; }
-  .pub-grid .section { margin: 0; }
-  .pub-body { padding: 18px 20px; }
-  .pub-video { width: 100%; display: block; border-radius: var(--sho-r-1); background: #000; }
+  /* 頁面局部佈局——tokens 全走 --sho-*，不硬寫色碼；不包卡片，用髮絲線分區 */
+  body.sho .pcu { max-width: 70rem; margin: 0 auto; padding: 0 28px 48px; }
+  .pcu-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+              flex-wrap: wrap; margin-top: 28px; }
+  .pcu-k { font-size: 11px; font-weight: 700; letter-spacing: .14em; color: var(--sho-muted); }
+  .pcu-head h1 { margin: 4px 0 0; font-size: 24px; font-weight: 800; line-height: 1.35;
+                 color: var(--sho-ink); text-wrap: balance; }
+  .pcu-st { font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .pcu-st a { margin-left: 12px; color: var(--sho-ink); }
+  .pcu-st a:hover { color: var(--sho-accent); }
+  .pcu-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 40px;
+              align-items: start; margin-top: 20px; }
+  @media (max-width: 960px) { .pcu-grid { grid-template-columns: 1fr; gap: 0; } }
+  .pcu-sec { padding-block: 16px 24px; border-top: 1px solid var(--sho-line); }
+  .pcu-h { margin: 0 0 12px; font-size: 11px; font-weight: 700; letter-spacing: .14em;
+           color: var(--sho-muted); }
+  .pcu-h span { margin-left: 8px; font-weight: 400; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+  .pcu-video { width: 100%; display: block; border-radius: var(--sho-r-1); background: oklch(0 0 0); }
   /* 直式成品（9:16）套滿欄寬會長到 1400px 以上，整頁一眼看不完（修修 2026-08-31）。
      改成用高度定尺寸、寬度跟著長寬比縮——審核要的是「一眼看到全貌」，不是最大的畫面。 */
-  .pub-video--portrait { width: auto; height: min(70vh, 720px); max-width: 100%; margin-inline: auto; }
-  .pub-thumb { width: 100%; display: block; border-radius: var(--sho-r-1); border: 1px solid var(--sho-line); }
-  .pub-cap { margin-top: 8px; font-size: 11px; color: var(--sho-muted); word-break: break-all; }
-  .pub-field { display: flex; flex-direction: column; gap: 6px; }
-  .pub-field + .pub-field { margin-top: 20px; }
-  .pub-field > label { font-size: 11px; letter-spacing: 0.14em; color: var(--sho-muted); }
-  .pub-desc { min-height: 300px; resize: vertical; font-size: 13px; line-height: 1.65; }
-  .pub-count { font-size: 11px; color: var(--sho-muted); text-align: right; }
-  .pub-form-foot { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--sho-line);
-                   display: flex; justify-content: flex-end; }
-  .pub-upload-note { margin-top: 10px; font-size: 12px; color: var(--sho-muted); line-height: 1.6; }
-  .pub-status-line { font-size: 13px; line-height: 1.7; }
-  .pub-error { font-size: 12px; color: var(--sho-text); background: var(--sho-bg-2);
-               border: 1px solid var(--sho-line); border-radius: var(--sho-r-1);
-               padding: 10px 12px; margin-bottom: 12px; }
-  .pub-ab { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; }
-  .pub-ab + .pub-ab { border-top: 1px solid var(--sho-line); }
-  .pub-ab-thumb { width: 120px; border-radius: var(--sho-r-1); border: 1px solid var(--sho-line); flex: none; }
-  .pub-ab-meta { min-width: 0; }
-  .pub-ab-title { font-size: 13px; line-height: 1.5; margin-bottom: 8px; }
-  .pub-ab-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .pub-progress { margin-top: 10px; height: 8px; border-radius: 4px;
-                  background: var(--sho-bg-2); border: 1px solid var(--sho-line); overflow: hidden; }
-  .pub-progress-bar { height: 100%; background: var(--sho-accent); transition: width .5s ease; }
-  .pub-target { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(0, 2fr) auto;
-                gap: 12px; align-items: center; padding: 12px 0; }
-  .pub-target + .pub-target { border-top: 1px solid var(--sho-line); }
-  .pub-target-state { font-size: 11px; color: var(--sho-muted); }
-  .pub-target-detail { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
-  @media (max-width: 560px) { .pub-target { grid-template-columns: 1fr auto; }
-    .pub-target-detail { grid-column: 1 / -1; } }
+  .pcu-video--portrait { width: auto; height: min(70vh, 720px); max-width: 100%; margin-inline: auto; }
+  .pcu-thumb { width: 100%; display: block; border-radius: var(--sho-r-1); }
+  .pcu-cap { margin-top: 8px; font-size: 12px; color: var(--sho-muted); overflow-wrap: anywhere; }
+  .pcu-field { display: flex; flex-direction: column; gap: 6px; }
+  .pcu-field + .pcu-field { margin-top: 20px; }
+  .pcu-field > label { font-size: 11px; font-weight: 700; letter-spacing: .14em; color: var(--sho-muted); }
+  .pcu-field > label small { margin-left: 6px; font-weight: 400; letter-spacing: 0; }
+  .pcu-desc { min-height: 300px; resize: vertical; font-size: 13px; line-height: 1.65; }
+  .pcu-count { font-size: 11px; color: var(--sho-muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .pcu-foot { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 20px; }
+  .pcu-note { margin: 0 0 10px; font-size: 12.5px; line-height: 1.7; color: var(--sho-text-2); }
+  .pcu-err { margin: 0 0 10px; font-size: 13px; line-height: 1.6; color: var(--sho-text); }
+  .pcu-err b { margin-right: 8px; font-size: 10.5px; font-weight: 800; letter-spacing: .14em; color: var(--sho-error); }
+  .pcu-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 8px 20px;
+              margin: 0 0 12px; font-size: 13px; color: var(--sho-text-2); }
+  .pcu-meta b { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .12em; color: var(--sho-muted); }
+  .pcu-meta a { color: var(--sho-ink); overflow-wrap: anywhere; }
+  .pcu-meta-wide { grid-column: 1 / -1; }
+  .pcu-progress { margin-top: 10px; height: 2px; background: var(--sho-line); }
+  .pcu-progress-bar { height: 100%; background: var(--sho-accent); transition: width .5s var(--sho-ease); }
+  .pcu-target { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr) auto;
+                gap: 12px; align-items: center; padding-block: 10px; }
+  .pcu-target + .pcu-target { border-top: 1px solid var(--sho-line); }
+  .pcu-target b { display: block; font-size: 13.5px; color: var(--sho-ink); }
+  .pcu-target small { font-size: 12px; font-weight: 700; }
+  .pcu-target-detail { min-width: 0; display: flex; flex-direction: column; gap: 2px;
+                       font-size: 12px; color: var(--sho-text-2); overflow-wrap: anywhere; }
+  .pcu-target-detail a { color: var(--sho-ink); }
+  @media (max-width: 560px) { .pcu-target { grid-template-columns: 1fr auto; }
+    .pcu-target-detail { grid-column: 1 / -1; } }
+  .pcu-ab { display: flex; gap: 12px; align-items: flex-start; padding-block: 12px; }
+  .pcu-ab + .pcu-ab { border-top: 1px solid var(--sho-line); }
+  .pcu-ab-thumb { width: 120px; flex: none; border-radius: var(--sho-r-1); }
+  .pcu-ab-meta { min-width: 0; }
+  .pcu-ab-title { margin-bottom: 8px; font-size: 13.5px; line-height: 1.5; color: var(--sho-ink); }
+  .pcu-ab-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pcu-tone--done { color: var(--sho-success); }
+  .pcu-tone--stuck { color: var(--sho-warning); }
+  .pcu-tone--me { color: var(--sho-info); }
+  .pcu-tone--plain { color: var(--sho-text-2); }
+  .pcu-tone--idle, .pcu-tone--draft { color: var(--sho-muted); }
+  .pcu a:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+  @media (max-width: 760px) { body.sho .pcu { padding: 0 14px 32px; } }
+  .pcu-h a.pcu-edit { margin-left: 10px; font-size: 12px; font-weight: 600; letter-spacing: 0;
+    color: var(--sho-accent); text-decoration: none; }
+  .pcu-title { margin: 0 0 10px; font-size: 17px; font-weight: 700; line-height: 1.5; color: var(--sho-ink); }
+  .pcu-desc-ro { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.75;
+    color: var(--sho-text-2); max-height: 22rem; overflow-y: auto; }
+  body.sho .pcu-ask { margin: 14px 0 0; font-size: 13.5px; line-height: 1.75; color: var(--sho-text); }
+  .pcu-ask b { display: block; font-size: 11.5px; font-weight: 400; color: var(--sho-muted); }
+  .pcu-dlg .is-off { color: var(--sho-warning); }
+  .pcu-missing { margin: 0 0 8px; font-size: 13px; color: var(--sho-warning); }
+  .pcu-when-ok { font-weight: 700; color: var(--sho-success); }
+  .pcu-check { margin: 12px 0 0; }
+  .pcu-dlg { max-width: 420px; width: calc(100% - 32px); border: 1px solid var(--sho-line-2);
+    border-radius: var(--sho-r-2); background: var(--sho-bg); color: var(--sho-text); padding: 24px; }
+  .pcu-dlg::backdrop { background: oklch(0 0 0 / .4); }
+  .pcu-dlg h2 { margin: 0; font-size: 17px; color: var(--sho-ink); }
+  .pcu-dlg p { margin: 8px 0 0; line-height: 1.7; color: var(--sho-text-2); }
+  .pcu-dlg .pcu-dlg-e { color: var(--sho-error); }
+  .pcu-dlg-f { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
 </style>
 </head>
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
-{{ chassis_nav(nav_active='publish') }}
+{{ chassis_nav(nav_active='projects') }}
+{% from "_episode_bar.html" import episode_bar %}
+{% import "_publish_time.html" as pt %}
+{% import "_comment_dm.html" as cdm %}
+{%- set base = here -%}
 
-{% from "_breadcrumb.html" import breadcrumb %}
-{{ breadcrumb([
-  {"label": "PUBLISH · 發布審核", "href": "/bridge/publish", "is_current": false},
-  {"label": rel.cut_id | upper, "href": none, "is_current": true},
-]) }}
-
-<section class="page-header page-header--split">
-  <div>
-    <div class="nk-caps">{{ rel.episode }} · {{ rel.format | upper }} · {{ rel.cut_id }}</div>
-    <h1 class="page-title">{{ t.title or rel.work_title }}</h1>
-  </div>
-  <div class="header-meta sho-mono" id="statusTag" data-status="{{ t.status }}" data-format="{{ rel.format }}">
-    {{ t.status | upper }}{% if t.url %} · <a href="{{ t.url }}" target="_blank">YouTube ↗</a>{% endif %}
-  </div>
-</section>
-
-<main class="page-main page-main--stack">
-  <div class="pub-grid">
+<main class="pcu">
+  <header class="pcu-head">
     <div>
-      <article class="section">
-        <header class="section-head">
-          <div class="section-marker">影片 · {{ duration_min }} min · {{ size_mb }} MB</div>
-        </header>
-        <div class="pub-body">
-          {% if file_exists %}
-          <video class="pub-video{% if rel['format'] != 'long' %} pub-video--portrait{% endif %}"
-                 controls preload="metadata"
-                 src="/bridge/publish/media/{{ rel.episode }}/{{ rel.cut_id }}">
-            {# 只有長片 sidecar policy 才預覽／上傳 CC；Short 字幕已燒入畫面。 #}
-            {% if cc_policy == 'sidecar_required' and subs_name %}
-            <track kind="subtitles" srclang="zh-TW" label="CC（{{ subs_name }}）" default
-                   src="/bridge/publish/subs/{{ rel.episode }}/{{ rel.cut_id }}">
-            {% endif %}
-          </video>
-          {% if cc_policy == 'burned_only' %}
-          <div class="pub-cap sho-mono">字幕已燒入畫面；此流程不另上 CC</div>
-          {% elif subs_name %}
-          <div class="pub-cap sho-mono">字幕軌 {{ subs_name }}——同一份會上傳成 CC</div>
-          {% else %}
-          <div class="pub-cap sho-mono">⚠ 沒有 tight SRT——上傳時 CC 也會缺</div>
-          {% endif %}
-          {% else %}
-          <p class="sho-mono">⚠ 成品檔不存在——重跑 publish_prep</p>
-          {% endif %}
-        </div>
-      </article>
+      {{ episode_bar(ebar) }}
+      <div class="pcu-k">{% if rel.cut_id == 'full' %}完整節目{% elif rel.format == 'short' %}直式短片{% else %}長精華{% endif %} · {{ rel.cut_id }}{% if not ebar %} · {{ rel.episode }}{% endif %}</div>
+      <h1>{{ t.title or rel.work_title }}</h1>
+    </div>
+    <div class="pcu-st pcu-tone--{{ TONE.get(t.status, 'draft') }}" id="statusTag" data-status="{{ t.status }}" data-format="{{ rel.format }}">
+      {{ STATUS.get(t.status, t.status) }}{% if t.url %}<a href="{{ t.url }}" target="_blank" rel="noopener noreferrer">YouTube ↗</a>{% endif %}
+    </div>
+  </header>
 
-      <article class="section">
-        <header class="section-head">
-          <div class="section-marker">Thumbnail</div>
-        </header>
-        <div class="pub-body">
-          {% if thumb_exists %}
-          <img class="pub-thumb" src="/bridge/publish/thumb/{{ rel.episode }}/{{ rel.cut_id }}"
-               alt="縮圖預覽">
-          <div class="pub-cap sho-mono">{{ t.thumbnail_path }}</div>
-          {% else %}
-          <p class="sho-mono">（無縮圖——短片正常；長片請確認 packaging gate 已核准）</p>
+  <div class="pcu-grid">
+    <div>
+      <section class="pcu-sec">
+        <h2 class="pcu-h">影片<span>{{ duration_min }} 分 · {{ size_mb }} MB</span></h2>
+        {% if file_exists %}
+        <video class="pcu-video{% if rel['format'] != 'long' %} pcu-video--portrait{% endif %}"
+               controls preload="metadata"
+               src="/bridge/publish/media/{{ rel.episode }}/{{ rel.cut_id }}">
+          {# 只有長片 sidecar policy 才預覽／上傳 CC；Short 字幕已燒入畫面。 #}
+          {% if cc_policy == 'sidecar_required' and subs_name %}
+          <track kind="subtitles" srclang="zh-TW" label="CC（{{ subs_name }}）" default
+                 src="/bridge/publish/subs/{{ rel.episode }}/{{ rel.cut_id }}">
           {% endif %}
-        </div>
-      </article>
+        </video>
+        {% if cc_policy == 'burned_only' %}
+        <div class="pcu-cap">字幕已燒入畫面；此流程不另上 CC</div>
+        {% elif subs_name %}
+        <div class="pcu-cap">字幕軌 {{ subs_name }}——同一份會上傳成 CC</div>
+        {% else %}
+        <p class="pcu-err"><b>注意</b>沒有 tight SRT——上傳時 CC 也會缺</p>
+        {% endif %}
+        {% else %}
+        <p class="pcu-err"><b>缺檔</b>成品檔不存在——重跑 publish_prep</p>
+        {% endif %}
+      </section>
+
+      <section class="pcu-sec">
+        <h2 class="pcu-h">封面
+          {%- if packaging_href and rel.format == 'long' %}<a class="pcu-edit" href="{{ packaging_href }}">改 →</a>{% endif %}</h2>
+        {% if thumb_exists %}
+        <img class="pcu-thumb" src="/bridge/publish/thumb/{{ rel.episode }}/{{ rel.cut_id }}" alt="封面">
+        <div class="pcu-cap">{{ t.thumbnail_path }}</div>
+        {% else %}
+        <p class="pcu-note">沒有封面——短片正常；長片要先在標題封面那一關核准</p>
+        {% endif %}
+      </section>
     </div>
 
     <div>
-      <form class="section" id="publishForm" method="post"
-            action="/bridge/publish/{{ rel.episode }}/{{ rel.cut_id }}/save">
-        <header class="section-head">
-          <div class="section-marker">文案 · 排程</div>
-        </header>
-        <div class="pub-body">
-          <div class="pub-field">
-            <label class="nk-caps" for="f-title">Title</label>
-            <input class="sho-input" id="f-title" name="title" maxlength="100"
-                   value="{{ t.title or '' }}" oninput="cnt('f-title','title-count',100)"
-                   {% if locked %}disabled{% endif %}>
-            <div class="pub-count sho-mono" id="title-count"></div>
-          </div>
+      {#-- 2026-12-21：這一頁是「上傳前檢查」。標題、封面、描述在「標題與封面」改，
+           公開時間跟排程頁同一個視窗；這裡只顯示，唯一會做事的是上傳鈕。 --#}
+      <section class="pcu-sec" aria-labelledby="pcu-copy-h">
+        <h2 class="pcu-h" id="pcu-copy-h">標題與描述
+          {%- if packaging_href %}<a class="pcu-edit" href="{{ packaging_href }}">改 →</a>{% endif %}</h2>
+        {% if t.title %}<p class="pcu-title">{{ t.title }}</p>
+        {% else %}<p class="pcu-missing">還沒選標題</p>{% endif %}
+        {% if t.description %}<div class="pcu-desc-ro">{{ t.description }}</div>
+        {% else %}<p class="pcu-missing">還沒有描述</p>{% endif %}
+        {% if ask and t.description %}<p class="pcu-ask"><b>IG、FB 多這一句</b>{{ ask }}</p>{% endif %}
+      </section>
 
-          <div class="pub-field">
-            <label class="nk-caps" for="f-desc">Description</label>
-            <textarea class="sho-input pub-desc" id="f-desc" name="description"
-                      oninput="cnt('f-desc','desc-count',5000)"
-                      {% if locked %}disabled{% endif %}>{{ t.description or '' }}</textarea>
-            <div class="pub-count sho-mono" id="desc-count"></div>
-          </div>
-
-          <div class="pub-field">
-            <label class="nk-caps" for="f-sched">公開時間（台北時間；留空 = 上傳後先不公開）</label>
-            <input class="sho-input" id="f-sched" type="datetime-local" name="publish_at_local"
-                   value="{{ publish_local }}" {% if locked %}disabled{% endif %}>
-          </div>
-
-          {% if not locked %}
-          <div class="pub-form-foot">
-            <button class="sho-btn sho-btn--ghost" type="submit">儲存文案與排程</button>
-            <button class="sho-btn" type="submit"
-                    formaction="/bridge/publish/{{ rel.episode }}/{{ rel.cut_id }}/approve-upload"
-                    {% if not t.title or not t.description %}disabled title="先儲存 Title/Description"{% endif %}
-                    onclick="return confirm('確認儲存這版文案並上傳？\n\n上傳為 private{{ '，並排程 ' + t.publish_at + ' 自動公開' if t.publish_at else '（未排程，之後可再設）' }}。')">
-              {% if rel.format == 'short' %}核准並投遞三平台{% else %}核准並上傳{% endif %}
-            </button>
-          </div>
-          {% endif %}
-        </div>
-      </form>
+      {#-- 2026-12-24：發布時間跟圖卡、FB 貼文同一塊。還沒上傳：選了就上傳、到時候自己公開；
+           長片傳到 YouTube 之後還能改時間（短片要到各平台改）。 --#}
+      {% set ready = t.title and t.description and file_exists %}
+      {% set movable = rel.format == 'long' and t.video_id and t.status == 'uploaded' %}
+      <div class="pcu-time">
+        {% if sending %}
+          <div class="pt"><span class="pt-l">發布時間</span><p class="pt-when">{{ sending }}<em>上傳中</em></p></div>
+        {% elif not locked or (movable and not public_now and not platform_when) %}
+          {% call pt.pick(typed_at, 'pcu-form', '影片在 YouTube 上了，目前是' ~ PRIVACY.get(t.platform_privacy_status, '私人') if movable) %}
+            <button class="sho-btn" type="button" data-pcu-go="{{ 'set' if movable else 'schedule' }}" {% if not movable and not ready %}disabled{% endif %}>排定發布</button>
+            <button class="sho-btn sho-btn--ghost" type="button" data-pcu-go="now" {% if not movable and not ready %}disabled{% endif %}>現在發布</button>
+          {% endcall %}
+          {% if not movable and not ready %}<p class="pcu-missing">
+            {%- if not file_exists %}成品檔不在{% elif not t.title %}先選標題{% else %}先寫描述{% endif %}</p>{% endif %}
+          <form id="pcu-form" method="post" action="{{ base }}/{{ 'youtube-time' if movable else 'approve-upload' }}"><input type="hidden" name="op" value=""></form>
+        {% elif public_now %}
+          <div class="pt"><span class="pt-l">發布時間</span><p class="pt-when"><em class="pcu-when-ok">已公開</em></p></div>
+        {% elif platform_when %}
+          {{ pt.scheduled(platform_when, platform_input, base ~ '/youtube-time', editable=movable) }}
+        {% else %}
+          <div class="pt"><span class="pt-l">發布時間</span><p class="pt-note">還沒公開，影片目前是{{ PRIVACY.get(t.platform_privacy_status, '私人') }}</p>
+          {% if studio_url %}<div class="pt-f"><a class="sho-btn sho-btn--ghost" href="{{ studio_url }}" target="_blank" rel="noopener noreferrer">到 YouTube Studio 設公開</a></div>{% endif %}</div>
+        {% endif %}
+      </div>
 
       {% if rel.format == 'short' %}
-      <article class="section">
-        <header class="section-head">
-          <div class="section-marker">Platform targets</div>
-        </header>
-        <div class="pub-body" id="platformTargets">
+      <section class="pcu-sec">
+        <h2 class="pcu-h">三個平台</h2>
+        <div id="platformTargets">
           {% for target in platform_targets %}
-          <div class="pub-target" data-platform="{{ target.platform }}" data-target-status="{{ target.status }}">
+          <div class="pcu-target" data-platform="{{ target.platform }}" data-target-status="{{ target.status }}">
             <div>
-              <div>{{ target.label }}</div>
-              <div class="pub-target-state sho-mono">{{ target.status | upper }}</div>
+              <b>{{ target.label }}</b>
+              {% if target.missed %}<small class="pcu-tone--stuck">過了時間沒發</small>
+              {% elif target.when %}<small class="pcu-tone--plain">{{ target.when }} 發</small>
+              {% else %}<small class="pcu-tone--{{ TONE.get(target.status, 'draft') }}">{{ STATUS.get(target.status, target.status) }}</small>{% endif %}
             </div>
-            <div class="pub-target-detail">
-              {% if target.url %}<a href="{{ target.url }}" target="_blank">{{ target.url }}</a>{% endif %}
+            <div class="pcu-target-detail">
+              {% if target.url %}<a href="{{ target.url }}" target="_blank" rel="noopener noreferrer">{{ target.url }}</a>{% endif %}
               {% if target.error %}<span>{{ target.error }}</span>{% endif %}
               {% if target.ineligibility_reason %}<span>{{ target.ineligibility_reason }}</span>{% endif %}
-              <span class="sho-mono">{{ target.connection_note }}</span>
+              {% if target.missed %}<span>{{ target.when }} 那時候 Bridge 沒有在跑。</span>{% endif %}
+              {% if target.connection_note %}<span>{{ target.connection_note }}</span>{% endif %}
             </div>
             {% if target.retryable %}
             <form method="post" action="/bridge/publish/{{ rel.episode }}/{{ rel.cut_id }}/retry/{{ target.platform }}">
-              <button class="sho-btn sho-btn--ghost" type="submit">只重試此平台</button>
+              <button class="sho-btn sho-btn--ghost" type="submit">{{ '現在發布' if target.missed else '再發一次' }}</button>
             </form>
             {% endif %}
           </div>
           {% endfor %}
         </div>
-      </article>
+      </section>
+      {{ cdm.block(comment_dm) }}
       {% endif %}
 
-      <article class="section">
-        <header class="section-head">
-          <div class="section-marker">上架狀態</div>
-        </header>
-        <div class="pub-body">
-          {% if rel.format == 'short' %}
-          <p class="pub-upload-note" data-short-dispatch-policy>
-            有未來 Campaign Anchor 時，YouTube 與 Facebook 會先上傳並用平台原生排程武裝；Instagram 會在 Campaign Anchor 到點後由桌面 Due Dispatcher 送出，Meta 處理 container 可能使完成時間稍晚。已排程或 uploaded 只代表平台已接受，不證明內容已公開。
-          </p>
-          {% endif %}
-          {% if t.status in ('approved', 'uploading') %}
-          <p class="pub-status-line sho-mono" id="upline">
-            {{ '上傳中…' if t.status == 'uploading' else '已核准——上傳啟動中…' }}
-          </p>
-          <div class="pub-progress"><div class="pub-progress-bar" id="upbar" style="width:0%"></div></div>
-          <p class="pub-count sho-mono" id="uppct" style="text-align:left; margin-top:6px"></p>
-          {% elif t.status in ('uploaded','published') %}
-          <p class="pub-status-line">✅ 影片檔已上傳
-            {% if t.url %}<br><a href="{{ t.url }}" target="_blank">{{ t.url }}</a>{% endif %}
-          </p>
-          <p class="pub-status-line sho-mono">
-            PROCESSING · {{ t.video_processing_status or '尚未同步' }}<br>
-            CC zh-TW · {{ t.caption_status or '尚未同步' }}<br>
-            PRIVACY · {{ t.platform_privacy_status or '尚未同步' }}
-            {% if t.platform_publish_at %} · {{ t.platform_publish_at }}{% endif %}<br>
-            {% if t.last_reconciled_at %}RECONCILED · {{ t.last_reconciled_at }}{% endif %}
-          </p>
-          {% if t.error %}<p class="pub-error sho-mono" style="margin-top:10px">⚠ {{ t.error }}</p>{% endif %}
-          {% if t.reconciliation_error %}<p class="pub-error sho-mono">⚠ {{ t.reconciliation_error }}</p>{% endif %}
-          {% if t.video_id and t.caption_status != 'serving' %}
-          <form method="post" action="/bridge/publish/{{ rel.episode }}/{{ rel.cut_id }}/retry-cc">
-            <button class="sho-btn sho-btn--ghost" type="submit"
-                    onclick="return confirm('只補傳 zh-TW CC？影片本體不會重傳。')">
-              只補傳 CC
-            </button>
-          </form>
-          {% endif %}
-          {% elif t.status == 'needs_restart' %}
-          <p class="pub-error sho-mono">上傳 session 已過期。系統沒有自動重傳；請重新核准後建立新 session。</p>
-          {% if t.error %}<p class="pub-error sho-mono">{{ t.error }}</p>{% endif %}
-          {% else %}
-          {% if t.error %}<p class="pub-error sho-mono">⚠ 上次失敗：{{ t.error }}</p>{% endif %}
-          <p class="pub-upload-note" style="margin-top:0">
-            {% if rel.format == 'short' %}
-            核准後會獨立投遞 YouTube Shorts、Instagram Reels 與 Facebook Page Reels；單一平台失敗不會重做已成功平台。
-            {% else %}
-            按上方「核准並上傳」→ 上傳為 private + 附 CC 字幕；到「公開時間」由 YouTube 的鐘自動轉公開（機器不需在線）。
-            {% endif %}
-          </p>
-          {% endif %}
+      {% if t.status != 'draft' or t.error %}
+      <section class="pcu-sec">
+        <h2 class="pcu-h">上傳</h2>
+        {% if t.status in ('approved', 'uploading') %}
+        <p class="pcu-note" id="upline">
+          {{ '上傳中…' if t.status == 'uploading' else '準備上傳…' }}
+        </p>
+        <div class="pcu-progress"><div class="pcu-progress-bar" id="upbar" style="width:0%"></div></div>
+        <p class="pcu-count" id="uppct" style="text-align:left; margin-top:6px"></p>
+        {% elif t.status in ('uploaded','published') %}
+        <div class="pcu-meta">
+          <div class="pcu-meta-wide"><b>影片檔</b>{% if t.url %}<a href="{{ t.url }}" target="_blank" rel="noopener noreferrer">{{ t.url }}</a>{% else %}已上傳{% endif %}</div>
+          <div><b>處理</b>{{ SYNC.get(t.video_processing_status, t.video_processing_status) if t.video_processing_status else '尚未同步' }}</div>
+          <div><b>字幕 zh-TW</b>{{ SYNC.get(t.caption_status, t.caption_status) if t.caption_status else '尚未同步' }}</div>
+          <div><b>公開狀態</b>{{ PRIVACY.get(t.platform_privacy_status, t.platform_privacy_status or '尚未同步') }}</div>
+          {% if checked_local %}<div><b>最後確認</b>{{ checked_local | replace('T', ' ') }}</div>{% endif%}
         </div>
-      </article>
+        {% if t.video_id %}
+        <form class="pcu-check" method="post" action="/bridge/publish/{{ rel.episode | urlencode }}/{{ rel.cut_id | urlencode }}/check">
+          <button class="sho-btn sho-btn--ghost" type="submit">現在確認</button>
+        </form>
+        {% endif %}
+        {% if t.error %}<p class="pcu-err"><b>錯誤</b>{{ t.error }}</p>{% endif %}
+        {% if t.reconciliation_error %}<p class="pcu-err"><b>確認失敗</b>{{ t.reconciliation_error }}</p>{% endif %}
+        {% if t.video_id and t.caption_status != 'serving' %}
+        <form method="post" action="/bridge/publish/{{ rel.episode }}/{{ rel.cut_id }}/retry-cc">
+          <button class="sho-btn sho-btn--ghost" type="submit"
+                  onclick="return confirm('只補傳 zh-TW CC？影片本體不會重傳。')">
+            只補傳 CC
+          </button>
+        </form>
+        {% endif %}
+        {% elif t.status == 'needs_restart' %}
+        <p class="pcu-err"><b>要重來</b>上傳到一半斷太久，接不回去了，要重新上傳。</p>
+        {% if t.error %}<p class="pcu-err"><b>錯誤</b>{{ t.error }}</p>{% endif %}
+        {% else %}
+        {% if t.error %}<p class="pcu-err"><b>上次失敗</b>{{ t.error }}</p>{% endif %}
+        {% endif %}
+      </section>
+      {% endif %}
 
       {% if ab_alternates %}
-      <article class="section">
-        <header class="section-head">
-          <div class="section-marker">A/B 備用（Studio Test &amp; Compare 用）</div>
-        </header>
-        <div class="pub-body">
-          <p class="pub-upload-note" style="margin-top:0">
-            Test &amp; Compare 沒有 API（2026-08 官方文件重查證）——上傳後到
-            YouTube Studio 手動建測試。備用組一鍵複製：
-          </p>
-          {% for alt in ab_alternates %}
-          <div class="pub-ab">
-            {% if alt.thumbnail %}
-            <img class="pub-ab-thumb" src="/bridge/publish/vault-thumb?path={{ alt.thumbnail | urlencode }}"
-                 alt="備用縮圖 {{ loop.index }}">
-            {% endif %}
-            <div class="pub-ab-meta">
-              <div class="pub-ab-title">{{ alt.title }}</div>
-              <div class="pub-ab-actions">
-                <button class="sho-btn sho-btn--ghost" type="button"
-                        onclick="copyText(this, {{ alt.title | tojson }})">複製標題</button>
-                {% if alt.thumbnail %}
-                <button class="sho-btn sho-btn--ghost" type="button"
-                        onclick="copyText(this, {{ alt.thumbnail | tojson }})">複製縮圖路徑</button>
-                {% endif %}
-              </div>
+      <section class="pcu-sec">
+        <h2 class="pcu-h">A/B 備用<span>Studio Test &amp; Compare</span></h2>
+        <p class="pcu-note">Test &amp; Compare 沒有 API（2026-08 官方文件重查證）——上傳後到 YouTube Studio 手動建測試。</p>
+        {% for alt in ab_alternates %}
+        <div class="pcu-ab">
+          {% if alt.thumbnail %}
+          <img class="pcu-ab-thumb" src="/bridge/publish/vault-thumb?path={{ alt.thumbnail | urlencode }}"
+               alt="備用封面 {{ loop.index }}">
+          {% endif %}
+          <div class="pcu-ab-meta">
+            <div class="pcu-ab-title">{{ alt.title }}</div>
+            <div class="pcu-ab-actions">
+              <button class="sho-btn sho-btn--ghost" type="button"
+                      onclick="copyText(this, {{ alt.title | tojson }})">複製標題</button>
+              {% if alt.thumbnail %}
+              <button class="sho-btn sho-btn--ghost" type="button"
+                      onclick="copyText(this, {{ alt.thumbnail | tojson }})">複製封面路徑</button>
+              {% endif %}
             </div>
           </div>
-          {% endfor %}
         </div>
-      </article>
+        {% endfor %}
+      </section>
       {% endif %}
     </div>
   </div>
 </main>
 
+{#-- 按了先看一眼：什麼時候、發到哪裡。沒送成的原因寫在視窗裡。 --#}
+<dialog class="pcu-dlg" id="pcu-dlg" aria-labelledby="pcu-dlg-t">
+  <h2 id="pcu-dlg-t"></h2>
+  <p><b>{{ t.title or rel.work_title }}</b></p>
+  {% if movable %}<p>YouTube</p>
+  {% elif rel.format == 'short' %}
+  <p>{% for target in platform_targets if target.status != 'ineligible' %}{{ target.label }}{% if not loop.last %}、{% endif %}{% endfor %}</p>
+  <p data-pcu-later>YouTube 和 FB 現在就傳上去，時間到自己公開。Instagram 到時候由這台電腦發，電腦要開著。</p>
+  {% if dm.text %}<p{% if not dm.on %} class="is-off"{% endif %}>{{ dm.text }}</p>{% endif %}
+  {% else %}
+  <p data-pcu-later>現在就傳到 YouTube，時間到自己公開，電腦不用開著。</p>
+  <p data-pcu-now>傳到 YouTube，封面和字幕都好了就公開。</p>
+  {% endif %}
+  {% if not movable %}<p>上傳之後描述就鎖定了；標題和封面還能在「標題與封面」換。</p>{% endif %}
+  <p class="pcu-dlg-e" role="alert" hidden></p>
+  <div class="pcu-dlg-f">
+    <button class="sho-btn sho-btn--ghost" type="button" data-close>取消</button>
+    <button class="sho-btn" type="button" data-pcu-ok></button>
+  </div>
+</dialog>
 <script>
-function cnt(src, dst, max) {
-  var v = document.getElementById(src).value.length;
-  document.getElementById(dst).textContent = v + " / " + max;
-}
+(function () {
+  var dlg = document.getElementById('pcu-dlg'), form = document.getElementById('pcu-form');
+  var ok = dlg.querySelector('[data-pcu-ok]'), wrong = dlg.querySelector('.pcu-dlg-e');
+  function say(text) { wrong.textContent = text; wrong.hidden = !text; }
+  document.querySelectorAll('[data-pcu-go]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var later = b.dataset.pcuGo !== 'now', at = document.getElementById('pt-at');
+      if (later && !at.reportValidity()) return;
+      var d = later ? new Date(at.value) : null;
+      document.getElementById('pcu-dlg-t').textContent = d
+        ? (d.getMonth() + 1) + '/' + d.getDate() + '（' + '日一二三四五六'[d.getDay()] + '）' + at.value.slice(11, 16) + ' 發布'
+        : '現在發布';
+      ok.textContent = later ? '排定發布' : '發布';
+      form.elements.op.value = b.dataset.pcuGo;
+      dlg.querySelectorAll('[data-pcu-later]').forEach(function (x) { x.hidden = !later; });
+      dlg.querySelectorAll('[data-pcu-now]').forEach(function (x) { x.hidden = later; });
+      say(''); ok.disabled = false;
+      dlg.showModal();
+    });
+  });
+  ok.addEventListener('click', function () { ok.disabled = true; say(''); send(new FormData(form), form.action, say, function () { ok.disabled = false; }); });
+  dlg.addEventListener('click', function (e) {
+    if (e.target === dlg || e.target.hasAttribute('data-close')) dlg.close();
+  });
+  // 已經排定的：改時間、取消排定
+  document.querySelectorAll('.pcu-time form.pt-f').forEach(function (f) {
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var body = new FormData(f);
+      body.append('op', e.submitter.value);
+      var note = f.parentNode.querySelector('.pt-note--stuck') || f.insertAdjacentElement('beforebegin', document.createElement('p'));
+      note.className = 'pt-note pt-note--stuck'; note.setAttribute('role', 'alert');
+      e.submitter.disabled = true;
+      send(body, f.action, function (text) { note.textContent = text; }, function () { e.submitter.disabled = false; });
+    });
+  });
+  function send(body, url, fail, done) {
+    fetch(url, { method: 'POST', body: body }).then(function (r) {
+      if (r.ok) { location.reload(); return; }
+      return r.json().then(function (d) { throw new Error(typeof d.detail === 'string' ? d.detail : ''); });
+    }).catch(function (error) { fail(error.message || '沒有送出去，重新整理再試一次。'); done(); });
+  }
+})();
 function copyText(btn, text) {
   navigator.clipboard.writeText(text).then(function () {
     var old = btn.textContent;
@@ -292,8 +378,6 @@ function copyText(btn, text) {
     setTimeout(function () { btn.textContent = old; }, 1500);
   });
 }
-cnt('f-title', 'title-count', 100);
-cnt('f-desc', 'desc-count', 5000);
 
 // approved（上傳啟動中）/ uploading → poll 狀態畫進度條，狀態變了整頁刷新
 // （approved 也 poll：approve redirect 回來時 subprocess 可能還沒把狀態切到

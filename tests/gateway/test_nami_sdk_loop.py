@@ -135,7 +135,8 @@ def test_sdk_options_composition():
     opts = captured["options"]
     assert opts.tools == []  # 安全紅線（S0-Q1）
     assert set(opts.allowed_tools) == {f"mcp__nami__{s['name']}" for s in NAMI_TOOLS}
-    assert len(opts.allowed_tools) == 28  # S3 起含 ask_user
+    # S3 起含 ask_user；2026-12-04 加 schedule_podcast_recording
+    assert len(opts.allowed_tools) == 29
     assert opts.max_turns == 15
     assert opts.max_budget_usd == 1.0
     assert opts.setting_sources == []  # None 會載入全部本機設定

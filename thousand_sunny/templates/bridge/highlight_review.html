@@ -12,53 +12,29 @@
 </head>
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
-{{ chassis_nav(nav_active='packaging') }}
-
-<section class="page-header page-header--split">
-  <div>
-    <div class="nk-caps">/bridge/highlights/{{ episode_slug }} · human gate · {{ review_format }}</div>
-    <h1 class="page-title">{{ review_format_label }}選段 <span class="zh">五個候選，排出三支再進製作</span></h1>
-    <div class="highlight-format-switch" role="tablist" aria-label="選段格式">
-      {% for value, label in [('long', '長精華'), ('short', '短影片')] %}
-      <a class="sho-btn {% if value != review_format %}sho-btn--ghost{% endif %}"
-         href="/bridge/highlights/{{ episode_slug }}?format={{ value }}"
-         role="tab"
-         aria-selected="{{ 'true' if value == review_format else 'false' }}"
-         {% if value == review_format %}aria-current="page"{% endif %}>{{ label }}</a>
-      {% endfor %}
-    </div>
-  </div>
-  <div class="header-meta sho-mono">AUDIT {{ decision_count }} DECISIONS</div>
-</section>
+{{ chassis_nav(nav_active='projects') }}
+{% from "_episode_bar.html" import episode_bar %}
 
 <main class="highlight-workbench">
-  {% if saved %}
-  <div role="status" class="highlight-notice highlight-notice--success">已保存前三順位與逐段 feedback。</div>
-  {% endif %}
-
+  {{ episode_bar(ebar) }}
+  <h1 class="pick-h1">{{ '挑短片段落' if review_format == 'short' else '挑長精華段落' }}</h1>
+  <nav class="pick-tabs" aria-label="長精華或短片">
+    {% for value, label in [('long', '長精華'), ('short', '短片')] %}
+    <a class="pick-tab" href="/bridge/highlights/{{ episode_slug }}?format={{ value }}"
+       {% if value == review_format %}aria-current="page"{% endif %}>{{ label }}<i>{{ rows|length if value == review_format else '' }}{{ ' 支候選' if value == review_format else '' }}</i></a>
+    {% endfor %}
+  </nav>
   {% if finished_review_ready %}
-  <div class="highlight-instruction">
-    <div><strong>三支初剪已完成</strong>　播放成片並逐項回饋 B-roll、Hero title 與 Fullscreen transition。</div>
-    <a class="sho-btn sho-btn--ghost" href="/bridge/highlights/{{ episode_slug }}/finished">進入初剪 Review</a>
-  </div>
+  <p class="pick-next"><span>成片剪好了</span><a href="/bridge/highlights/{{ episode_slug }}/finished{{ '?format=short' if review_format == 'short' else '' }}">看成片 →</a></p>
   {% endif %}
 
   <section class="highlight-theatre sho-panel" aria-labelledby="preview-heading">
-    <div class="highlight-theatre__copy">
-      <div class="sho-kicker"><span class="sho-kicker-n">001</span> PREVIEW</div>
-      <h2 id="preview-heading">先看內容，再看分數</h2>
-      <p id="preview-status">點候選的「播放此段」，播放器會跳到該段起點並在終點暫停。</p>
-    </div>
+    <p class="pick-playing" id="preview-status" aria-live="polite"></p>
     <video id="highlight-player" controls preload="metadata">
       <source src="/bridge/highlights/{{ episode_slug }}/media" type="video/mp4">
       瀏覽器無法播放此影片。
     </video>
   </section>
-
-  <div class="highlight-instruction">
-    <div><strong>決策方式</strong>　依你勾選的順序標為 #1、#2、#3；取消後可重新排序。</div>
-    <div class="sho-mono">PANEL SCORE = 素材強度，不代表成片裁決</div>
-  </div>
 
   <form method="post" action="/bridge/highlights/{{ episode_slug }}/decide?format={{ review_format }}" id="highlight-form">
     <input type="hidden" name="selection_order" id="selection-order" value="">
@@ -73,7 +49,7 @@
           <span class="highlight-rank" aria-hidden="true">{% if row.selection_rank %}#{{ row.selection_rank }}{% else %}—{% endif %}</span>
           <label class="highlight-pick">
             <input type="checkbox" name="candidate_id" value="{{ row.id }}" {% if row.selected %}checked{% endif %}>
-            <span>選入前三</span>
+            <span>選這支</span>
           </label>
         </div>
 
@@ -121,10 +97,11 @@
 
     <div class="highlight-actions">
       <div>
-        <output id="selection-count" aria-live="polite">已選 0 / 3</output>
-        <ol id="selection-summary" aria-label="目前前三順位"></ol>
+        <output id="selection-count" aria-live="polite">已選 0 支</output>
+        <ol id="selection-summary" aria-label="挑了哪幾支"></ol>
       </div>
-      <button type="submit" class="sho-btn" id="save-selection">確認前三並寫入 gate</button>
+      <span class="pick-saved" role="status">{% if saved %}存好了{% endif %}</span>
+      <button type="submit" class="sho-btn" id="save-selection">確定</button>
     </div>
   </form>
 </main>
@@ -148,27 +125,22 @@
     order = order.filter(id => checked.has(id));
     cards.forEach(card => {
       const checkbox = card.querySelector('input[name="candidate_id"]');
-      if (checkbox.checked && !order.includes(card.dataset.candidateId) && order.length < 3) order.push(card.dataset.candidateId);
-      if (checkbox.checked && !order.includes(card.dataset.candidateId)) checkbox.checked = false;
+      if (checkbox.checked && !order.includes(card.dataset.candidateId)) order.push(card.dataset.candidateId);
     });
     cards.forEach(card => {
       const rank = order.indexOf(card.dataset.candidateId) + 1;
       card.classList.toggle('is-selected', rank > 0);
       card.querySelector('.highlight-rank').textContent = rank ? `#${rank}` : '—';
     });
-    const atLimit = order.length >= 3;
-    cards.forEach(card => {
-      const checkbox = card.querySelector('input[name="candidate_id"]');
-      checkbox.disabled = atLimit && !checkbox.checked;
-    });
     orderInput.value = order.join(',');
-    output.textContent = `已選 ${order.length} / 3`;
+    output.textContent = `已選 ${order.length} 支`;
     summary.replaceChildren(...order.map(id => {
       const item = document.createElement('li');
       item.textContent = id;
       return item;
     }));
-    button.disabled = order.length !== 3;
+    button.disabled = order.length === 0;
+    button.textContent = order.length ? `確定這 ${order.length} 支` : '確定';
   };
 
   cards.forEach(card => {

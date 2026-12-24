@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+{# ── 社群貼文封面調整頁（修修 2026-12-06）──────────────────────────────────────
+   1080×1080 的 Podcast 集數貼文封面：選圖層 → 在預覽上拖曳搬位置、滾輪調大小；右欄改內容；
+   存配方後桌機出圖。版面與互動比照 YouTube 封面頁（youtube_packaging.html），沿用它的
+   .ytp-* 編輯器樣式；這頁自己的差異在 bridge-social-cover.css。
+   版型繪製在 social-cover.{css,js}，跟出圖共用。 #}
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bridge · 貼文封面 · {{ episode }}</title>
+<script src="/static/shosho/theme.js?v={{ asset_version }}"></script>
+<link rel="stylesheet" href="/static/shosho/tokens.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/social-cover.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge-youtube-packaging.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge-social-cover.css?v={{ asset_version }}">
+</head>
+<body class="sho bridge-page bridge-page--scroll">
+{% from "_chassis_nav.html" import chassis_nav %}
+{{ chassis_nav(nav_active='projects') }}
+
+{% from "_breadcrumb.html" import breadcrumb %}
+{{ breadcrumb([
+  {"label": "FB 宣傳貼文", "href": back_href, "is_current": false},
+  {"label": "封面", "href": none, "is_current": true},
+]) }}
+
+<section class="page-header page-header--split">
+  <div>
+    <div class="nk-caps">/bridge/social-cover · 貼文封面 1080×1080</div>
+    <h1 class="page-title">{{ episode }}</h1>
+  </div>
+</section>
+
+{% if error_msg %}
+<main class="ytp"><p class="scp-error" role="alert">{{ error_msg }}</p></main>
+{% else %}
+<main class="ytp scp">
+  <div class="ytp-view scp-view">
+    <div class="ytp-stage scp-stage" id="stage" tabindex="0" aria-label="封面預覽"><div id="cover"></div></div>
+    <div class="ytp-meta"><span id="meta"></span><span id="render-state" role="status"></span></div>
+    <div class="ytp-result scp-result" id="result" hidden>
+      <img id="result-full" alt="出圖成品">
+      <img id="result-small" class="small" alt="縮成小圖的樣子">
+    </div>
+  </div>
+
+  <aside class="ytp-panel" aria-label="封面內容">
+    <div class="ytp-grp">圖層</div>
+    <div class="ytp-tabs" role="group" aria-label="選擇圖層" id="layers"></div>
+
+    <div class="ytp-grp">內容</div>
+    <div class="ytp-row"><label for="f-ep">EP</label><input type="text" id="f-ep" data-k="ep.text" maxlength="40"></div>
+    <div class="ytp-row scp-row-top"><label for="f-title">標題</label><textarea id="f-title" data-lines="title.lines" data-max="6" rows="4" spellcheck="false"></textarea></div>
+    <div class="ytp-row"><label for="f-hl">橘字詞</label><input type="text" id="f-hl" data-k="title.hl" maxlength="40"></div>
+    <div class="ytp-row"><label for="f-guest">來賓標</label><input type="text" id="f-guest" data-k="guest.text" maxlength="40"></div>
+    <div class="ytp-row scp-row-top"><label for="f-topics">重點</label><textarea id="f-topics" data-lines="topics.items" data-max="5" rows="3" spellcheck="false"></textarea></div>
+    <div id="chapters" class="ytp-opts"></div>
+
+    <div class="ytp-grp">來賓去背</div>
+    <div class="ytp-thumbs" id="cutouts"></div>
+
+    <div class="ytp-grp">斜線</div>
+    <div class="ytp-row"><label for="r-top">上緣</label><input type="range" id="r-top" min="0" max="1080" step="2" data-k="split.top"></div>
+    <div class="ytp-row"><label for="r-bottom">下緣</label><input type="range" id="r-bottom" min="0" max="1080" step="2" data-k="split.bottom"></div>
+
+    <div class="ytp-toggles">
+      <label><input type="checkbox" data-k="person.flip">來賓左右翻轉</label>
+    </div>
+
+    <button class="ytp-save" id="save" type="button">存配方並出圖</button>
+  </aside>
+</main>
+
+<script type="application/json" id="scp-boot">{{ boot_json | safe }}</script>
+<script src="/static/shosho/social-cover.js?v={{ asset_version }}"></script>
+<script src="/static/shosho/bridge-social-cover.js?v={{ asset_version }}"></script>
+{% endif %}
+</body>
+</html>

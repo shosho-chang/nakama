@@ -124,6 +124,13 @@ python -c "from shared.thumbnail_playbook import format_playbook_index_for_promp
 
 ## Step 3 — cutout 抽格（兩個角色，僅 podcast）
 
+**完整節目的 cutout 在開工時就做**（修修 2026-12-18；排程見 `podcast-pipeline`〈S0.1〉）。封存後跑本
+skill 時，`<episode>\packaging\cutouts\cutouts_manifest.json` 通常已經在了：讀它、照 Step 1 的表情需求
+挑，直接從 Step 4 開始，不要重抽。manifest 不在或缺表情才回來做本節。開工時跑本節要分兩段——
+抽格、量表情、挑格是 CPU 工作，一開始就做；`sample` 的來賓機位驗證要讀 release ledger（S6 才有，
+之前會 SystemExit），BiRefNet `finalize` 要 GPU（S3–S5 辨識也在用），這兩步等 S6 release 定稿後才跑。
+開工時還不知道修修會剪掉哪裡，表情格落在後來被剪掉的段落沒關係；大字仍只能引用定稿保留的話。
+
 1. 窗口 = `winners.json` 該 cut 的 start/end；機位檔 + `expected_speaker`
    = `director.json` 的 `cams` 對應。host 反應臉常在來賓說話窗 → `--role host`
    會跳過 speaker-dominance 檢查（機位正確性由 cams 設定把關）。
@@ -368,6 +375,13 @@ script 內建：scale 鎖定（基準 cutout 解一次）→ 只解 y（眼線�
 render → `occlusion_check` 兩輪內插收斂 → `face_measure render` gate → 回填
 `rendered_png` 與該 rank 的 package 縮圖。**強表情素材要先備好**（見下節），
 否則他在 gate 上只能從弱表情裡挑。
+
+**眼線預設 y=250px（`EYE_TARGET_PX`，2026-12-11 從 307 改）**：頭高鎖 468px 時，頭頂大約落在
+離上緣 15–25px。修修 2026-12-11（20261208 張旭嵐）：「你的 headspace 都留太多了，你把預設改
+一下」——那一集三張封面照 307 出，頭頂離上緣 60–95px，他把封面 1、2 的兩個人都往上拖。
+250 取自他在 gate 上手調過的 14 張完整節目封面（12 集）：眼線中位數 host 248／guest 254，
+頭頂離上緣 14／19px。初次交付（attach 前的那次 render）用同一個值，不要另外帶 307。
+單集要調：`<packaging>/geometry.json` 的 `eye_target`，或 `--eye-target`。
 
 ### Step 4.8 — 長 highlight composition receipt（沒有就不能 Approve）
 

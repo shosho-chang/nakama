@@ -483,6 +483,14 @@ def export_cut(resolve, project, episode_dir: Path, cut: dict) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = export_stem(episode_dir, cid)
     upload_srt: Path | None = None
+    podcast_mp3: Path | None = None
+    if is_full:
+        # 音檔先出、影像後出（修修 2026-11-27）：mp3 只需要 seal 好的 master.mp4，
+        # 不必排在一兩小時的燒字幕 render 後面——podcast 平台可以先上。
+        podcast_mp3 = _extract_podcast_mp3(
+            _master_media(episode_dir), export_audio_path(episode_dir)
+        )
+        logger.info("%s: podcast 音檔 %s（先於影像 render）", cid, podcast_mp3.name)
 
     if cut["format"] == "long":
         # 長片發布預設：DRT 攜帶 Shosho YT 樣式，Resolve 明確燒進成品。
@@ -521,12 +529,6 @@ def export_cut(resolve, project, episode_dir: Path, cut: dict) -> dict:
         _burn_short_subs(clean, out_dir / f"{cid}.srt", final)
 
     dur, size = _probe(final)
-    podcast_mp3: Path | None = None
-    if is_full:
-        podcast_mp3 = _extract_podcast_mp3(
-            _master_media(episode_dir), export_audio_path(episode_dir)
-        )
-        logger.info("%s: podcast 音檔 %s", cid, podcast_mp3.name)
     srt_path = upload_srt if is_full else _latest_tight_srt(episode_dir, cid)
     return {
         "cut_id": cid,

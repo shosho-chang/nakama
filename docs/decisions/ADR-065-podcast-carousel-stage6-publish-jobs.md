@@ -60,3 +60,14 @@ Approve idempotency 只看 current manifest 的最新 matching feedback revision
 - 一份 base caption 目前仍共用於所有平台；Instagram 被選取時，超過 2,200 字會同時在 client 與 server fail closed。UI 另顯示 Facebook 字數提示與 YouTube 共用文案邊界；per-platform 完整格式 preview 與 override 必須在 live adapter 前另做相容性 slice。
 - 本 slice 建立完整 contract 與操作面，但不實際對外發布，也不儲存平台 secrets。
 - 未來 live adapter 必須另外驗證 Meta credential/media transport、browser session 與 per-platform confirmation；不得改寫本 ADR 的能力邊界。
+
+## 修修裁決（2026-12-24）：選時間、到點自己發
+
+> 「我點下了『建立發佈工作』，然後它底下出現了一大堆指令。這是為什麼要這樣設計？我希望之後能夠在這裡選擇
+> 發佈的時間，設定完之後，時間到了就會自動發佈出去。」
+
+- 發布頁不再是交給 agent 的交接面。按「現在發布」或「排定發布」就是授權，由 Bridge 自己執行
+  `publish_dispatch.py`；claim／lease／fencing 仍在，但只有程式在用，頁面上不顯示。
+- Instagram 沒有排程 API，到點由 `thousand_sunny/due_publish.py` 發，電腦要開著；晚一小時以上不自動補發。
+- 結果不確定（送出後斷線）時停下來，由他看過平台再決定，不自動重發。
+- YouTube 社群貼文沒有 API，發布頁不列；排程頁只記時間。

@@ -1,0 +1,1466 @@
+{
+ "main_minutes": 111.8,
+ "layout_share_main": {
+  "STUDIO_PLAIN": {
+   "shots": 759,
+   "sec": 6084.3,
+   "share": 0.907
+  },
+  "STUDIO_OVERLAY": {
+   "shots": 48,
+   "sec": 413.0,
+   "share": 0.0616
+  },
+  "SPLIT_GRAPHIC": {
+   "shots": 13,
+   "sec": 118.2,
+   "share": 0.0176
+  },
+  "FULL_BROLL": {
+   "shots": 15,
+   "sec": 74.7,
+   "share": 0.0111
+  },
+  "FULL_GRAPHIC": {
+   "shots": 3,
+   "sec": 15.3,
+   "share": 0.0023
+  },
+  "TRANSITION": {
+   "shots": 7,
+   "sec": 1.9,
+   "share": 0.0003
+  },
+  "BLACK": {
+   "shots": 2,
+   "sec": 0.6,
+   "share": 0.0001
+  }
+ },
+ "graphic_events_main": {
+  "total": 48,
+  "per_min": 0.43,
+  "by_layout": {
+   "STUDIO_OVERLAY": {
+    "n": 25,
+    "per_min": 0.224,
+    "dur_p50": 16.08,
+    "dur_p10_p90": [
+     9.76,
+     23.9
+    ],
+    "shots_per_event_p50": 2.0,
+    "max_shots": 4
+   },
+   "SPLIT_GRAPHIC": {
+    "n": 7,
+    "per_min": 0.063,
+    "dur_p50": 16.04,
+    "dur_p10_p90": [
+     9.01,
+     24.09
+    ],
+    "shots_per_event_p50": 2.0,
+    "max_shots": 3
+   },
+   "FULL_BROLL": {
+    "n": 15,
+    "per_min": 0.134,
+    "dur_p50": 4.75,
+    "dur_p10_p90": [
+     2.11,
+     7.59
+    ],
+    "shots_per_event_p50": 1.0,
+    "max_shots": 1
+   },
+   "FULL_GRAPHIC": {
+    "n": 1,
+    "per_min": 0.009,
+    "dur_p50": 15.29,
+    "dur_p10_p90": [
+     15.29,
+     15.29
+    ],
+    "shots_per_event_p50": 3.0,
+    "max_shots": 3
+   }
+  },
+  "gap_between_events_p25_p50_p75_max": [
+   42.77,
+   74.0,
+   183.81,
+   895.75
+  ]
+ },
+ "graphic_event_list": [
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 172.542,
+   "end": 193.875,
+   "shots": [
+    79
+   ],
+   "text": "Capital spending, or capex, is money a company invests in long-lasting physical assets such as buildings",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 21.33,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 217.875,
+   "end": 233.917,
+   "shots": [
+    84,
+    85
+   ],
+   "text": "HOW MUCH OF US GROWTH COMES FROM TECH SPENDING Share of US economic growth from spending",
+   "elements": [
+    "chart"
+   ],
+   "dur": 16.04,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 258.083,
+   "end": 271.167,
+   "shots": [
+    90
+   ],
+   "text": "Percent, trailing 12 months (FCF margin is net of capital spending) Microsoft Alphabet Nvidia Meta",
+   "elements": [
+    "prop_insert",
+    "chart",
+    "document_page",
+    "logo"
+   ],
+   "dur": 13.08,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 361.25,
+   "end": 375.125,
+   "shots": [
+    100
+   ],
+   "text": "The dot-com boom was a surge in the share prices of internet companies in the late 1990s,",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 13.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 494.833,
+   "end": 509.083,
+   "shots": [
+    118,
+    119
+   ],
+   "text": "Neoclouds are specialist cloud companies that buy large numbers of AI chips, mainly Nvidia GPUs,",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 14.25,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 557.167,
+   "end": 587.125,
+   "shots": [
+    128,
+    129,
+    130
+   ],
+   "text": "CREDIT SPREAD Extra yield over a government bond US Treasury, 10-year: 5%",
+   "elements": [
+    "chart"
+   ],
+   "dur": 29.96,
+   "n_shots": 3
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 611.792,
+   "end": 626.875,
+   "shots": [
+    136
+   ],
+   "text": "THE FALL OF AI-RELATED SHARES IN 2026 Chip stocks More than 40% Neo-clouds More than 70%",
+   "elements": [
+    "chart"
+   ],
+   "dur": 15.08,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 644.417,
+   "end": 656.833,
+   "shots": [
+    141,
+    142,
+    143,
+    144
+   ],
+   "text": "On 20 November 2026, Levent Alpöge, a mathematician at Anthropic, released a computer-checked proof of the Riemann",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 12.42,
+   "n_shots": 4
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 701.167,
+   "end": 717.792,
+   "shots": [
+    151,
+    152,
+    153
+   ],
+   "text": "The US unemployment rate was 4.1% in October 2026, according to the Bureau of Labor Statistics,",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 16.62,
+   "n_shots": 3
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 798.625,
+   "end": 808.583,
+   "shots": [
+    168,
+    169,
+    170
+   ],
+   "text": "Claude Mythos Preview is a frontier AI model from Anthropic, announced on 7 April 2026 with Project",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 9.96,
+   "n_shots": 3
+  },
+  {
+   "layout": "FULL_GRAPHIC",
+   "start": 853.292,
+   "end": 868.583,
+   "shots": [
+    176,
+    177,
+    178
+   ],
+   "text": "Theoretical capability and observed usage by occupational category",
+   "elements": [
+    "chart"
+   ],
+   "dur": 15.29,
+   "n_shots": 3
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 1036.875,
+   "end": 1044.083,
+   "shots": [
+    204
+   ],
+   "text": "Vibe coding means building software by describing what you want to an AI tool in everyday language",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 7.21,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1092.25,
+   "end": 1095.5,
+   "shots": [
+    208
+   ],
+   "text": "",
+   "elements": [
+    "photo"
+   ],
+   "dur": 3.25,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1096.0,
+   "end": 1098.542,
+   "shots": [
+    211
+   ],
+   "text": "",
+   "elements": [
+    "photo"
+   ],
+   "dur": 2.54,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 1098.875,
+   "end": 1102.833,
+   "shots": [
+    213
+   ],
+   "text": "",
+   "elements": [
+    "photo"
+   ],
+   "dur": 3.96,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 1104.208,
+   "end": 1122.292,
+   "shots": [
+    216,
+    217,
+    218
+   ],
+   "text": "In October 2023, a pedestrian in San Francisco was injured by a driverless car run by Cruise,",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 18.08,
+   "n_shots": 3
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 1438.292,
+   "end": 1447.833,
+   "shots": [
+    256
+   ],
+   "text": "US VEHICLE MARKET SHARE, 1987 Share of US vehicle sales The Big Three GM, Ford and Chrysler 70.1%",
+   "elements": [
+    "chart"
+   ],
+   "dur": 9.54,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 1540.0,
+   "end": 1557.958,
+   "shots": [
+    268,
+    269,
+    270
+   ],
+   "text": "The EU does not cap CEO pay relative to median incomes. Its main pay cap applies to banks:",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 17.96,
+   "n_shots": 3
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 1852.625,
+   "end": 1878.25,
+   "shots": [
+    313
+   ],
+   "text": "Argentina declared independence in 1816 and, by the US Congressional Research Service's count, has defaulted on",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 25.62,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2040.208,
+   "end": 2042.042,
+   "shots": [
+    339
+   ],
+   "text": "What does the Federal government spend money on? % of GDP, with ratio of entitlement to non-defense",
+   "elements": [
+    "prop_insert",
+    "chart",
+    "document_page",
+    "logo"
+   ],
+   "dur": 1.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 2044.917,
+   "end": 2049.667,
+   "shots": [
+    341
+   ],
+   "text": "What does the Federal government spend money on? % of GDP, with ratio of entitlement to non-defense",
+   "elements": [
+    "prop_insert",
+    "chart",
+    "document_page",
+    "logo"
+   ],
+   "dur": 4.75,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 2103.083,
+   "end": 2119.458,
+   "shots": [
+    348,
+    349,
+    350,
+    351
+   ],
+   "text": "Entitlement spending funds mandatory US programmes like Social Security, veterans' benefits, Medicare (healthcare mostly for 65+),",
+   "elements": [
+    "fact_box",
+    "other:held_printout"
+   ],
+   "dur": 16.38,
+   "n_shots": 4
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 2177.083,
+   "end": 2197.25,
+   "shots": [
+    362,
+    363,
+    364
+   ],
+   "text": "REVENUE VS MANDATORY SPENDING US federal government, % of GDP, fiscal years Federal revenue Mandatory spending plus",
+   "elements": [
+    "chart"
+   ],
+   "dur": 20.17,
+   "n_shots": 3
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 2444.292,
+   "end": 2453.917,
+   "shots": [
+    394
+   ],
+   "text": "The Kazungula Bridge crosses the Zambezi River where Botswana and Zambia meet, close to the borders of",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 9.62,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 2741.167,
+   "end": 2761.375,
+   "shots": [
+    422,
+    423,
+    424
+   ],
+   "text": "Federal Reserve data show the richest 1% of US households held a record share of the nation's",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 20.21,
+   "n_shots": 3
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 2808.542,
+   "end": 2820.917,
+   "shots": [
+    433,
+    434
+   ],
+   "text": "Zohran Mamdani's agenda as mayor of New York City includes fare-free buses, universal childcare and higher taxes",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 12.38,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 2902.958,
+   "end": 2919.042,
+   "shots": [
+    445
+   ],
+   "text": "New York State passed its Housing Stability and Tenant Protection Act in June 2019. It ended vacancy",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 16.08,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3087.292,
+   "end": 3106.375,
+   "shots": [
+    487,
+    488
+   ],
+   "text": "In the Federal Reserve's latest survey of household finances, from October 2025, 63% of US adults said",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 19.08,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 3271.333,
+   "end": 3276.792,
+   "shots": [
+    519
+   ],
+   "text": "1. AI Stocks Will Recover, But They Won't Grow As Much As Before",
+   "elements": [
+    "prop_insert",
+    "logo"
+   ],
+   "dur": 5.46,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 3318.792,
+   "end": 3332.375,
+   "shots": [
+    524,
+    525
+   ],
+   "text": "Anthropic, the company behind the Claude AI models, went public on 19 November 2026. Its shares began",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 13.58,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 3901.542,
+   "end": 3909.708,
+   "shots": [
+    609
+   ],
+   "text": "2. The US Will Rebuild Its Own Supply Chains In Defense, Aerospace, Medicine Ingredients, The Power Grid",
+   "elements": [
+    "prop_insert",
+    "logo"
+   ],
+   "dur": 8.17,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4060.875,
+   "end": 4090.042,
+   "shots": [
+    631
+   ],
+   "text": "Elon Musk @elonmusk Data centers in space looking pretty appealing right now",
+   "elements": [
+    "social_post"
+   ],
+   "dur": 29.17,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4100.417,
+   "end": 4116.042,
+   "shots": [
+    633
+   ],
+   "text": "Space has no single surrounding temperature. Deep space is about -270°C, but sunlight and the Earth's warmth",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 15.62,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4131.167,
+   "end": 4161.875,
+   "shots": [
+    637
+   ],
+   "text": "",
+   "elements": [
+    "other:3d_animation"
+   ],
+   "dur": 30.71,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4259.208,
+   "end": 4277.125,
+   "shots": [
+    651,
+    652
+   ],
+   "text": "In 1900, about 41% of the US workforce worked in agriculture, and in 1920 about 30% of",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 17.92,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4319.0,
+   "end": 4326.833,
+   "shots": [
+    662
+   ],
+   "text": "In a June 2026 YouGov poll, 10% of US adults said they had had an ongoing personal friendship",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 7.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4821.0,
+   "end": 4823.667,
+   "shots": [
+    755
+   ],
+   "text": "",
+   "elements": [
+    "prop_insert"
+   ],
+   "dur": 2.67,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 4825.583,
+   "end": 4830.417,
+   "shots": [
+    757
+   ],
+   "text": "3. Healthcare Stocks Will Continue To Perform Well.",
+   "elements": [
+    "prop_insert",
+    "logo"
+   ],
+   "dur": 4.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 4946.5,
+   "end": 4961.125,
+   "shots": [
+    773,
+    774
+   ],
+   "text": "In a 2024 lab study by Stanford and McMaster researchers, an AI tool called SyntheMol generated about 25,000",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 14.62,
+   "n_shots": 2
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5157.75,
+   "end": 5172.625,
+   "shots": [
+    802
+   ],
+   "text": "On 12 November 2026, Nvidia's board accepted Jensen Huang's resignation as chief executive. On 23 November, the",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 14.88,
+   "n_shots": 1
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 5356.875,
+   "end": 5376.042,
+   "shots": [
+    816,
+    817
+   ],
+   "text": "P/E VS PEG Hypothetical example: same P/E, different growth Company A Company B Price ÷ earnings (P/E)",
+   "elements": [
+    "chart"
+   ],
+   "dur": 19.17,
+   "n_shots": 2
+  },
+  {
+   "layout": "SPLIT_GRAPHIC",
+   "start": 5440.292,
+   "end": 5448.5,
+   "shots": [
+    826
+   ],
+   "text": "CIRCULAR FINANCING When a supplier funds its own customers Chip maker Lends or invests Customer Buys chips",
+   "elements": [
+    "other:flow_diagram"
+   ],
+   "dur": 8.21,
+   "n_shots": 1
+  },
+  {
+   "layout": "STUDIO_OVERLAY",
+   "start": 5613.917,
+   "end": 5631.542,
+   "shots": [
+    841,
+    842
+   ],
+   "text": "Since a 2018 Supreme Court ruling let US states legalise sports betting, researchers have compared outcomes before and",
+   "elements": [
+    "fact_box"
+   ],
+   "dur": 17.62,
+   "n_shots": 2
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 6509.667,
+   "end": 6515.5,
+   "shots": [
+    927
+   ],
+   "text": "S&P 500",
+   "elements": [
+    "prop_insert",
+    "chart"
+   ],
+   "dur": 5.83,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 6536.167,
+   "end": 6542.875,
+   "shots": [
+    929
+   ],
+   "text": "S&P 500",
+   "elements": [
+    "prop_insert",
+    "chart"
+   ],
+   "dur": 6.71,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 6558.708,
+   "end": 6560.5,
+   "shots": [
+    932
+   ],
+   "text": "S&P 500",
+   "elements": [
+    "prop_insert",
+    "chart"
+   ],
+   "dur": 1.79,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 6580.375,
+   "end": 6586.958,
+   "shots": [
+    934
+   ],
+   "text": "S&P 500",
+   "elements": [
+    "prop_insert",
+    "chart"
+   ],
+   "dur": 6.58,
+   "n_shots": 1
+  },
+  {
+   "layout": "FULL_BROLL",
+   "start": 6634.75,
+   "end": 6637.958,
+   "shots": [
+    942
+   ],
+   "text": "S&P 500",
+   "elements": [
+    "prop_insert",
+    "chart"
+   ],
+   "dur": 3.21,
+   "n_shots": 1
+  }
+ ],
+ "series_comparable_main": {
+  "cutaway_events_per_min": 0.14,
+  "overlay_or_split_events_per_min": 0.29,
+  "fullscreen_time_share": 0.0134,
+  "any_graphic_time_share": 0.0926,
+  "studio_continuous_run_p50_p90_max": [
+   129.37,
+   1003.51,
+   1679.24
+  ]
+ },
+ "camera_main": {
+  "G_FRONT_MS": {
+   "shots": 308,
+   "share_of_studio_time": 0.5365,
+   "asl": 11.32,
+   "median": 8.35,
+   "p90": 22.98
+  },
+  "G_34_CU": {
+   "shots": 172,
+   "share_of_studio_time": 0.2078,
+   "asl": 7.85,
+   "median": 7.06,
+   "p90": 13.4
+  },
+  "H_FRONT_MS": {
+   "shots": 168,
+   "share_of_studio_time": 0.1514,
+   "asl": 5.86,
+   "median": 4.4,
+   "p90": 11.94
+  },
+  "G_SIDE_WIDE": {
+   "shots": 42,
+   "share_of_studio_time": 0.0297,
+   "asl": 4.6,
+   "median": 4.33,
+   "p90": 6.07
+  },
+  "H_34_CU": {
+   "shots": 33,
+   "share_of_studio_time": 0.0277,
+   "asl": 5.46,
+   "median": 4.96,
+   "p90": 9.97
+  },
+  "OTS_TO_HOST": {
+   "shots": 43,
+   "share_of_studio_time": 0.0218,
+   "asl": 3.3,
+   "median": 2.92,
+   "p90": 4.79
+  },
+  "OTS_TO_GUEST": {
+   "shots": 32,
+   "share_of_studio_time": 0.0205,
+   "asl": 4.16,
+   "median": 3.85,
+   "p90": 6.56
+  },
+  "WIDE_MASTER": {
+   "shots": 9,
+   "share_of_studio_time": 0.0045,
+   "asl": 3.28,
+   "median": 3.38,
+   "p90": 3.99
+  }
+ },
+ "transition_matrix_main": {
+  "H_FRONT_MS": {
+   "G_FRONT_MS": 109,
+   "H_34_CU": 28,
+   "OTS_TO_GUEST": 14,
+   "WIDE_MASTER": 5,
+   "FULL_BROLL": 4,
+   "G_34_CU": 3,
+   "TRANSITION": 2,
+   "OTS_TO_HOST": 2,
+   "BLACK": 1
+  },
+  "OTS_TO_GUEST": {
+   "H_FRONT_MS": 13,
+   "G_34_CU": 11,
+   "OTS_TO_HOST": 5,
+   "G_FRONT_MS": 2,
+   "FULL_BROLL": 1
+  },
+  "H_34_CU": {
+   "H_FRONT_MS": 18,
+   "G_FRONT_MS": 6,
+   "OTS_TO_GUEST": 4,
+   "OTS_TO_HOST": 3,
+   "G_34_CU": 1,
+   "FULL_BROLL": 1
+  },
+  "G_34_CU": {
+   "G_FRONT_MS": 115,
+   "H_FRONT_MS": 27,
+   "OTS_TO_HOST": 16,
+   "G_SIDE_WIDE": 8,
+   "SPLIT_GRAPHIC": 2,
+   "FULL_BROLL": 2,
+   "OTS_TO_GUEST": 2
+  },
+  "G_FRONT_MS": {
+   "G_34_CU": 140,
+   "H_FRONT_MS": 97,
+   "G_SIDE_WIDE": 34,
+   "OTS_TO_HOST": 14,
+   "FULL_BROLL": 5,
+   "SPLIT_GRAPHIC": 4,
+   "H_34_CU": 4,
+   "WIDE_MASTER": 4,
+   "G_FRONT_MS": 2,
+   "OTS_TO_GUEST": 2
+  },
+  "SPLIT_GRAPHIC": {
+   "SPLIT_GRAPHIC": 6,
+   "G_34_CU": 3,
+   "G_FRONT_MS": 3,
+   "H_FRONT_MS": 1
+  },
+  "FULL_BROLL": {
+   "G_FRONT_MS": 9,
+   "TRANSITION": 3,
+   "H_FRONT_MS": 2,
+   "G_34_CU": 1
+  },
+  "OTS_TO_HOST": {
+   "G_FRONT_MS": 28,
+   "OTS_TO_GUEST": 8,
+   "G_34_CU": 4,
+   "H_FRONT_MS": 2,
+   "H_34_CU": 1
+  },
+  "G_SIDE_WIDE": {
+   "G_FRONT_MS": 30,
+   "G_34_CU": 7,
+   "H_FRONT_MS": 2,
+   "OTS_TO_HOST": 2,
+   "OTS_TO_GUEST": 1
+  },
+  "WIDE_MASTER": {
+   "G_FRONT_MS": 4,
+   "G_34_CU": 2,
+   "H_FRONT_MS": 2,
+   "OTS_TO_HOST": 1
+  },
+  "TRANSITION": {
+   "H_FRONT_MS": 2,
+   "FULL_BROLL": 2,
+   "FULL_GRAPHIC": 1,
+   "TRANSITION": 1,
+   "SPLIT_GRAPHIC": 1
+  },
+  "FULL_GRAPHIC": {
+   "FULL_GRAPHIC": 2,
+   "TRANSITION": 1
+  }
+ },
+ "same_node_repeat_cuts": 11,
+ "speech_time_on_screen": {
+  "speaker_visible": 0.9527,
+  "listener_only_visible": 0.0307,
+  "both_visible": 0.0039,
+  "no_person(graphics)": 0.0126
+ },
+ "reaction_shots_main": {
+  "n": 57,
+  "share_of_main_shots": 0.067,
+  "dur_p25_p50_p75": [
+   2.21,
+   2.83,
+   3.54
+  ],
+  "host_reacting_while_guest_talks": 34,
+  "guest_reacting_while_host_talks": 23,
+  "by_camera": {
+   "OTS_TO_HOST": 25,
+   "OTS_TO_GUEST": 18,
+   "H_FRONT_MS": 9,
+   "G_FRONT_MS": 4,
+   "G_34_CU": 1
+  },
+  "host_reactions_per_min_guest_speech": 0.628
+ },
+ "interjections_main": {
+  "n": 45,
+  "interjector_on_screen": 34,
+  "new_cut_to_interjector_within_1s": 28,
+  "items": [
+   {
+    "t": 249.86,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 88,
+    "cut_for_it": true
+   },
+   {
+    "t": 447.82,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 110,
+    "cut_for_it": true
+   },
+   {
+    "t": 542.96,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 123,
+    "cut_for_it": true
+   },
+   {
+    "t": 546.87,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 125,
+    "cut_for_it": true
+   },
+   {
+    "t": 899.26,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 184,
+    "cut_for_it": false
+   },
+   {
+    "t": 900.16,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 184,
+    "cut_for_it": false
+   },
+   {
+    "t": 1302.97,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 240,
+    "cut_for_it": true
+   },
+   {
+    "t": 1368.36,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 250,
+    "cut_for_it": true
+   },
+   {
+    "t": 1436.9,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 254,
+    "cut_for_it": true
+   },
+   {
+    "t": 1567.82,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 272,
+    "cut_for_it": true
+   },
+   {
+    "t": 1575.69,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 274,
+    "cut_for_it": false
+   },
+   {
+    "t": 2028.88,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 334,
+    "cut_for_it": false
+   },
+   {
+    "t": 2029.91,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 334,
+    "cut_for_it": false
+   },
+   {
+    "t": 2034.86,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 336,
+    "cut_for_it": true
+   },
+   {
+    "t": 2037.44,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 337,
+    "cut_for_it": true
+   },
+   {
+    "t": 2039.22,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 338,
+    "cut_for_it": true
+   },
+   {
+    "t": 2101.56,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 347,
+    "cut_for_it": true
+   },
+   {
+    "t": 2425.6,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 389,
+    "cut_for_it": true
+   },
+   {
+    "t": 2557.06,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 405,
+    "cut_for_it": true
+   },
+   {
+    "t": 2569.43,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 408,
+    "cut_for_it": true
+   },
+   {
+    "t": 2784.98,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 427,
+    "cut_for_it": false
+   },
+   {
+    "t": 2845.89,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 438,
+    "cut_for_it": true
+   },
+   {
+    "t": 3077.61,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 484,
+    "cut_for_it": false
+   },
+   {
+    "t": 3078.36,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 484,
+    "cut_for_it": false
+   },
+   {
+    "t": 3078.26,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 484,
+    "cut_for_it": false
+   },
+   {
+    "t": 3078.34,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 484,
+    "cut_for_it": false
+   },
+   {
+    "t": 3434.57,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 542,
+    "cut_for_it": true
+   },
+   {
+    "t": 3445.94,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 544,
+    "cut_for_it": true
+   },
+   {
+    "t": 3467.59,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 547,
+    "cut_for_it": true
+   },
+   {
+    "t": 3765.37,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 588,
+    "cut_for_it": true
+   },
+   {
+    "t": 3852.57,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 601,
+    "cut_for_it": true
+   },
+   {
+    "t": 4029.36,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 625,
+    "cut_for_it": true
+   },
+   {
+    "t": 4830.48,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 758,
+    "cut_for_it": true
+   },
+   {
+    "t": 5172.9,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 803,
+    "cut_for_it": true
+   },
+   {
+    "t": 5343.09,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 815,
+    "cut_for_it": false
+   },
+   {
+    "t": 5478.07,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 829,
+    "cut_for_it": true
+   },
+   {
+    "t": 5762.73,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 852,
+    "cut_for_it": false
+   },
+   {
+    "t": 5810.2,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 855,
+    "cut_for_it": false
+   },
+   {
+    "t": 5811.92,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 855,
+    "cut_for_it": false
+   },
+   {
+    "t": 6020.31,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 879,
+    "cut_for_it": true
+   },
+   {
+    "t": 6022.73,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 879,
+    "cut_for_it": false
+   },
+   {
+    "t": 6076.06,
+    "who": "GUEST",
+    "on_screen": "HOST",
+    "shot": 886,
+    "cut_for_it": false
+   },
+   {
+    "t": 6399.09,
+    "who": "HOST",
+    "on_screen": "GUEST",
+    "shot": 914,
+    "cut_for_it": false
+   },
+   {
+    "t": 6881.51,
+    "who": "HOST",
+    "on_screen": "HOST",
+    "shot": 969,
+    "cut_for_it": true
+   },
+   {
+    "t": 7078.32,
+    "who": "GUEST",
+    "on_screen": "GUEST",
+    "shot": 982,
+    "cut_for_it": true
+   }
+  ]
+ },
+ "guest_angle_while_guest_speaks": {
+  "G_34_CU": {
+   "shots": 170,
+   "sec": 1342.7
+  },
+  "G_FRONT_MS": {
+   "shots": 302,
+   "sec": 3470.8
+  },
+  "G_SIDE_WIDE": {
+   "shots": 42,
+   "sec": 193.2
+  },
+  "OTS_TO_GUEST": {
+   "shots": 14,
+   "sec": 76.1
+  }
+ },
+ "host_angle_while_host_speaks": {
+  "H_FRONT_MS": 158,
+  "H_34_CU": 33,
+  "OTS_TO_HOST": 18
+ },
+ "graphic_entrance_vs_trigger": {
+  "n_matched": 0,
+  "p10_p25_p50_p75_p90": null,
+  "share_before_trigger": null,
+  "share_within_1s": null,
+  "items": []
+ },
+ "boundary_types_main": {
+  "camera_change": 710,
+  "graphic_in": 44,
+  "graphic_out": 44,
+  "camera_change_under_persisting_graphic": 29,
+  "same_layout_same_camera": 3,
+  "FULL_BROLL->TRANSITION": 3,
+  "STUDIO_PLAIN->TRANSITION": 2,
+  "TRANSITION->STUDIO_PLAIN": 2,
+  "TRANSITION->FULL_BROLL": 2,
+  "STUDIO_PLAIN->BLACK": 2,
+  "TRANSITION->FULL_GRAPHIC": 1,
+  "FULL_GRAPHIC->TRANSITION": 1,
+  "TRANSITION->SPLIT_GRAPHIC": 1,
+  "same_camera(punch/jump)": 1,
+  "BLACK->STUDIO_PLAIN": 1
+ },
+ "long_turn_change_mix": {
+  "n_turns": 108,
+  "total_min": 88.6,
+  "cuts": 502,
+  "sec_per_cut": 10.6,
+  "mix": {
+   "speaker_angle_change": 340,
+   "back_to_speaker": 48,
+   "to_listener_reaction": 40,
+   "speaker_angle_change+graphic_change": 31,
+   "speaker_same_camera(punch/jump)+graphic_change": 10,
+   "graphic_out": 9,
+   "graphic_in": 7,
+   "back_to_speaker+graphic_change": 4,
+   "from_wide_or_ots": 4,
+   "to_listener_reaction+graphic_change": 3,
+   "to_wide_or_ots": 2,
+   "from_wide_or_ots+graphic_change": 1,
+   "within_graphic": 1,
+   "other:TRANSITION->STUDIO_PLAIN": 1,
+   "speaker_same_camera(punch/jump)": 1
+  },
+  "by_speaker": {
+   "GUEST": {
+    "speaker_angle_change": 301,
+    "back_to_speaker": 35,
+    "speaker_angle_change+graphic_change": 30,
+    "to_listener_reaction": 25,
+    "speaker_same_camera(punch/jump)+graphic_change": 10,
+    "graphic_out": 8,
+    "graphic_in": 7,
+    "from_wide_or_ots": 3,
+    "back_to_speaker+graphic_change": 2,
+    "to_wide_or_ots": 2,
+    "to_listener_reaction+graphic_change": 2,
+    "from_wide_or_ots+graphic_change": 1,
+    "speaker_same_camera(punch/jump)": 1
+   },
+   "HOST": {
+    "speaker_angle_change": 39,
+    "to_listener_reaction": 15,
+    "back_to_speaker": 13,
+    "back_to_speaker+graphic_change": 2,
+    "to_listener_reaction+graphic_change": 1,
+    "within_graphic": 1,
+    "graphic_out": 1,
+    "other:TRANSITION->STUDIO_PLAIN": 1,
+    "from_wide_or_ots": 1,
+    "speaker_angle_change+graphic_change": 1
+   }
+  },
+  "listener_reactions_per_min": 0.45,
+  "gap_to_next_reaction_p25_p50_p75": [
+   7.96,
+   17.69,
+   32.64
+  ],
+  "turns_without_any_reaction": 70
+ },
+ "review_sync": {
+  "": 79
+ },
+ "elements_all_segments": {
+  "progress_bar": 47,
+  "fact_box": 46,
+  "kinetic_caption": 42,
+  "other:held_card": 32,
+  "chart": 29,
+  "other:held_printout": 24,
+  "other:small_subtitle": 19,
+  "prop_insert": 19,
+  "logo": 14,
+  "other:3d_animation": 10,
+  "photo": 10,
+  "blur_fx": 7,
+  "url_cta": 7,
+  "title_card": 4,
+  "other:panel_slide_in": 4,
+  "document_page": 3,
+  "other:held_prop": 3,
+  "other:motion_graphic": 2,
+  "name_title": 2,
+  "keyword_label": 2,
+  "other:panel_slide_out": 2,
+  "product_ui": 2,
+  "other:qr_code": 2,
+  "glitch_fx": 1,
+  "social_post": 1,
+  "other:flow_diagram": 1,
+  "end_card": 1
+ }
+}

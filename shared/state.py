@@ -20,7 +20,17 @@ def _get_conn() -> sqlite3.Connection:
     if _conn is None:
         db_path = get_db_path()
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        _conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        # cached_statements=0 —— 這條連線整個 process 共用（check_same_thread=False），
+        # 而 Python 的 sqlite3 會依 SQL 字串快取預備好的 statement。兩個執行緒同時執行
+        # 同一句 SQL（例如 get_book 的 SELECT）會拿到「同一個」statement，bind／step／
+        # 讀欄位互相穿插：查得到的列變成查不到、欄位讀成 None、或丟 InterfaceError
+        # ("bad parameter or other API misuse")。SQLite 的 serialized 模式
+        # （sqlite3.threadsafety == 3）保護的是單一 C API 呼叫，不是一個 statement 從
+        # bind 到讀完的整段使用。關掉快取後每次 execute 各自 prepare，執行緒之間就沒有
+        # 共用的 statement。代價是每次查詢多一次 prepare：單執行緒實測每次約多 2–3 微秒。
+        # 事件迴圈之外確實有別的執行緒在用這條連線：同步的路由函式、asyncio.to_thread、
+        # BackgroundTasks 都跑在執行緒池。回歸測試：tests/shared/test_state_thread_safety.py。
+        _conn = sqlite3.connect(str(db_path), check_same_thread=False, cached_statements=0)
         _conn.row_factory = sqlite3.Row
         _conn.execute("PRAGMA journal_mode=WAL")
         _conn.execute("PRAGMA synchronous=NORMAL")
@@ -603,6 +613,18 @@ def _init_tables(conn: sqlite3.Connection) -> None:
             batch_spend_usd             REAL NOT NULL DEFAULT 0,
             batch_cap_usd               REAL,
             batch_switched_at           TEXT
+        );
+
+        -- 發布排程的預定時間（修修 2026-12-21：排時間搬進 /bridge/publish）。
+        -- 還沒有成品紀錄的內容（短片還沒選段、圖卡、FB 貼文、MP3）先在這裡記一個時間；
+        -- 有了 Release 之後以 release_targets.publish_at 為準。
+        -- Canonical DDL: migrations/022_publish_plans.sql。
+        CREATE TABLE IF NOT EXISTS publish_plans (
+            episode    TEXT NOT NULL,
+            piece      TEXT NOT NULL,
+            planned_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (episode, piece)
         );
     """)
 

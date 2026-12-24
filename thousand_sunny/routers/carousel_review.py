@@ -8,19 +8,23 @@ import json
 import mimetypes
 import os
 import re
+import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
+from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Cookie, Form, HTTPException, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from PIL import Image
 from pydantic import ValidationError
 from starlette.requests import Request
 
 from agents.brook.podcast_carousel_autorun import is_autorunnable
-from agents.brook.podcast_carousel_render import _digest_files
+from agents.brook.podcast_carousel_render import _digest_files, with_current_layout
 from scripts.podcast_carousel_correction_job import (
     CorrectionJobTransitionError,
     correction_job_path,
@@ -32,15 +36,13 @@ from scripts.podcast_carousel_publish_job import (
     PublishJobTransitionError,
     create_or_get_publish_job,
     list_publish_jobs,
-    load_publish_job,
-    publish_job_path,
     publish_release_lock,
-    published_publish_platforms,
-    republish_required_platforms,
-    supersede_queued_publish_job,
-    unfinished_publish_platforms,
 )
+from shared import comment_dm
+from shared.carousel_caption import INSTAGRAM_MAX, latest_caption, tidy
+from shared.comment_keyword import comment_keyword
 from shared.log import get_logger
+from shared.publish_plan import get_plans, set_plan
 from shared.schemas.carousel_publish import (
     CarouselPublishAsset,
     CarouselPublishJobV1,
@@ -48,7 +50,9 @@ from shared.schemas.carousel_publish import (
 )
 from shared.schemas.podcast_carousel import (
     CAROUSEL_ASSET_FIELDS,
+    CAROUSEL_CANVAS,
     CAROUSEL_DISPLAY_COPY_FIELDS,
+    CAROUSEL_PARAGRAPH_FIELDS,
     CAROUSEL_TEXT_LAYOUT_REGIONS,
     CAROUSEL_TEXT_SAFE_RECTS,
     CarouselCopyEdit,
@@ -64,7 +68,12 @@ from shared.schemas.podcast_carousel import (
     PodcastCarouselCopySpecV1,
     receipt_for,
 )
+from thousand_sunny import acceptance, comment_dm_view, episode_deliverables, publish_time
+from thousand_sunny import fb_post_publish as fbp
+from thousand_sunny import ig_cards_publish as igp
 from thousand_sunny.auth import WEB_SECRET, check_auth
+from thousand_sunny.episode_bar import build as build_episode_bar
+from thousand_sunny.episode_bar import here_of
 
 page_router = APIRouter(prefix="/bridge/ig-cards", tags=["bridge-ig-cards"])
 _templates = Jinja2Templates(
@@ -84,6 +93,8 @@ def _autorun_enabled() -> bool:
     **認領**走、再因為找不到 Chrome 而標成 `failed`——比原本的行為更糟，因為
     那張單本來還可以留在 `queued` 等真的執行者來接。fail closed。
     """
+    if acceptance.blocks("carousel_edit"):
+        return False
     return os.environ.get("NAKAMA_CAROUSEL_AUTORUN", "0").strip().lower() in {
         "1",
         "true",
@@ -100,22 +111,14 @@ _ROLE_LABELS = {
 }
 _MAX_FEEDBACK = 1200
 _MAX_CAPTION = 5000
-_INSTAGRAM_MAX_CAPTION = 2200
-_PUBLISH_STATUS_LABELS = {
-    "queued": "等待執行者認領",
-    "claimed": "執行者已認領",
-    "in_progress": "發布進行中",
-    "completed": "發布已完成",
-    "failed": "發布未完成，可重試",
-    "superseded": "發布核准已撤回",
-}
-# 認領指令原本把 executor_id 留成 `<agent-id>` 佔位符，複製過去還要自己想一個
-# 換掉——那一步正好抵銷掉一鍵複製。`executor_id` 只是「誰認領的」這筆紀錄
-# （free-form 字串，`shared/schemas/carousel_publish.py:71`），所以沿用
-# `thousand-sunny-autorun` 的命名慣例給固定值，複製完就能直接跑。
-_EXECUTOR_IDS = {
-    "codex": "codex-desktop",
-    "claude_code": "claude-code-desktop",
+PLAN_KEY = "carousel"  # 發布排程上這一列的 key
+ACCEPTANCE_REASON = "這是驗收站，不會真的發出去。"
+_REVIEW_PUBLISH_LABELS = {
+    igp.NEW: "還沒發布",
+    igp.RUNNING: "發布中",
+    igp.DONE: "已發布",
+    igp.FAILED: "沒有發出去",
+    igp.UNSURE: "不確定有沒有發出去",
 }
 _JOB_STATUS_LABELS = {
     "queued": "等待 agent 認領",
@@ -138,6 +141,8 @@ def _shosho_asset_version() -> str:
         "bridge-pages.css",
         "carousel-review.css",
         "carousel-publish.css",
+        "publish-time.css",
+        "comment-dm.css",
         "carousel-preview-bridge.js",
     ):
         asset = static_dir / name
@@ -238,6 +243,11 @@ def _read_verified_bytes(
 
 
 @lru_cache(maxsize=64)
+def _image_size(path: str) -> tuple[int, int]:
+    with Image.open(path) as image:
+        return image.size
+
+
 def _verified_snapshot_receipts(
     template_root_value: str,
     expected_sha256: str,
@@ -397,70 +407,36 @@ def _require_approved_revision(
     return approval
 
 
-def _publish_capabilities(
-    publish_compatibility: str, asset_count: int
-) -> list[CarouselPublishTarget]:
-    required_meta_settings = (
-        "META_GRAPH_API_VERSION",
-        "META_PAGE_ID",
-        "META_IG_USER_ID",
-        "META_PAGE_ACCESS_TOKEN",
-        "META_MEDIA_R2_ACCOUNT_ID",
-        "META_MEDIA_R2_ACCESS_KEY_ID",
-        "META_MEDIA_R2_SECRET_ACCESS_KEY",
-        "META_MEDIA_R2_BUCKET",
-    )
-    missing_meta_settings = [
-        name for name in required_meta_settings if not os.environ.get(name, "").strip()
-    ]
-    meta_configured = publish_compatibility == "api_compatible" and not missing_meta_settings
-    meta_strategy = "meta_api" if meta_configured else "agent_browser"
-    meta_state = "configured" if meta_configured else "agent_browser_required"
-    meta_capability = "meta_api" if meta_configured else "browser_session"
-    if publish_compatibility == "manual_only":
-        meta_note = "這組輪播需使用已登入的瀏覽器發布；即使已設定 Meta 發布連線，也不能改走 API。"
-    else:
-        meta_note = (
-            "已設定 Meta 發布連線；認領的 agent 必須具備對應發布權限。"
-            if meta_configured
-            else (
-                "Meta API 尚未完整設定（缺少："
-                + "、".join(missing_meta_settings)
-                + "）；請使用已登入該平台的瀏覽器工作階段。"
-            )
-        )
-    youtube_eligible = asset_count <= 10
-    youtube_reason = (
-        None if youtube_eligible else "YouTube Community 最多接受 10 張圖片；這組輪播已超過上限。"
-    )
+_META_SETTINGS = (
+    "META_GRAPH_API_VERSION",
+    "META_PAGE_ID",
+    "META_IG_USER_ID",
+    "META_PAGE_ACCESS_TOKEN",
+    "META_MEDIA_R2_ACCOUNT_ID",
+    "META_MEDIA_R2_ACCESS_KEY_ID",
+    "META_MEDIA_R2_SECRET_ACCESS_KEY",
+    "META_MEDIA_R2_BUCKET",
+)
+
+
+def _cannot_send(manifest: CarouselReviewManifestV1) -> str:
+    """這組圖卡能不能從這裡發；能發回空字串，不能發回原因（直接給他看）。"""
+    if manifest.publish_compatibility != "api_compatible":
+        return "這組圖卡的張數或格式 Meta 不收，要自己貼。"
+    missing = [name for name in _META_SETTINGS if not os.environ.get(name, "").strip()]
+    return f"這台的 Meta 發布設定不齊，少了 {'、'.join(missing)}。" if missing else ""
+
+
+def _publish_targets(platforms: list[str]) -> list[CarouselPublishTarget]:
     return [
         CarouselPublishTarget(
-            platform="instagram",
-            strategy=meta_strategy,
-            configuration_state=meta_state,
-            required_executor_capabilities=[meta_capability],
-            note=meta_note,
-        ),
-        CarouselPublishTarget(
-            platform="facebook_page",
-            strategy=meta_strategy,
-            configuration_state=meta_state,
-            required_executor_capabilities=[meta_capability],
-            note=meta_note,
-        ),
-        CarouselPublishTarget(
-            platform="youtube_community",
-            strategy="agent_browser_manual",
-            configuration_state="manual_only",
-            required_executor_capabilities=["browser_session"],
-            note=(
-                youtube_reason
-                or "YouTube Community 沒有可用的自動發布端點；"
-                "請使用已登入的瀏覽器，並在送出前人工確認。"
-            ),
-            eligible=youtube_eligible,
-            ineligibility_reason=youtube_reason,
-        ),
+            platform=platform,
+            strategy="meta_api",
+            configuration_state="configured",
+            required_executor_capabilities=["meta_api"],
+            note="由 Bridge 透過 Meta API 發布。",
+        )
+        for platform in platforms
     ]
 
 
@@ -473,40 +449,6 @@ def _publish_assets(manifest: CarouselReviewManifestV1) -> list[CarouselPublishA
         )
         for page in manifest.pages
     ]
-
-
-def _publish_job_payload(
-    episode_slug: str,
-    package_root: Path,
-    job: CarouselPublishJobV1,
-) -> dict:
-    unfinished = set(unfinished_publish_platforms(job))
-    capabilities = sorted(
-        {
-            capability
-            for target in job.targets
-            if target.platform in unfinished
-            for capability in target.required_executor_capabilities
-        }
-    )
-    job_file = publish_job_path(package_root, job.job_id)
-
-    def claim_command(executor: str) -> str:
-        capability_args = "".join(f" --capability {capability}" for capability in capabilities)
-        return (
-            "python scripts/podcast_carousel_publish_job.py claim "
-            f'"{job_file}" --executor {executor} '
-            f"--executor-id {_EXECUTOR_IDS[executor]}{capability_args}"
-        )
-
-    return {
-        **job.model_dump(mode="json"),
-        "status_url": f"/bridge/ig-cards/{episode_slug}/publish/jobs/{job.job_id}",
-        "claim_commands": {
-            "codex": claim_command("codex"),
-            "claude_code": claim_command("claude_code"),
-        },
-    }
 
 
 def _matching_publish_jobs(
@@ -522,41 +464,36 @@ def _matching_publish_jobs(
     ]
 
 
-def _published_platforms(jobs: list[CarouselPublishJobV1]) -> list[str]:
-    return sorted({platform for job in jobs for platform in published_publish_platforms(job)})
-
-
-def _validated_publish_request(form, manifest: CarouselReviewManifestV1):
-    caption = str(form.get("caption", "")).strip()
+def _publish_error(caption: str, platforms: list[str]) -> str:
+    if not platforms:
+        return "還沒選要發到哪裡。"
     if not caption:
-        raise HTTPException(status_code=400, detail="publish caption is required")
+        return "文案是空的。"
+    if "instagram" in platforms and len(caption) > INSTAGRAM_MAX:
+        return f"Instagram 的文案最多 2,200 字，現在是 {len(caption):,} 字。"
     if len(caption) > _MAX_CAPTION:
-        raise HTTPException(status_code=400, detail="publish caption is too long")
-    requested = [str(value) for value in form.getlist("platforms")]
-    if not requested:
-        raise HTTPException(status_code=400, detail="select at least one publish platform")
-    if len(requested) != len(set(requested)):
-        raise HTTPException(status_code=400, detail="publish platforms must be unique")
-    if "instagram" in requested and len(caption) > _INSTAGRAM_MAX_CAPTION:
-        raise HTTPException(
-            status_code=400,
-            detail="Instagram caption cannot exceed 2,200 characters",
-        )
-    capability_by_platform = {
-        item.platform: item
-        for item in _publish_capabilities(manifest.publish_compatibility, len(manifest.pages))
-    }
-    unknown = sorted(set(requested) - set(capability_by_platform))
-    if unknown:
-        raise HTTPException(status_code=400, detail=f"unsupported publish platform: {unknown[0]}")
-    targets = [capability_by_platform[platform] for platform in requested]
-    ineligible = next((target for target in targets if not target.eligible), None)
-    if ineligible is not None:
-        raise HTTPException(
-            status_code=400,
-            detail=ineligible.ineligibility_reason or "publish platform is not eligible",
-        )
-    return caption, targets
+        return f"文案最多 5,000 字，現在是 {len(caption):,} 字。"
+    return ""
+
+
+def _publishing(
+    package_root: Path, manifest: CarouselReviewManifestV1, manifest_sha256: str
+) -> igp.View:
+    """這一版圖卡的發布狀態；「發過了沒」看整集，換過版本也算發過。"""
+    now = igp.view(_matching_publish_jobs(package_root, manifest, manifest_sha256))
+    return replace(now, published=igp.published_on(list_publish_jobs(package_root)))
+
+
+def _withdraw_publish(episode_slug: str, package_root: Path, jobs, reason: str) -> None:
+    """圖卡要改：正在發就擋下來；排定的作廢，時間留在發布頁那一格，重新核准後不用再選。"""
+    now = igp.view(jobs)
+    if now.state == igp.UNSURE:
+        raise HTTPException(status_code=409, detail="先到發布頁確認上次有沒有發出去，再改圖卡。")
+    if now.state == igp.RUNNING:
+        raise HTTPException(status_code=409, detail="圖卡正在發布，等它發完再改。")
+    igp.withdraw_queued(package_root, jobs, reason)
+    if now.state == igp.SCHEDULED:
+        set_plan(episode_slug, PLAN_KEY, now.at)
 
 
 def _context(episode_slug: str) -> dict:
@@ -572,7 +509,7 @@ def _context(episode_slug: str) -> dict:
     ]
     latest = matching[-1] if matching else None
     matching_publish_jobs = _matching_publish_jobs(package_root, manifest, manifest_sha256)
-    latest_publish_job = matching_publish_jobs[-1] if matching_publish_jobs else None
+    publishing = igp.view(matching_publish_jobs)
     latest_by_id = {page.page_id: page for page in latest.pages} if latest else {}
     rows = []
     for page in manifest.pages:
@@ -637,11 +574,11 @@ def _context(episode_slug: str) -> dict:
         ],
         "decision_count": len(matching),
         "approved": bool(latest and latest.decision == "approved"),
-        "latest_publish_job": latest_publish_job,
-        "latest_publish_status_label": (
-            _PUBLISH_STATUS_LABELS[latest_publish_job.status]
-            if latest_publish_job
-            else "尚未建立發布工作"
+        "publishing": publishing,
+        "publishing_label": (
+            f"{publish_time.stamp(publishing.at)} 發布"
+            if publishing.state == igp.SCHEDULED
+            else _REVIEW_PUBLISH_LABELS[publishing.state]
         ),
         "publish_url": f"/bridge/ig-cards/{episode_slug}/publish",
         # 金句刻意沒有 schema default（A/B 兩版算圖預設不同，寫死一組必然對其中
@@ -651,12 +588,17 @@ def _context(episode_slug: str) -> dict:
             if spec.layout_overrides.quote is not None
             else None
         ),
+        # 這一版的圖是舊尺寸（正方形）：一送出整組都會重出成現在的尺寸
+        "old_canvas": any(
+            _image_size(page.image.path) != CAROUSEL_CANVAS for page in manifest.pages
+        ),
         "cover_layout": (spec.layout_overrides.cover or CoverLayoutOverride()).model_dump(
             mode="json"
         ),
         "text_layout_overrides": [
             item.model_dump(mode="json") for item in spec.layout_overrides.text_regions
         ],
+        "paragraph_fields": CAROUSEL_PARAGRAPH_FIELDS,
         "text_layout_registry": {
             role: list(regions) for role, regions in CAROUSEL_TEXT_LAYOUT_REGIONS.items()
         },
@@ -679,171 +621,288 @@ async def carousel_review_board(
         return RedirectResponse(f"/login?next=/bridge/ig-cards/{episode_slug}", status_code=302)
     context = _context(episode_slug)
     context["saved"] = saved
+    context["ebar"] = build_episode_bar(episode_slug, here_of(request))
+    context["comment_dm"] = comment_dm_view.for_episode(_episode_dir(episode_slug))
     return _templates.TemplateResponse(request, "carousel_review.html", context)
 
 
-@page_router.get("/{episode_slug}/publish", response_class=HTMLResponse)
-async def carousel_publish_board(
+def _fb_post_note(episode_dir: Path) -> str:
+    """這一集的 FB 貼文已經發過或排好了：同一集不要不小心發成兩則。"""
+    marks = episode_deliverables.read_marks(episode_dir)
+    if "fb_post" in marks:
+        when = publish_time.stamp(publish_time.from_iso(marks["fb_post"]))
+        return f"這一集的 FB 貼文 {when} 已經發過"
+    job = fbp.state(episode_dir)
+    if (job or {}).get("status") == fbp.SCHEDULED:
+        return f"這一集的 FB 貼文排在 {publish_time.stamp(fbp.scheduled_at(job))}"
+    return ""
+
+
+def _render_publish(
     request: Request,
     episode_slug: str,
-    nakama_auth: str | None = Cookie(None),
-):
-    """Render the explicit Stage 6 hand-off after Review Gate approval."""
-
-    if not check_auth(nakama_auth):
-        return RedirectResponse(
-            f"/login?next=/bridge/ig-cards/{episode_slug}/publish",
-            status_code=302,
-        )
-    package_root, manifest, manifest_sha256 = _load_manifest(episode_slug)
-    approval = _require_approved_revision(package_root, manifest, manifest_sha256)
-    matching_jobs = _matching_publish_jobs(package_root, manifest, manifest_sha256)
-    latest_job = matching_jobs[-1] if matching_jobs else None
-    capabilities = _publish_capabilities(manifest.publish_compatibility, len(manifest.pages))
-    republish_required = (
-        republish_required_platforms(
-            package_root=package_root,
-            source_revision=manifest.revision,
-            source_manifest_sha256=manifest_sha256,
-            source_publish_compatibility=manifest.publish_compatibility,
-            caption=latest_job.caption,
-            targets=latest_job.targets,
-        )
-        if latest_job is not None
-        else []
-    )
-    return _templates.TemplateResponse(
-        request,
-        "carousel_publish.html",
-        {
-            "episode_slug": episode_slug,
-            "manifest": manifest,
-            "manifest_sha256": manifest_sha256,
-            "approval": approval,
-            "capabilities": capabilities,
-            "latest_job": latest_job,
-            "republish_required_platforms": republish_required,
-            "latest_job_payload": (
-                _publish_job_payload(episode_slug, package_root, latest_job) if latest_job else None
-            ),
-            "asset_version": _SHOSHO_ASSET_VERSION,
-        },
-    )
-
-
-@page_router.post("/{episode_slug}/publish/preflight")
-async def carousel_publish_preflight(
-    request: Request,
-    episode_slug: str,
-    nakama_auth: str | None = Cookie(None),
-):
-    """Revalidate the exact Stage 6 request immediately before submission."""
-
-    if not check_auth(nakama_auth):
-        raise HTTPException(status_code=401, detail="authentication required")
-    form = await request.form()
-    package_root = _episode_dir(episode_slug) / "ig-carousel"
-    with publish_release_lock(package_root):
-        package_root, manifest, manifest_sha256 = _load_manifest(episode_slug)
-        _assert_current_manifest(form, manifest_sha256)
-        _require_approved_revision(package_root, manifest, manifest_sha256)
-        caption, targets = _validated_publish_request(form, manifest)
-        required = republish_required_platforms(
-            package_root=package_root,
-            source_revision=manifest.revision,
-            source_manifest_sha256=manifest_sha256,
-            source_publish_compatibility=manifest.publish_compatibility,
-            caption=caption,
-            targets=targets,
-        )
-    return {
-        "source_revision": manifest.revision,
-        "source_manifest_sha256": manifest_sha256,
-        "republish_required_platforms": required,
-    }
-
-
-@page_router.get("/{episode_slug}/publish/context")
-async def carousel_publish_context(
-    episode_slug: str,
-    nakama_auth: str | None = Cookie(None),
-):
-    """Return fresh release context for client-side republish revalidation."""
-
-    if not check_auth(nakama_auth):
-        raise HTTPException(status_code=401, detail="authentication required")
+    *,
+    error: str = "",
+    typed: Optional[dict] = None,
+    again: bool = False,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """``typed``：送出沒成功時，他剛剛填的文案、平台、時間，原樣放回去。"""
     package_root, manifest, manifest_sha256 = _load_manifest(episode_slug)
     _require_approved_revision(package_root, manifest, manifest_sha256)
-    matching_jobs = _matching_publish_jobs(package_root, manifest, manifest_sha256)
-    latest_job = matching_jobs[-1] if matching_jobs else None
+    episode_dir = package_root.parent
+    now = _publishing(package_root, manifest, manifest_sha256)
+    if again and now.state == igp.DONE:
+        now = replace(now, state=igp.NEW, at=None)
+    fb_note = _fb_post_note(episode_dir)
+    if typed is None:
+        # 平常只勾 Instagram；FB 粉專有自己的貼文，已經發過就不預先勾
+        chosen = [target.platform for target in now.job.targets] if now.job else ["instagram"]
+        chosen = [p for p in chosen if p not in now.published]
+        if fb_note:
+            chosen = [p for p in chosen if p != "facebook_page"]
+        planned = get_plans(episode_slug).get((episode_slug, PLAN_KEY))
+        upcoming = planned if planned and planned > datetime.now(UTC) else None
+        typed = {
+            "caption": tidy(now.job.caption) if now.job else latest_caption(package_root),
+            "platforms": chosen,
+            "at": publish_time.to_input(upcoming),
+        }
+    platforms = [
+        {
+            "key": key,
+            "label": label,
+            "checked": key in typed["platforms"],
+            "note": fb_note if key == "facebook_page" and key not in now.published else "",
+            "url": now.published[key].permalink if key in now.published else None,
+            "published": publish_time.stamp(now.published[key].completed_at)
+            if key in now.published
+            else "",
+        }
+        for key, label in igp.PLATFORMS
+    ]
+    context = {
+        "episode_slug": episode_slug,
+        "ebar": build_episode_bar(episode_slug, here_of(request)),
+        "pages": manifest.pages,
+        "manifest_sha256": manifest_sha256,
+        "now": now,
+        "when": publish_time.stamp(now.at),
+        "when_input": publish_time.to_input(now.at),
+        "platforms": platforms,
+        "typed": typed,
+        "error": error,
+        "blocked": _cannot_send(manifest),
+        "comment_dm": comment_dm_view.for_episode(episode_dir),
+        "dm": comment_dm.note(episode_dir, comment_keyword(typed["caption"]) or ""),
+        "instagram_max": INSTAGRAM_MAX,
+        "asset_version": _SHOSHO_ASSET_VERSION,
+    }
+    return _templates.TemplateResponse(
+        request, "carousel_publish.html", context, status_code=status_code
+    )
+
+
+def _publish_login(episode_slug: str) -> RedirectResponse:
+    return RedirectResponse(f"/login?next=/bridge/ig-cards/{episode_slug}/publish", status_code=302)
+
+
+@page_router.get("/{episode_slug}/publish", response_class=HTMLResponse)
+def carousel_publish_page(
+    request: Request,
+    episode_slug: str,
+    again: int = 0,
+    nakama_auth: str | None = Cookie(None),
+):
+    if not check_auth(nakama_auth):
+        return _publish_login(episode_slug)
+    return _render_publish(request, episode_slug, again=bool(again))
+
+
+_ACCOUNT_TTL = 600.0
+_account_cache: dict[str, object] = {}
+
+
+def _fetch_accounts() -> dict[str, str]:
+    """問 Meta 這組設定會發到哪個帳號（只讀）。token 失效、連不上在這裡就會知道。"""
+    from agents.usopp.meta_graph import MetaGraphClient, MetaGraphConfig
+    from scripts.publish_dispatch import UrllibMetaTransport
+
+    config = MetaGraphConfig.from_env()
+    client = MetaGraphClient(config, UrllibMetaTransport(config, timeout_seconds=10))
+    page = client._request("GET", config.page_id, params={"fields": "name"})
+    ig = client._request("GET", config.ig_user_id, params={"fields": "username"})
     return {
-        "source_revision": manifest.revision,
-        "source_manifest_sha256": manifest_sha256,
-        "published_platforms": _published_platforms(matching_jobs),
-        "latest_job": (
-            _publish_job_payload(episode_slug, package_root, latest_job) if latest_job else None
-        ),
+        "instagram": str(ig.get("username") or ""),
+        "facebook_page": str(page.get("name") or ""),
     }
 
 
-@page_router.post("/{episode_slug}/publish/jobs")
-async def carousel_publish_create_job(
-    request: Request,
-    response: Response,
-    episode_slug: str,
-    nakama_auth: str | None = Cookie(None),
-):
-    """Create a local Stage 6 job; this endpoint never publishes externally."""
-
+@page_router.get("/{episode_slug}/publish/accounts")
+def carousel_publish_accounts(episode_slug: str, nakama_auth: str | None = Cookie(None)):
+    """確認視窗：會發到哪個帳號。``reason`` 有字就是現在不能發。"""
     if not check_auth(nakama_auth):
         raise HTTPException(status_code=401, detail="authentication required")
-    form = await request.form()
-    allow_republish = str(form.get("confirm_republish", "")).lower() == "true"
+    if acceptance.blocks("carousel_post"):
+        return {"reason": ACCEPTANCE_REASON, "accounts": {}}
+    now = time.monotonic()
+    if not _account_cache or now - float(_account_cache["at"]) > _ACCOUNT_TTL:  # type: ignore[arg-type]
+        try:
+            _account_cache.update(at=now, accounts=_fetch_accounts())
+        except Exception as error:  # noqa: BLE001 — 設定不齊、token 失效、斷線，都直接講
+            logger.exception("meta account lookup failed")
+            return {"reason": f"連不上 Meta：{str(error)[:200]}", "accounts": {}}
+    return {"reason": "", "accounts": _account_cache["accounts"]}
+
+
+@page_router.get("/{episode_slug}/publish/state")
+def carousel_publish_state(episode_slug: str, nakama_auth: str | None = Cookie(None)):
+    if not check_auth(nakama_auth):
+        raise HTTPException(status_code=401, detail="authentication required")
+    now = igp.view(_matching_publish_jobs(*_load_manifest(episode_slug)))
+    return {"state": now.state, "step": now.step}
+
+
+def _submit_publish(
+    episode_slug: str,
+    *,
+    manifest_sha: str,
+    caption: str,
+    platforms: list[str],
+    at: Optional[datetime],
+    republish: bool,
+) -> None:
+    """存下這次要發的東西，然後排定（``at``）或馬上送出。不能發丟 ValueError。"""
+    if at is not None and at <= datetime.now(UTC):
+        raise igp.NotReady("這個時間已經過了；要馬上發就按「現在發布」。")
     package_root = _episode_dir(episode_slug) / "ig-carousel"
+    _, manifest, manifest_sha256 = _load_manifest(episode_slug)
+    igp.close_interrupted(
+        package_root, _matching_publish_jobs(package_root, manifest, manifest_sha256)
+    )
     with publish_release_lock(package_root):
         package_root, manifest, manifest_sha256 = _load_manifest(episode_slug)
-        _assert_current_manifest(form, manifest_sha256)
+        if manifest_sha != manifest_sha256:
+            raise igp.NotReady("圖卡剛剛出了新的一版，重新整理看過再發。")
         approval = _require_approved_revision(package_root, manifest, manifest_sha256)
-        caption, targets = _validated_publish_request(form, manifest)
-        try:
-            job, created = create_or_get_publish_job(
-                package_root=package_root,
-                episode_id=manifest.episode_id,
-                source_revision=manifest.revision,
-                source_manifest_sha256=manifest_sha256,
-                source_publish_compatibility=manifest.publish_compatibility,
-                approval_revision_number=approval.revision_number,
-                approved_at=approval.created_at,
-                caption=caption,
-                assets=_publish_assets(manifest),
-                targets=targets,
-                allow_republish=allow_republish,
-            )
-        except PublishJobTransitionError as error:
-            raise HTTPException(status_code=409, detail=str(error)) from error
-    response.status_code = 201 if created else 200
-    return {
-        **_publish_job_payload(episode_slug, package_root, job),
-        "idempotent": not created,
-    }
+        if reason := _cannot_send(manifest):
+            raise igp.NotReady(reason)
+        jobs = _matching_publish_jobs(package_root, manifest, manifest_sha256)
+        now = _publishing(package_root, manifest, manifest_sha256)
+        if now.state in {igp.SCHEDULED, igp.RUNNING, igp.UNSURE}:
+            raise igp.NotReady("這組圖卡已經排定或正在發布，重新整理看一下。")
+        repeated = [igp.LABELS[p] for p in platforms if p in now.published]
+        if repeated and not republish:
+            raise igp.NotReady(f"{'、'.join(repeated)} 已經發過了，沒有再發一次。")
+        request = {
+            "package_root": package_root,
+            "episode_id": manifest.episode_id,
+            "source_revision": manifest.revision,
+            "source_manifest_sha256": manifest_sha256,
+            "source_publish_compatibility": manifest.publish_compatibility,
+            "approval_revision_number": approval.revision_number,
+            "approved_at": approval.created_at,
+            "caption": caption,
+            "assets": _publish_assets(manifest),
+            "targets": _publish_targets(platforms),
+            "allow_republish": republish,
+        }
+        # 還沒發的舊工作（換過文案或平台）先作廢，再存這一次的
+        igp.withdraw_queued(package_root, jobs, "換成新的發布內容")
+        job, _created = create_or_get_publish_job(**request)
+    if at is not None:
+        igp.set_time(package_root, job, at)
+    else:
+        igp.launch(package_root, job)
+    set_plan(episode_slug, PLAN_KEY, None)  # 時間記在發布工作上了，不留第二個
 
 
-@page_router.get(
-    "/{episode_slug}/publish/jobs/{job_id}",
-    response_model=CarouselPublishJobV1,
-)
-async def carousel_publish_job_status(
+@page_router.post("/{episode_slug}/publish")
+def carousel_publish_submit(
+    request: Request,
     episode_slug: str,
-    job_id: str,
+    manifest_sha256: str = Form(""),
+    caption: str = Form(""),
+    platforms: list[str] = Form([]),
+    op: str = Form("now"),
+    at: str = Form(""),
+    confirm_republish: str = Form(""),
     nakama_auth: str | None = Cookie(None),
 ):
     if not check_auth(nakama_auth):
-        raise HTTPException(status_code=401, detail="authentication required")
-    package_root = _episode_dir(episode_slug) / "ig-carousel"
+        return _publish_login(episode_slug)
+    text = tidy(caption)
+    chosen = [p for p, _ in igp.PLATFORMS if p in platforms]
+    error = ACCEPTANCE_REASON if acceptance.blocks("carousel_post") else ""
+    error = error or _publish_error(text, chosen)
+    if not error:
+        try:
+            _submit_publish(
+                episode_slug,
+                manifest_sha=manifest_sha256,
+                caption=text,
+                platforms=chosen,
+                at=publish_time.parse_local(at) if op == "schedule" else None,
+                republish=confirm_republish == "true",
+            )
+        except (ValueError, PublishJobTransitionError) as failed:
+            error = str(failed)
+        except OSError:
+            logger.exception("carousel publish write failed: %s", episode_slug)
+            error = "沒有發出去——集數資料夾現在寫不了。"
+    if error:
+        typed = {"caption": text, "platforms": chosen, "at": at}
+        return _render_publish(request, episode_slug, error=error, typed=typed, status_code=409)
+    return RedirectResponse(f"/bridge/ig-cards/{quote(episode_slug)}/publish", status_code=303)
+
+
+@page_router.post("/{episode_slug}/publish/time")
+def carousel_publish_time(
+    request: Request,
+    episode_slug: str,
+    op: str = Form(""),
+    at: str = Form(""),
+    platform: str = Form(""),
+    url: str = Form(""),
+    nakama_auth: str | None = Cookie(None),
+):
+    """改時間（``set``）、取消排定（``clear``）、他確認過上次有發（``posted``）或沒有（``lost``）。"""
+    if not check_auth(nakama_auth):
+        return _publish_login(episode_slug)
     try:
-        return load_publish_job(publish_job_path(package_root, job_id))
-    except (FileNotFoundError, OSError, ValueError, ValidationError) as error:
-        raise HTTPException(status_code=404, detail="publish job not found") from error
+        change_schedule(episode_slug, op, at, platform=platform, url=url)
+    except (ValueError, PublishJobTransitionError) as error:
+        return _render_publish(request, episode_slug, error=str(error), status_code=409)
+    return RedirectResponse(f"/bridge/ig-cards/{quote(episode_slug)}/publish", status_code=303)
+
+
+def change_schedule(
+    episode_slug: str, op: str, at: str, *, platform: str = "", url: str = ""
+) -> None:
+    """排程頁改 IG 圖卡這一列的時間也走這裡。做不到丟 ValueError，訊息直接給他看。"""
+    if acceptance.blocks("carousel_post"):
+        raise ValueError(ACCEPTANCE_REASON)
+    package_root, manifest, manifest_sha256 = _load_manifest(episode_slug)
+    now = _publishing(package_root, manifest, manifest_sha256)
+    if op in {"posted", "lost"}:
+        expected = igp.UNSURE
+    elif op in {"set", "clear"}:
+        expected = igp.SCHEDULED
+    else:
+        raise ValueError("不認得這個動作。")
+    if now.state != expected or now.job is None:
+        raise ValueError("這組圖卡的狀態變了，重新整理看一下。")
+    if op == "set":
+        igp.set_time(package_root, now.job, publish_time.parse_local(at))
+    elif op == "clear":
+        igp.set_time(package_root, now.job, None)
+        set_plan(episode_slug, PLAN_KEY, now.at)  # 取消後時間還留在格子裡，不用重選
+    else:
+        try:
+            link = episode_deliverables.clean_link(url)
+        except ValueError as error:
+            raise ValueError("貼文網址要是 http 或 https 開頭的完整網址。") from error
+        igp.resolve(package_root, now.job, platform, posted=op == "posted", url=link)
 
 
 @page_router.get("/{episode_slug}/media/{page_id}")
@@ -937,6 +996,7 @@ async def carousel_editor_preview(
         f"{_preview_asset_token(episode_slug, manifest.template.sha256, current_sha256)}/"
     )
     source = _BASE_HREF_RE.sub(f'<base href="{base}">', source, count=1)
+    source = with_current_layout(source)
     source = source.replace(
         "</head>",
         f'<script>history.replaceState(null,"",`?page={page_index}`);</script></head>',
@@ -1150,6 +1210,37 @@ def _assert_manifest_sha256(value: str, manifest_sha256: str) -> None:
         )
 
 
+def _typed_breaks_are_paragraphs(
+    payload: CarouselEditorApplyRequest, spec: PodcastCarouselCopySpecV1
+) -> CarouselEditorApplyRequest:
+    """內文打的換行就是分段，存進文字裡。
+
+    2026-12-24 之前編輯器把內文的換行記成版面的 ``lines``（每行到哪裡為止），段落之間不會留空，
+    重做圖卡時也留不住。還開著舊頁面、或草稿是那時存的，送出時在這裡換過來。
+    """
+    saved = {(item.page_id, item.region) for item in spec.layout_overrides.text_regions}
+    copy_edits = {edit.page_id: edit for edit in payload.copy_edits}
+    layouts: list[CarouselTextLayoutEdit] = []
+    for item in payload.text_layout_overrides:
+        if item.region not in CAROUSEL_PARAGRAPH_FIELDS.get(item.role, ()) or not item.values.lines:
+            layouts.append(item)
+            continue
+        edit = copy_edits.get(item.page_id) or CarouselCopyEdit(
+            page_id=item.page_id,
+            role=item.role,
+            artifact_sha256=item.artifact_sha256,
+            fields={item.region: "-"},
+        )
+        fields = {**edit.fields, item.region: "\n".join(item.values.lines)}
+        copy_edits[item.page_id] = edit.model_copy(update={"fields": fields})
+        if (item.page_id, item.region) in saved:
+            values = item.values.model_copy(update={"lines": None})
+            layouts.append(item.model_copy(update={"values": values}))
+    return payload.model_copy(
+        update={"copy_edits": list(copy_edits.values()), "text_layout_overrides": layouts}
+    )
+
+
 def _append_feedback_revision(
     *,
     package_root: Path,
@@ -1202,6 +1293,7 @@ async def carousel_review_apply_edits(
     except (json.JSONDecodeError, TypeError, ValidationError) as error:
         raise HTTPException(status_code=422, detail="invalid structured carousel edits") from error
     _assert_manifest_sha256(payload.manifest_sha256, manifest_sha256)
+    payload = _typed_breaks_are_paragraphs(payload, spec)
 
     feedback_store = _load_feedback(package_root, manifest.episode_id)
     if any(
@@ -1405,26 +1497,12 @@ async def carousel_review_feedback(
                 detail=_active_job_conflict(package_root, manifest, manifest_sha256),
             )
 
-        matching_publish = [
-            publish_job
-            for publish_job in list_publish_jobs(package_root)
-            if publish_job.source_revision == manifest.revision
-            and publish_job.source_manifest_sha256 == manifest_sha256
-        ]
-        if any(
-            publish_job.status in {"claimed", "in_progress"} for publish_job in matching_publish
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="publish job is active; fail it before requesting corrections",
-            )
-        for publish_job in matching_publish:
-            if publish_job.status == "queued":
-                supersede_queued_publish_job(
-                    publish_job_path(package_root, publish_job.job_id),
-                    reason="new correction feedback revoked the release approval",
-                    release_locked=True,
-                )
+        _withdraw_publish(
+            episode_slug,
+            package_root,
+            _matching_publish_jobs(package_root, manifest, manifest_sha256),
+            "new correction feedback revoked the release approval",
+        )
 
         try:
             job = create_queued_job(
@@ -1575,24 +1653,12 @@ async def carousel_review_decide(
             if active_corrections:
                 raise HTTPException(status_code=409, detail="correction job is still active")
         else:
-            matching_publish = [
-                job
-                for job in list_publish_jobs(package_root)
-                if job.source_revision == manifest.revision
-                and job.source_manifest_sha256 == manifest_sha256
-            ]
-            if any(job.status in {"claimed", "in_progress"} for job in matching_publish):
-                raise HTTPException(
-                    status_code=409,
-                    detail="publish job is active; fail it before saving a review draft",
-                )
-            for job in matching_publish:
-                if job.status == "queued":
-                    supersede_queued_publish_job(
-                        publish_job_path(package_root, job.job_id),
-                        reason="new review draft revoked the release approval",
-                        release_locked=True,
-                    )
+            _withdraw_publish(
+                episode_slug,
+                package_root,
+                _matching_publish_jobs(package_root, manifest, manifest_sha256),
+                "new review draft revoked the release approval",
+            )
         _append_feedback_revision(
             package_root=package_root,
             manifest=manifest,

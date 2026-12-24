@@ -279,8 +279,9 @@ def test_short_approval_persists_all_targets_and_74s_facebook_is_ineligible(env,
     assert page.status_code == 200
     assert "Instagram Reels" in page.text
     assert "Facebook Page Reels" in page.text
-    assert "INELIGIBLE" in page.text
-    assert "NOT EXECUTABLE · missing META_GRAPH_API_VERSION" in page.text
+    assert 'data-target-status="ineligible"' in page.text
+    assert "不發" in page.text  # 狀態用中文（修修 2026-12-21 整合時統一用語）
+    assert "這台還不能發，缺設定：META_GRAPH_API_VERSION" in page.text
 
 
 def test_future_short_approval_starts_one_native_only_dispatcher(env, monkeypatch):
@@ -337,9 +338,8 @@ def test_future_short_approval_starts_one_native_only_dispatcher(env, monkeypatc
         "youtube": "approved",
     }
     page = client.get(f"/bridge/publish/{ep.name}/SS59-future")
-    assert "YouTube 與 Facebook 會先上傳並用平台原生排程武裝" in page.text
-    assert "Instagram 會在 Campaign Anchor 到點後由桌面 Due Dispatcher 送出" in page.text
-    assert "不證明內容已公開" in page.text
+    assert "Instagram 到時候由這台電腦發，電腦要開著" in page.text
+    assert "8/25（二）09:00 發" in page.text
 
 
 def test_short_approval_returns_to_exact_calendar_view(env, monkeypatch):
@@ -364,7 +364,7 @@ def test_short_approval_returns_to_exact_calendar_view(env, monkeypatch):
     assert response.headers["location"] == return_to
 
 
-def test_calendar_get_and_campaign_anchor_submit_do_not_dispatch_before_explicit_approval(
+def test_schedule_page_and_setting_a_time_do_not_dispatch_before_explicit_approval(
     env, monkeypatch
 ):
     client, ep = env
@@ -383,23 +383,30 @@ def test_calendar_get_and_campaign_anchor_submit_do_not_dispatch_before_explicit
         lambda *_args, **kwargs: spawned.append(kwargs),
     )
 
-    page = client.get("/bridge/publish/calendar?month=2026-09&episode=all")
+    # 排時間在發布排程頁（修修 2026-12-21：舊的發布月曆拿掉了）：看頁面、排時間都不會投遞
+    page = client.get("/bridge/publish", params={"view": "month", "month": "2026-09"})
     assert page.status_code == 200
     assert spawned == []
 
     anchor = release_store.get_release_campaign_anchor(ep.name, "SS-explicit")
     scheduled = client.post(
-        f"/bridge/publish/calendar/release/{ep.name}/SS-explicit/schedule",
+        "/bridge/publish/time",
         data={
-            "operation": "set",
-            "campaign_anchor_local": "2026-09-08T09:00",
-            "expected_anchor_token": anchor.expected_token,
-            "month": "2026-09",
-            "return_episode": "all",
+            "episode": ep.name,
+            "key": "short:SS-explicit",
+            "kind": "release",
+            "id": "SS-explicit",
+            "token": anchor.expected_token,
+            "at": "2026-09-08T09:00",
+            "op": "set",
         },
+        follow_redirects=False,
     )
     assert scheduled.status_code == 303
     assert spawned == []
+    assert release_store.get_release_campaign_anchor(ep.name, "SS-explicit").expected_token != (
+        anchor.expected_token
+    )
 
     approved = client.post(f"/bridge/publish/{ep.name}/SS-explicit/approve-upload")
     assert approved.status_code == 303
@@ -441,10 +448,6 @@ def test_repeated_short_approval_waiting_for_worker_fails_closed(env, monkeypatc
     )
     assert item.execution_ready is False
     assert item.execution_reason == "已核准；等待 worker 認領或投遞啟動中。"
-
-    refreshed = client.get("/bridge/publish/calendar?month=2026-08&episode=all")
-    assert refreshed.status_code == 200
-    assert "已核准；等待 worker 認領或投遞啟動中。" in refreshed.text
 
 
 @pytest.mark.parametrize(
@@ -513,7 +516,7 @@ def test_short_partial_failure_refresh_and_retry_only_failed_target(env, monkeyp
 
     page = client.get(f"/bridge/publish/{ep.name}/SS59")
     assert page.status_code == 200
-    assert page.text.count("只重試此平台") == 1
+    assert page.text.count("再發一次") == 1
     assert "/retry/instagram_reels" in page.text
     status = client.get(f"/bridge/publish/{ep.name}/SS59/status").json()
     assert {item["platform"]: item["status"] for item in status["targets"]} == {
@@ -651,3 +654,48 @@ def test_thumbnail_response_refuses_to_be_cached_blind(tmp_path, monkeypatch):
 
     src = inspect.getsource(publish_review.publish_thumb)
     assert "no-cache" in src
+
+
+def test_a_reel_missed_while_the_computer_was_off_can_be_sent_from_the_page(env, monkeypatch):
+    """到點時電腦沒開：YouTube、FB 自己公開了，IG 等他按「現在發布」，只發 IG。"""
+    client, ep = env
+    import thousand_sunny.routers.publish_review as pub_module
+    from shared import release_store
+
+    short = ep / "highlights" / "exports" / "SS50-missed.mp4"
+    short.write_bytes(b"short-video")
+    rid = release_store.register_release(
+        ep.name, "SS50-missed", "short", str(short), duration_sec=50, file_bytes=11
+    )
+    for platform, status in (
+        ("youtube", "published"),
+        ("facebook_reels", "published"),
+        ("instagram_reels", "approved"),
+    ):
+        release_store.update_target(
+            release_store.ensure_target(rid, platform),
+            title="短片",
+            description="文案",
+            status=status,
+            publish_at="2026-08-25T09:00:00+08:00",
+        )
+    sent = []
+    monkeypatch.setattr(
+        pub_module, "_spawn_publish_worker", lambda *a, **k: sent.append(k["platform"])
+    )
+    url = f"/bridge/publish/{ep.name}/SS50-missed"
+
+    monkeypatch.setattr(
+        pub_module, "_utc_now", lambda: datetime(2026, 8, 25, 1, 30, tzinfo=timezone.utc)
+    )
+    assert (
+        client.post(f"{url}/retry/instagram_reels").status_code == 409
+    )  # 還在一小時內，等它自己發
+
+    monkeypatch.setattr(
+        pub_module, "_utc_now", lambda: datetime(2026, 8, 25, 5, 0, tzinfo=timezone.utc)
+    )
+    assert "過了時間沒發" in client.get(url).text
+    assert client.post(f"{url}/retry/instagram_reels").status_code == 303
+    assert client.post(f"{url}/retry/youtube").status_code == 409
+    assert sent == ["instagram_reels"]

@@ -186,7 +186,9 @@ class CutV1(BaseModel):
     cut_id: str
     format: Literal["long", "short"]
     information_origin: Literal["full_text", "one_liner"]
-    visual_recipe: Literal["podcast", "youtube_host", "youtube_book"]
+    # youtube_book／youtube_explanation：主頻道書籍介紹／主題介紹影片，封面走
+    # `/bridge/youtube-packaging`（shared/schemas/youtube_packaging.py），不走 podcast 的 packages
+    visual_recipe: Literal["podcast", "youtube_host", "youtube_book", "youtube_explanation"]
     aspect: Literal["16:9"]
     titles: list[TitleV1]
     packages: list[PackageV1]
@@ -542,6 +544,9 @@ class ApprovalV1(BaseModel):
     cut_id: str
     approved: bool
     primary_package: int = Field(ge=1, le=3)
+    # 上架標題用第幾條（2026-12-21 新版標題封面頁：標題與封面分開挑）。None = 舊檔／
+    # 沒挑過，照舊由封面那組的配方決定（`_package_title_rank`）。
+    title_rank: int | None = Field(default=None, ge=1, le=5)
     # 同 revision_job：Reject 拿掉之後只讀不寫，既有值原樣保留不覆寫。
     reject_note: str | None = None
     decided_at: AwareDatetime

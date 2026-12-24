@@ -497,3 +497,35 @@ class TestFindPackagingDir:
 
         with pytest.raises(ValueError, match="找不到"):
             vd.find_packaging_dir(tmp_path, "20260901 蘇予昕")
+
+
+def test_footer_subscribe_link_points_to_the_podcast_channel():
+    """修修 2026-11-27：訂閱連結指向主頻道 @shoshotw 是錯的——這份頁尾只用在 Podcast 描述。"""
+    from agents.usopp.video_description import load_footer
+    from shared.publish_calendar import PODCAST_YOUTUBE_CHANNEL_ID
+
+    footer = load_footer()
+    assert f"/channel/{PODCAST_YOUTUBE_CHANNEL_ID}?sub_confirmation=1" in footer
+    assert "UC7_BNdimJrNLPDeectTg6Ig" not in footer  # 主頻道
+
+
+def test_footer_puts_each_social_link_on_its_own_line():
+    from agents.usopp.video_description import load_footer
+
+    lines = load_footer().splitlines()
+    for name in ("電子報", "Instagram", "Facebook"):
+        assert sum(name in line for line in lines) == 1
+        assert next(line for line in lines if name in line).count("http") == 1
+
+
+def test_chosen_package_uses_the_title_picked_apart_from_the_cover():
+    """標題與封面分開選（2026-12-21）：封面那組跟標題可以不是同一個 rank。"""
+    import copy
+
+    approval = copy.deepcopy(APPROVAL)
+    for ap in approval["approvals"]:
+        if ap["cut_id"] == "punch-L5":
+            ap["title_rank"] = 1  # 封面是第 3 組，標題選第 1 條
+    pkg = chosen_package(PACKAGES, approval, "punch-L5")
+    assert pkg["title"] == "標題一" and pkg["title_rank"] == 1
+    assert pkg["thumbnail"] == chosen_package(PACKAGES, APPROVAL, "punch-L5")["thumbnail"]
