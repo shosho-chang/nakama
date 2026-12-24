@@ -223,7 +223,10 @@ def test_text_layout_editor_uses_canonical_patch_keyboard_and_accessible_handles
     assert 'data-text-layout-field="width_px"' in TEMPLATE
     assert 'data-text-layout-field="font_start_px"' in TEMPLATE
     assert "text_layout_overrides:" in TEMPLATE
-    assert "window.applyEditorPatch(textLayouts)" in BRIDGE
+    # 只鎖他調過版面的文字；其餘交給排版程式，預覽的斷行才會跟出圖一樣（2026-12-24）
+    assert "textLayouts.filter((item) => item.adjusted)" in BRIDGE
+    assert "window.applyEditorPatch(adjusted)" in BRIDGE
+    assert "editorState.textLayouts[key] || initialTextLayoutMap[key]" in TEMPLATE
     assert "document.fonts.ready.then" in BRIDGE
     assert "event.shiftKey ? 16 : 4" in BRIDGE
     assert "--editor-handle-size" in BRIDGE
@@ -679,6 +682,14 @@ def test_board_thumbnails_show_pending_edits() -> None:
     fn = TEMPLATE[TEMPLATE.index("function refreshCardPreviews(") :][:1200]
     assert "frame.remove();" in fn
     assert "cardPreviewFrames.delete(pageId);" in fn
+
+
+def test_untouched_cards_preview_too_when_submitting_changes_their_shape() -> None:
+    """修修 2026-12-24：改了 7 張，「封面跟封底都還是正方形的」——送出後其實會一起變直式。"""
+    fn = TEMPLATE[TEMPLATE.index("function refreshCardPreviews(") :][:500]
+    assert "oldCanvas && dirtyIds.length ? editorPages.map((page) => page.page_id) : dirtyIds" in fn
+    # 「有未套用修改」與「尚有 N 張」仍只算他改過的
+    assert "badge.hidden = !dirtyIds.includes(badge.dataset.dirtyPage);" in TEMPLATE
 
 
 def test_card_thumbnails_hide_editor_affordances() -> None:

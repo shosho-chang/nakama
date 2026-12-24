@@ -16,6 +16,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from PIL import Image
 from pydantic import ValidationError
 from starlette.requests import Request
 
@@ -48,6 +49,7 @@ from shared.schemas.carousel_publish import (
 )
 from shared.schemas.podcast_carousel import (
     CAROUSEL_ASSET_FIELDS,
+    CAROUSEL_CANVAS,
     CAROUSEL_DISPLAY_COPY_FIELDS,
     CAROUSEL_PARAGRAPH_FIELDS,
     CAROUSEL_TEXT_LAYOUT_REGIONS,
@@ -244,6 +246,11 @@ def _read_verified_bytes(
 
 
 @lru_cache(maxsize=64)
+def _image_size(path: str) -> tuple[int, int]:
+    with Image.open(path) as image:
+        return image.size
+
+
 def _verified_snapshot_receipts(
     template_root_value: str,
     expected_sha256: str,
@@ -656,6 +663,10 @@ def _context(episode_slug: str) -> dict:
             spec.layout_overrides.quote.model_dump(mode="json")
             if spec.layout_overrides.quote is not None
             else None
+        ),
+        # 這一版的圖是舊尺寸（正方形）：一送出整組都會重出成現在的尺寸
+        "old_canvas": any(
+            _image_size(page.image.path) != CAROUSEL_CANVAS for page in manifest.pages
         ),
         "cover_layout": (spec.layout_overrides.cover or CoverLayoutOverride()).model_dump(
             mode="json"

@@ -281,6 +281,7 @@ const editorPages = {{ editor_pages | tojson }};
 const editorAvailable = {{ 'true' if editor_available else 'false' }};
 const autorunEnabled = {{ 'true' if autorun_enabled else 'false' }};
 const initialCoverLayout = {{ cover_layout | tojson }};
+const oldCanvas = {{ old_canvas | tojson }};
 const initialQuoteLayout = {{ quote_layout | tojson }};
 const initialTextLayouts = {{ text_layout_overrides | tojson }};
 const textLayoutRegistry = {{ text_layout_registry | tojson }};
@@ -796,6 +797,8 @@ function dirtyEditorPageIds() {
 // 修修 2026-09-02：「我需要等我退出來之後，在整個畫面預覽那邊，顯示的都是已經
 // 修改過的內容。」把有草稿的那幾張換成同一份即時預覽（縮放後、不可互動、
 // 關掉編輯控制點），沒有草稿的維持 PNG——那才是真正出圖過的東西。
+// 例外：這一版是舊的正方形時，一送出整組都會變成 4:5，所以沒改的卡也換成預覽。
+// 修修 2026-12-24：「封面跟封底都還是正方形的」。
 const cardPreviewFrames = new Map();
 
 function postToFrame(frame, type, payload = {}) {
@@ -832,7 +835,8 @@ async function pushCardPreview(pageId) {
 
 function refreshCardPreviews(dirtyIds) {
   if (!editorAvailable) return;
-  const wanted = new Set(approved ? [] : dirtyIds);
+  const shown = oldCanvas && dirtyIds.length ? editorPages.map((page) => page.page_id) : dirtyIds;
+  const wanted = new Set(approved ? [] : shown);
   for (const [pageId, frame] of [...cardPreviewFrames]) {
     if (wanted.has(pageId)) continue;
     frame.remove();
@@ -961,7 +965,7 @@ function editorDraftFingerprint(page) {
     copy: currentEditorValues(page),
     cover: page.role === 'cover' ? (editorState.layout || initialCoverLayout) : null,
     quote: page.role === 'quote' ? activeQuoteLayout() : null,
-    text: textLayoutPayloadForPage(page),
+    text: textLayoutPayloadForPage(page).filter((item) => item.adjusted),
   });
 }
 
@@ -991,7 +995,10 @@ function activeTextLayout(page, region) {
 function textLayoutPayloadForPage(page) {
   return textLayoutRegistry[page.role].map((region) => {
     const values = activeTextLayout(page, region);
-    return values ? {page_id: page.page_id, role: page.role, region, values} : null;
+    // adjusted：他調過版面的才鎖位置；沒調過的由排版程式決定，跟正式出圖一樣
+    const key = textLayoutKey(page.page_id, region);
+    const adjusted = Boolean(editorState.textLayouts[key] || initialTextLayoutMap[key]);
+    return values ? {page_id: page.page_id, role: page.role, region, values, adjusted} : null;
   }).filter(Boolean);
 }
 
@@ -1261,6 +1268,14 @@ window.addEventListener('message', (event) => {
     });
     if (editorTextRegion.value) renderTextLayoutControls(currentEditorPage, editorTextRegion.value);
     applyTextLayoutsToPreview(currentEditorPage);
+  } else if (event.data.type === 'text-layout-measure' && currentEditorPage) {
+    event.data.layouts.forEach((item) => {
+      const key = textLayoutKey(item.page_id, item.region);
+      if (!editorState.textLayouts[key]) textLayoutBaselines[key] = item.values;
+    });
+    if (editorTextRegion.value && ![...textLayoutInputs].includes(document.activeElement)) {
+      renderTextLayoutControls(currentEditorPage, editorTextRegion.value);
+    }
   } else if (event.data.type === 'text-layout-change' && currentEditorPage) {
     selectTextRegion(event.data.region, {notifyPreview: false});
     setTextLayoutDraft(currentEditorPage, event.data.region, event.data.values, {send: false});

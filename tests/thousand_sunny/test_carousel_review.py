@@ -370,6 +370,15 @@ def test_board_shows_all_cards_and_evidence_drawers(client):
     assert "核准" in response.text
 
 
+def test_board_knows_when_the_finished_set_is_still_square(client, monkeypatch):
+    import thousand_sunny.routers.carousel_review as review_module
+
+    app, _ = client
+    assert "const oldCanvas = false;" in app.get(f"/bridge/ig-cards/{EPISODE}").text
+    monkeypatch.setattr(review_module, "_image_size", lambda _path: (1080, 1080))
+    assert "const oldCanvas = true;" in app.get(f"/bridge/ig-cards/{EPISODE}").text
+
+
 def test_review_submit_button_belongs_to_post_form_without_nested_forms(client):
     app, _ = client
     response = app.get(f"/bridge/ig-cards/{EPISODE}")

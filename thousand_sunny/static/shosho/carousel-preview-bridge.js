@@ -177,6 +177,7 @@
         return;
       }
       const diagnostics = window.__carouselRefit();
+      remeasureUnadjusted();
       emit('diagnostics', {
         diagnostics, requestId: diagnosticsRequestId, fingerprint: diagnosticsFingerprint,
       });
@@ -448,10 +449,10 @@
     return [...document.querySelectorAll('#canvas [data-fit-region]')];
   }
 
-  function discoverTextLayouts() {
+  function measureTextLayouts() {
     const page = currentPage();
-    if (!page) return;
-    const layouts = regionNodes().map((node) => {
+    if (!page) return [];
+    return regionNodes().map((node) => {
       const region = node.dataset.fitRegion.split('.').slice(1).join('.');
       const rect = node.getBoundingClientRect();
       return {
@@ -467,7 +468,22 @@
         },
       };
     });
-    emit('text-layout-baseline', {layouts});
+  }
+
+  function discoverTextLayouts() {
+    if (currentPage()) emit('text-layout-baseline', {layouts: measureTextLayouts()});
+  }
+
+  // 改了字、重新排版之後，沒調過位置的文字會跟著移動；拖曳與數字欄要從新位置算起。
+  function remeasureUnadjusted() {
+    const layouts = measureTextLayouts()
+      .filter((item) => !textLayouts.some((known) => known.region === item.region && known.adjusted));
+    textLayouts = textLayouts.map((known) => {
+      const fresh = layouts.find((item) => item.region === known.region);
+      return fresh ? {...known, values: fresh.values} : known;
+    });
+    positionTextHandles();
+    if (layouts.length) emit('text-layout-measure', {layouts});
   }
 
   function boundedTextLayout(item) {
@@ -509,12 +525,31 @@
     if (notify) emit('text-region-select', {region});
   }
 
+  // 只有他真的調過位置、寬度或字級的文字才鎖住；沒調過的交給排版程式決定斷行，跟正式出圖
+  // 一樣。以前一律鎖在原本的位置，預覽的斷行就跟出圖不同（2026-12-24）。
+  const originalFitStart = new WeakMap();
+
+  function releaseTextRegion(node) {
+    node.removeAttribute('style');
+    if (originalFitStart.has(node)) node.dataset.fitStart = originalFitStart.get(node);
+    ['fitLocked', 'editorSafeLeft', 'editorSafeTop', 'editorSafeRight', 'editorSafeBottom']
+      .forEach((name) => { delete node.dataset[name]; });
+  }
+
   function applyTextLayouts(layouts, {notifyRegion = null, refitNow = true} = {}) {
     textLayouts = layouts.map(boundedTextLayout);
     if (typeof window.applyEditorPatch !== 'function') {
       throw new Error('預覽缺少 canonical applyEditorPatch(layout)');
     }
-    window.applyEditorPatch(textLayouts);
+    const adjusted = textLayouts.filter((item) => item.adjusted);
+    regionNodes().forEach((node) => {
+      const locked = node.dataset.fitLocked === 'true';
+      if (!locked) originalFitStart.set(node, node.dataset.fitStart);
+      else if (!adjusted.some((item) => node.dataset.fitRegion === `${item.role}.${item.region}`)) {
+        releaseTextRegion(node);
+      }
+    });
+    window.applyEditorPatch(adjusted);
     positionTextHandles();
     if (notifyRegion) {
       const item = textLayouts.find((candidate) => candidate.region === notifyRegion);
@@ -560,7 +595,7 @@
             values.x_px += dx; values.y_px += dy;
           } else values.width_px += dx;
           applyTextLayouts(
-            textLayouts.map((item) => item.region === region ? {...item, values} : item),
+            textLayouts.map((item) => item.region === region ? {...item, values, adjusted: true} : item),
             {refitNow: false},
           );
         };
@@ -593,7 +628,7 @@
         const distance = event.shiftKey ? 16 : 4;
         const [dx, dy] = directions[event.key];
         applyTextLayouts(textLayouts.map((candidate) => candidate.region === region
-          ? {...candidate, values: {...candidate.values, x_px: candidate.values.x_px + dx * distance, y_px: candidate.values.y_px + dy * distance}}
+          ? {...candidate, adjusted: true, values: {...candidate.values, x_px: candidate.values.x_px + dx * distance, y_px: candidate.values.y_px + dy * distance}}
           : candidate), {notifyRegion: region});
       });
       handle.addEventListener('keydown', (event) => {
@@ -602,7 +637,7 @@
         setSelectedTextRegion(region);
         const distance = (event.shiftKey ? 16 : 4) * (event.key === 'ArrowLeft' ? -1 : 1);
         applyTextLayouts(textLayouts.map((candidate) => candidate.region === region
-          ? {...candidate, values: {...candidate.values, width_px: candidate.values.width_px + distance}}
+          ? {...candidate, adjusted: true, values: {...candidate.values, width_px: candidate.values.width_px + distance}}
           : candidate), {notifyRegion: region});
       });
     });
