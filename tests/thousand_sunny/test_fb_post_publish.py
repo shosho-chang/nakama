@@ -19,6 +19,7 @@ from PIL import Image
 
 from agents.usopp.meta_graph import MetaGraphClient, MetaGraphConfig, MetaGraphRejectedError
 from scripts import run_fb_post
+from shared import comment_dm
 from thousand_sunny import acceptance, publish_time
 from thousand_sunny import episode_deliverables as ed
 from thousand_sunny import fb_post_publish as fbp
@@ -459,6 +460,18 @@ class TestPage:
         spr.finalize(episode)
         dm = page.client.get(_url("/publish/preview")).json()["dm"]
         assert not dm["on"] and "「第二曲線」的自動私訊還沒設好" in dm["text"]
+
+    def test_page_shows_the_keyword_and_the_message_readers_get(self, page, episode):
+        _write(episode / "repurpose" / "fb.md", TEXT + "在底下留言「第二曲線」，我把連結傳給你。\n")
+        spr.finalize(episode)
+        assert '<em class="cdm-s cdm-s--off">還沒設</em>' in page.client.get(_url()).text
+        link = comment_dm.link_of("vid")
+        setup = comment_dm.Setup("集", "EP1 來賓", "第二曲線", link, f"完整節目： {link}")
+        comment_dm.record_on(episode, setup)
+        html = page.client.get(_url()).text
+        assert '<em class="cdm-s cdm-s--on">已開啟</em>' in html
+        assert '<dd class="cdm-k">第二曲線</dd>' in html
+        assert f'href="{link}"' in html and comment_dm.REPLY in html
 
     def test_picking_a_time_schedules_it_and_the_page_shows_when(self, page, episode, monkeypatch):
         r = page.client.post(_url("/publish"), data=_form(op="schedule", at=""))

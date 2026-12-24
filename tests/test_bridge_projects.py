@@ -625,6 +625,9 @@ class TestDeliverables:
         assert html.index('id="deliverables"') < html.index('class="pjd-stats"')
         assert html.index('id="deliverables"') < html.index('<details class="pjd-more">')
         assert 'name="episode"' not in html
+        # 自動私訊放在「社群」那一組最上面（修修 2026-12-24）
+        order = (">社群</p>", 'aria-label="自動私訊"', 'id="dl-fb-post"')
+        assert [html.index(x) for x in order] == sorted(html.index(x) for x in order)
 
     def test_link_rejects_a_folder_that_is_not_there(self, client, tmp_path, monkeypatch):
         self._root(monkeypatch, tmp_path)

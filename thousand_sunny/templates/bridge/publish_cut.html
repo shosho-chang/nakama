@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/publish-time.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/comment-dm.css?v={{ asset_version }}">
 <style>
   /* 頁面局部佈局——tokens 全走 --sho-*，不硬寫色碼；不包卡片，用髮絲線分區 */
   body.sho .pcu { max-width: 70rem; margin: 0 auto; padding: 0 28px 48px; }
@@ -111,6 +112,7 @@
 {{ chassis_nav(nav_active='projects') }}
 {% from "_episode_bar.html" import episode_bar %}
 {% import "_publish_time.html" as pt %}
+{% import "_comment_dm.html" as cdm %}
 {%- set base = here -%}
 
 <main class="pcu">
@@ -228,6 +230,7 @@
           {% endfor %}
         </div>
       </section>
+      {{ cdm.block(comment_dm) }}
       {% endif %}
 
       {% if t.status != 'draft' or t.error %}

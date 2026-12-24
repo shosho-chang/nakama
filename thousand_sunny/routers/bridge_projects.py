@@ -68,7 +68,7 @@ from shared.weekly_writer import (
     delete_task,
     set_task_done,
 )
-from thousand_sunny import acceptance, episode_deliverables
+from thousand_sunny import acceptance, comment_dm_view, episode_deliverables
 from thousand_sunny.auth import check_auth
 
 logger = get_logger("nakama.web.bridge_projects")
@@ -87,6 +87,7 @@ def _shosho_asset_version() -> str:
         "bridge.css",
         "bridge-pages.css",
         "bridge-projects.css",
+        "comment-dm.css",
         "theme.js",
     ):
         path = static_dir / css
@@ -424,6 +425,15 @@ async def projects_create(
     return RedirectResponse(f"/bridge/projects/{quote(entry.name)}", status_code=303)
 
 
+def _comment_dm(deliverables: Optional[episode_deliverables.EpisodeDeliverables]):
+    """「社群」那一組上面的自動私訊；集數資料夾讀不到就不顯示。"""
+    if deliverables is None or deliverables.error:
+        return None
+    root = episode_deliverables.episodes_root()
+    folder = episode_deliverables.resolve_episode_dir(root, deliverables.episode)
+    return comment_dm_view.for_episode(folder) if folder else None
+
+
 @page_router.get("/projects/{name}", response_class=HTMLResponse)
 async def project_detail(
     request: Request,
@@ -499,6 +509,7 @@ async def project_detail(
             "episode": entry.episode,
             "show_deliverables": show_deliverables,
             "deliverables": deliverables,
+            "comment_dm": _comment_dm(deliverables),
             "episode_choices": episode_choices,
             "episode_suggest": episode_suggest,
             "mark_labels": episode_deliverables.MARK_KEYS,

@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="/static/shosho/bridge-projects.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/bridge-social-post.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/publish-time.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/comment-dm.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/carousel-publish.css?v={{ asset_version }}">
 </head>
 <body class="sho bridge-page bridge-page--scroll">
@@ -24,6 +25,7 @@
   {{ chassis_nav(nav_active='projects') }}
   {% from "_episode_bar.html" import episode_bar %}
   {% import "_publish_time.html" as pt %}
+  {% import "_comment_dm.html" as cdm %}
 
   <main class="pjd-main">
   <section class="pjd-screen spr cp" data-cp data-base="{{ base }}">
@@ -90,6 +92,7 @@
         {% elif now.state == 'done' %}
           <div class="spr-acts"><a class="sho-btn sho-btn--ghost" href="{{ base }}/publish?again=1">再發一則</a></div>
         {% endif %}
+        {{ cdm.block(comment_dm) }}
       </aside>
 
       <form class="spr-main" id="cp-form" method="post" action="{{ base }}/publish">

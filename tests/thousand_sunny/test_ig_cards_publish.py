@@ -118,6 +118,15 @@ def test_page_has_a_time_and_two_buttons_and_no_commands(site):
         assert word not in html
 
 
+def test_both_card_pages_show_the_auto_message(site):
+    post = site.package.parent / "repurpose" / "fb.md"
+    post.parent.mkdir(exist_ok=True)
+    post.write_text("在底下留言「第二曲線」，我把連結傳給你。\n", encoding="utf-8")
+    for html in (site.html, site.app.get(BASE).text):
+        assert '<em class="cdm-s cdm-s--off">還沒設</em>' in html
+        assert '<dd class="cdm-k">第二曲線</dd>' in html
+
+
 def test_his_edited_caption_survives_a_new_version_of_the_cards(site):
     (site.package / "caption.txt").write_text("草稿", encoding="utf-8")
     os.utime(site.package / "caption.txt", (1_000, 1_000))

@@ -109,3 +109,36 @@ def test_video_ids_come_from_the_full_cut_and_the_database_is_not_touched(tmp_pa
     monkeypatch.setenv("DB_PATH", str(db))
     assert cli._videos() == {EP: VIDEO}
     assert db.read_bytes() == before
+
+
+def test_the_page_shows_what_readers_type_and_what_they_get(episode):
+    _post(episode)
+    dm.record_on(episode, _due(episode)[0])
+    seen = dm.view(episode, VIDEO)
+    assert (seen.label, seen.keyword, seen.note) == ("已開啟", "第二曲線", "")
+    assert (seen.message, seen.link) == (
+        "謝謝你的留言！這是我跟傑克飛的完整節目：",
+        dm.link_of(VIDEO),
+    )
+    assert seen.reply == dm.REPLY
+
+
+def test_the_page_says_why_it_is_not_on_yet(episode):
+    assert dm.view(episode).note == "貼文裡還沒有留言關鍵字"
+    _post(episode)
+    assert (dm.view(episode).label, dm.view(episode).keyword) == ("還沒設", "第二曲線")
+    assert dm.view(episode).note == "完整節目傳上 YouTube 之後，會自動設好"
+    assert dm.view(episode, VIDEO).note == "凌晨會自動設好"
+    dm.record_problem(episode, "Meta 的登入過期了，要你登入一次")
+    failed = dm.view(episode, VIDEO)
+    assert (failed.label, failed.note) == ("沒設成", "Meta 的登入過期了，要你登入一次")
+
+
+def test_an_outdated_one_is_not_shown_as_on(episode):
+    """換了關鍵字、影片重新上傳：Meta 上開著的是舊的那一組，不能標成已開啟。"""
+    _post(episode)
+    dm.record_on(episode, _due(episode)[0])
+    assert dm.view(episode, "newVideo").note.startswith("影片重新上傳過")
+    _post(episode, keyword="副業曲線")
+    assert (dm.view(episode, VIDEO).state, dm.view(episode, VIDEO).message) == (dm.OFF, "")
+    assert "現在開著的還是「第二曲線」" in dm.view(episode, VIDEO).note

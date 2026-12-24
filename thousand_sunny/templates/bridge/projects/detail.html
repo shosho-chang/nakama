@@ -13,10 +13,12 @@
 <link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version | default('') }}">
 <link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version | default('') }}">
 <link rel="stylesheet" href="/static/shosho/bridge-projects.css?v={{ asset_version | default('') }}">
+<link rel="stylesheet" href="/static/shosho/comment-dm.css?v={{ asset_version | default('') }}">
 </head>
 <body class="sho bridge-page bridge-page--scroll">
   {% from "_chassis_nav.html" import chassis_nav %}
   {{ chassis_nav(nav_active='projects') }}
+  {% import "_comment_dm.html" as cdm %}
 
   {# The tick box is its own form and must sit OUTSIDE the row's <a> — a button
      nested in a link is invalid HTML and the click would follow the link.
@@ -156,6 +158,7 @@
         {% for g in deliverables.groups %}
           <div class="pjd-dl-grp">
             <p class="pjd-dl-gh">{{ g.name }}</p>
+            {% if g.name == '社群' and comment_dm %}{{ cdm.block(comment_dm, wide=true) }}{% endif %}
             {% for d in g.items %}{{ dl_row(d) }}{% endfor %}
           </div>
         {% endfor %}

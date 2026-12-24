@@ -7,6 +7,8 @@
 .carousel-ledger dt { color:var(--sho-muted); font-size:10px; letter-spacing:.08em; }
 .carousel-ledger dd { margin:4px 0 0; color:var(--sho-ink); font-variant-numeric:tabular-nums; }
 .carousel-workbench { padding:var(--sho-s-6); }
+/* 頁首已經有一條線了，這裡不再畫一條 */
+body.sho .carousel-workbench > .cdm { padding-top:0; border-top:0; }
 .carousel-editor-unavailable { margin:0 0 var(--sho-s-4); padding:12px 14px; border:1px solid var(--sho-warning); border-radius:var(--sho-r-1); color:var(--sho-warning); background:var(--sho-bg-2); }
 .carousel-notice { padding:12px 16px; border-left:3px solid var(--sho-success); background:color-mix(in oklch,var(--sho-success) 8%,transparent); }
 .carousel-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:var(--sho-s-4); align-items:start; }

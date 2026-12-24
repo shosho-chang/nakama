@@ -6,7 +6,8 @@
 
 - 該設：完整節目傳到 YouTube 了（一傳完就有連結，不用等公開）、貼文有留言關鍵字、
   這個關鍵字配這支影片還沒設過
-- 紀錄：``<集數>/repurpose/.comment-dm.json``，發布頁的確認視窗也讀它
+- 紀錄：``<集數>/repurpose/.comment-dm.json``；FB、IG 有關的每一頁都照它顯示開了沒、
+  讀者留什麼、會收到什麼（``view``），發布前的確認視窗也讀它（``note``）
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from typing import Any, Optional
 from shared.comment_keyword import comment_keyword
 
 RECEIPT = Path("repurpose") / ".comment-dm.json"
-ON, PROBLEM = "on", "problem"
+ON, PROBLEM, OFF = "on", "problem", "off"
 _POSTS = (Path("repurpose") / ".final" / "fb.md", Path("repurpose") / "fb.md")
 _EP = re.compile(r"\bEP\s?(\d{1,4})\b")
 _FOLDER = re.compile(r"^\d{8} (.+)$")
@@ -59,14 +60,20 @@ def is_on(episode_dir: Path, keyword: str) -> bool:
     return bool(keyword) and saved.get("status") == ON and saved.get("keyword") == keyword
 
 
+def _post(episode_dir: Path) -> str:
+    """定稿了就照定稿，還沒定稿先照草稿。"""
+    paths = (Path(episode_dir) / name for name in _POSTS)
+    return next((p.read_text("utf-8") for p in paths if p.is_file()), "")
+
+
 def plan(episode_dir: Path, video_id: str) -> Optional[Setup]:
     """這一集要設成什麼；貼文還沒有留言關鍵字，或已經照這樣設好了，回 None。
 
-    定稿了就照定稿；還沒定稿先照草稿設，之後他換了關鍵字會再改一次。
+    還沒定稿先照草稿設，之後他換了關鍵字會再改一次。
     """
     episode_dir = Path(episode_dir)
     folder = _FOLDER.match(episode_dir.name)
-    post = next((p.read_text("utf-8") for f in _POSTS if (p := episode_dir / f).is_file()), "")
+    post = _post(episode_dir)
     keyword, link = comment_keyword(post), link_of(video_id)
     if not folder or not keyword or not video_id:
         return None
@@ -114,6 +121,41 @@ def record_on(episode_dir: Path, setup: Setup) -> None:
 def record_problem(episode_dir: Path, why: str) -> None:
     """沒設成的原因；原本設好的那一組資料留著，下次才知道要改哪一組。"""
     _save(episode_dir, {**receipt(episode_dir), "status": PROBLEM, "why": why.strip()[:300]})
+
+
+@dataclass(frozen=True)
+class View:
+    """頁面上「自動私訊」那一塊：開了沒、讀者留什麼、會收到什麼。"""
+
+    state: str  # on | off | problem
+    keyword: str = ""
+    message: str = ""  # 私訊的字，不含最後的連結
+    link: str = ""
+    reply: str = ""
+    note: str = ""  # 還沒開：為什麼、什麼時候會開
+
+    @property
+    def label(self) -> str:
+        return {ON: "已開啟", PROBLEM: "沒設成"}.get(self.state, "還沒設")
+
+
+def view(episode_dir: Path, video_id: str = "") -> View:
+    """已開啟 = Meta 上開著的那一組，就是這一集現在的關鍵字和影片。"""
+    saved, keyword = receipt(episode_dir), comment_keyword(_post(episode_dir)) or ""
+    link = str(saved.get("link") or "")
+    if is_on(episode_dir, keyword) and (not video_id or link == link_of(video_id)):
+        message = str(saved.get("message") or "").removesuffix(link).rstrip()
+        return View(ON, keyword, message, link, str(saved.get("reply") or ""))
+    if saved.get("status") == PROBLEM:
+        return View(PROBLEM, keyword, note=str(saved.get("why") or ""))
+    if not keyword:
+        return View(OFF, note="貼文裡還沒有留言關鍵字")
+    if not saved.get("set_at"):
+        when = "凌晨會自動設好" if video_id else "完整節目傳上 YouTube 之後，會自動設好"
+        return View(OFF, keyword, note=when)
+    if saved.get("keyword") != keyword:
+        return View(OFF, keyword, note=f"現在開著的還是「{saved.get('keyword')}」，凌晨會自動換")
+    return View(OFF, keyword, note="影片重新上傳過，私訊裡還是舊連結，凌晨會自動換")
 
 
 def note(episode_dir: Path, keyword: str) -> dict[str, Any]:

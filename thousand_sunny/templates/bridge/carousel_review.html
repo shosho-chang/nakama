@@ -9,11 +9,13 @@
 <link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/carousel-review.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/comment-dm.css?v={{ asset_version }}">
 </head>
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
 {{ chassis_nav(nav_active='projects') }}
 {% from "_episode_bar.html" import episode_bar %}
+{% import "_comment_dm.html" as cdm %}
 
 <header class="carousel-head">
   <div>
@@ -31,6 +33,7 @@
 </header>
 
 <main class="carousel-workbench">
+  {{ cdm.block(comment_dm, wide=true) }}
   <form id="carousel-review-form"
         method="post"
         action="/bridge/ig-cards/{{ episode_slug }}/decide"

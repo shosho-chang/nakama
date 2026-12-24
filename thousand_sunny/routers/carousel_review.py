@@ -68,7 +68,7 @@ from shared.schemas.podcast_carousel import (
     PodcastCarouselCopySpecV1,
     receipt_for,
 )
-from thousand_sunny import acceptance, episode_deliverables, publish_time
+from thousand_sunny import acceptance, comment_dm_view, episode_deliverables, publish_time
 from thousand_sunny import fb_post_publish as fbp
 from thousand_sunny import ig_cards_publish as igp
 from thousand_sunny.auth import WEB_SECRET, check_auth
@@ -142,6 +142,7 @@ def _shosho_asset_version() -> str:
         "carousel-review.css",
         "carousel-publish.css",
         "publish-time.css",
+        "comment-dm.css",
         "carousel-preview-bridge.js",
     ):
         asset = static_dir / name
@@ -621,6 +622,7 @@ async def carousel_review_board(
     context = _context(episode_slug)
     context["saved"] = saved
     context["ebar"] = build_episode_bar(episode_slug, here_of(request))
+    context["comment_dm"] = comment_dm_view.for_episode(_episode_dir(episode_slug))
     return _templates.TemplateResponse(request, "carousel_review.html", context)
 
 
@@ -691,6 +693,7 @@ def _render_publish(
         "typed": typed,
         "error": error,
         "blocked": _cannot_send(manifest),
+        "comment_dm": comment_dm_view.for_episode(episode_dir),
         "dm": comment_dm.note(episode_dir, comment_keyword(typed["caption"]) or ""),
         "instagram_max": INSTAGRAM_MAX,
         "asset_version": _SHOSHO_ASSET_VERSION,

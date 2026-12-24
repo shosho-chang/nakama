@@ -171,6 +171,18 @@ def test_cut_page_still_opens_with_the_episode_bar(env):
     assert "還沒上傳" in r.text
 
 
+def test_auto_message_shows_on_reels_only(env):
+    """Reels 也在 FB、IG 上；橫式只發 YouTube，用不到自動私訊。"""
+    from shared import release_store
+
+    clip = release_store.get_release(EP_A, "punch-L03")["file_path"]
+    short = release_store.register_release(EP_A, "punch-S01", "short", clip, work_title="短片")
+    release_store.ensure_target(short, "youtube")
+    block = 'aria-label="自動私訊"'
+    assert block in env.get(f"/bridge/publish/{EP_A}/punch-S01").text
+    assert block not in env.get(f"/bridge/publish/{EP_A}/punch-L03").text
+
+
 def test_cut_page_shows_a_utc_publish_time_in_taipei_time(env):
     """排程頁寫的是 UTC（Campaign Anchor）；單支發布頁要換成台北時間，不能直接切字串。"""
     from shared import release_store

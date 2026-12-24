@@ -42,7 +42,7 @@ from shared.release_store import (
     update_target,
 )
 from shared.tight_srt import latest_tight_srt, srt_to_vtt
-from thousand_sunny import acceptance, publish_time, youtube_status
+from thousand_sunny import acceptance, comment_dm_view, publish_time, youtube_status
 from thousand_sunny import fb_post_publish as fbp
 from thousand_sunny.auth import check_auth
 from thousand_sunny.episode_bar import build as build_episode_bar
@@ -89,7 +89,13 @@ def _upload_progress_file(episode: str, cut_id: str) -> Path:
 def _asset_version() -> str:
     static_dir = Path(__file__).resolve().parent.parent / "static" / "shosho"
     h = hashlib.sha1()
-    for name in ("tokens.css", "bridge.css", "bridge-pages.css", "publish-time.css"):
+    for name in (
+        "tokens.css",
+        "bridge.css",
+        "bridge-pages.css",
+        "publish-time.css",
+        "comment-dm.css",
+    ):
         p = static_dir / name
         if p.is_file():
             h.update(p.read_bytes())
@@ -470,6 +476,10 @@ def publish_cut(
             "subs_name": subs.name if subs else None,
             "cc_policy": cc_policy,
             "platform_targets": _platform_targets(rel),
+            # Reels 也在 FB、IG 上；橫式只發 YouTube，用不到
+            "comment_dm": comment_dm_view.for_episode(_episode_dir(rel))
+            if rel["format"] == "short"
+            else None,
             "ab_alternates": _ab_alternates(episode, cut_id, t.get("title"))
             if rel["format"] == "long"
             else [],

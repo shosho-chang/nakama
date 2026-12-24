@@ -54,7 +54,13 @@ from shared.log import get_logger
 from shared.markdown import render_markdown
 from shared.project_index import list_projects
 from shared.publish_plan import get_plans, set_plan
-from thousand_sunny import acceptance, episode_deliverables, ig_cards_autostart, publish_time
+from thousand_sunny import (
+    acceptance,
+    comment_dm_view,
+    episode_deliverables,
+    ig_cards_autostart,
+    publish_time,
+)
 from thousand_sunny import fb_post_publish as fbp
 from thousand_sunny import social_post_images as spi
 from thousand_sunny import social_post_review as spr
@@ -80,6 +86,7 @@ def _shosho_asset_version() -> str:
         "bridge.css",
         "bridge-pages.css",
         "publish-time.css",
+        "comment-dm.css",
         "bridge-projects.css",
         "bridge-social-post.css",
         "bridge-social-post-images.js",
@@ -214,6 +221,7 @@ def _render(
     row = episode_deliverables.fb_post(episode_dir)
     draft = spr.read_draft(episode_dir)
     ctx["row"] = row
+    ctx["comment_dm"] = comment_dm_view.for_episode(episode_dir)
     ctx["draft"] = draft
     if draft is not None:
         ctx["diff"] = spr.diff(spr.read_baseline(episode_dir), draft.text)

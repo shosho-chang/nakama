@@ -1434,11 +1434,12 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\youtube_publish_reconcile.py --epi
 
 貼文結尾請讀者留言一個關鍵字，Meta 內建的「Comment to message」就把節目連結傳給他（修修 2026-12-24：
 「每集都加」「你就要自動去做這件事情」）。**不問他、不等他說「打開」、不等影片公開**：上傳一完成就有連結，
-貼文也有關鍵字了就設。用 `scripts/comment_dm.py due` 找出該設的集數，進 Meta 後台設好、打開、記下來。步驟在
-[references/comment-dm.md](references/comment-dm.md)。
+貼文也有關鍵字了就設。Claude 桌面版的排程任務 `podcast-comment-dm` 每天凌晨跑一次，用 `scripts/comment_dm.py due`
+找出該設的集數，進 Meta 後台設好、打開、記下來。步驟在 [references/comment-dm.md](references/comment-dm.md)。
 
 登入由他自己來，密碼和驗證碼都不碰；登入過期時記下原因、請他登入一次。貼文先發、這一組還沒開，讀者留了言會
-收不到連結，所以兩個發布頁的確認視窗都會說設好了沒。
+收不到連結，所以工作台的「社群」、FB 貼文頁、圖卡審核頁與發布頁、短片發布頁都有「自動私訊」那一塊：開了沒、讀者
+留什麼、會收到什麼。兩個發布頁的確認視窗也會再說一次。
 
 ## Explicit legacy forensic only
 
