@@ -9,10 +9,11 @@
 呼叫都會先經過它）：
 
 - 讀：只能讀 repo、這一集資料夾、圖卡模板資料夾；``.env``、token、金鑰一律不讀
-- 寫：只能寫這一版的 ``ig-carousel/editorial/rNNN/``。主代理只寫草稿、審稿決定與
+- 寫：只能寫這一版的 ``ig-carousel/editorial/rNNN/``。主代理只寫草稿、審稿決定、IG 文案與
   blocked.md；審稿檔（``review_*.json``、``recheck_N.json``）只有審稿人能寫；其餘由程式寫
-- Bash：只准三個指令——把草稿變成帶證據的文案、組出審稿總結檔（``scripts/ig_cards_tools.py``
-  的 ``materialise`` 與 ``panel``）、出圖（``scripts/run_podcast_carousel.py``），參數也鎖住
+- Bash：只准四個指令——把草稿變成帶證據的文案、組出審稿總結檔、放上 IG 文案
+  （``scripts/ig_cards_tools.py`` 的 ``materialise``、``panel``、``caption``）、出圖
+  （``scripts/run_podcast_carousel.py``），參數也鎖住
 - 子代理：只准 ``carousel-reviewer``
 
 怎麼寫在 ``skills/ig-cards/references/writing.md``，證據規則在既有的程式庫
@@ -31,6 +32,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from agents.brook.podcast_carousel_copy import _build_prompt, build_transcript_index
 from agents.brook.podcast_carousel_panel import _LENS_BRIEFS
+from shared.carousel_caption import CAPTION_FILE, latest_caption
 from shared.episode_transcript import resolve_transcript_srt
 from shared.schemas.podcast_carousel import CAROUSEL_CANVAS, EpisodeMetadata
 
@@ -46,6 +48,8 @@ REVIEWER = "carousel-reviewer"
 MODEL = "claude-opus-5-6"
 #: 工作夾裡留一份這一版照的定稿貼文
 POST_COPY = "post.md"
+#: 上次的 IG 文案（他可能在發布頁改過），重做時照著改
+PREVIOUS_CAPTION = "caption_previous.txt"
 #: 圖卡審核頁上改得到的文字欄位
 EDITED_FIELDS = ("headline", "body", "question", "bridge", "text", "emphasis")
 DEFAULT_TEMPLATE = Path(
@@ -55,7 +59,7 @@ DEFAULT_TEMPLATE = Path(
 _EP = re.compile(r"\bEP\s?(\d{1,4})\b")
 _REVISION = re.compile(r"^r(\d{3,})$")
 _REVIEW_FILE = re.compile(r"^(review_[a-z_]+|recheck_\d+)\.json$")
-_AGENT_FILES = {"draft.json", "decisions.json", "blocked.md"}
+_AGENT_FILES = {"draft.json", "decisions.json", "blocked.md", CAPTION_FILE}
 _SHELL_META = re.compile(r"[;&|<>`\r\n]|\$\(")
 _SECRET_NAME = re.compile(r"(^\.env)|token|secret|credential|\.pem$|\.key$|id_rsa", re.I)
 _READ_TOOLS = {"Read": "file_path", "Glob": "path", "Grep": "path"}
@@ -131,6 +135,7 @@ def prepare(episode_dir: Path, revision: str, *, post: str, number: int) -> Path
       editorial direction 就是他定稿的貼文，裡面附整份帶 block ID 的逐字稿）
     - ``evidence.md``：只有帶 block ID 的逐字稿，給 reviewer 讀
     - ``post.md``：這一版照的定稿貼文，下一版拿來比對改了哪裡
+    - ``caption_previous.txt``：上次的 IG 文案，做過才有
     """
     episode_dir = Path(episode_dir)
     work = episode_dir / "ig-carousel" / "editorial" / revision
@@ -156,6 +161,8 @@ def prepare(episode_dir: Path, revision: str, *, post: str, number: int) -> Path
     (work / "evidence.md").write_text(
         transcript.prompt_text() + "\n", encoding="utf-8", newline="\n"
     )
+    if caption := latest_caption(work.parents[1]):
+        (work / PREVIOUS_CAPTION).write_text(caption + "\n", encoding="utf-8", newline="\n")
     return work
 
 
@@ -225,7 +232,7 @@ class Policy:
 
     def _bash(self, command: str) -> Optional[str]:
         refuse = (
-            "Bash 只准三個指令：scripts/ig_cards_tools.py materialise、panel 與 "
+            "Bash 只准四個指令：scripts/ig_cards_tools.py materialise、panel、caption 與 "
             "scripts/run_podcast_carousel.py，照工作說明的寫法"
         )
         if _SHELL_META.search(command):
@@ -244,7 +251,11 @@ class Policy:
         return refuse
 
     def _tools_args(self, args: list[str]) -> bool:
-        allowed = {"materialise": {"--revision", "--guest-title"}, "panel": {"--revision"}}
+        allowed = {
+            "materialise": {"--revision", "--guest-title"},
+            "panel": {"--revision"},
+            "caption": {"--revision"},
+        }
         if len(args) < 2 or args[0] not in allowed or _norm(args[1]) != _norm(self.episode_dir):
             return False
         options = args[2:]
@@ -348,6 +359,17 @@ def _edits_note(episode_dir: Path) -> str:
     )
 
 
+def _caption_note(work_dir: Path) -> str:
+    """第 10 步接在後面的一句：做過文案的，從那一份改。"""
+    if not (work_dir / PREVIOUS_CAPTION).is_file():
+        return ""
+    before = (work_dir / PREVIOUS_CAPTION).as_posix()
+    return (
+        f"這一集有上次的文案 `{before}`，修修可能親手改過：照抄，"
+        "只改貼文後來改到的句子、圖卡張數和留言關鍵字。"
+    )
+
+
 def _previous_note(work_dir: Path) -> str:
     before = previous_revision(work_dir)
     if before is None:
@@ -382,6 +404,7 @@ def instructions(policy: Policy, *, number: int) -> str:
         "reviewer": REVIEWER,
         "lenses": lenses,
         "previous": _previous_note(work) + _edits_note(ep),
+        "caption": _caption_note(work),
     }
     text = _PROMPT.read_text(encoding="utf-8").split("-->\n", 1)[1]
     return re.sub(r"<<(\w+)>>", lambda m: values[m.group(1)], text)

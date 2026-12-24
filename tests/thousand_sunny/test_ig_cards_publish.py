@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from argparse import Namespace
 from datetime import UTC, datetime, timedelta
@@ -115,6 +116,17 @@ def test_page_has_a_time_and_two_buttons_and_no_commands(site):
     assert ">先寫好的文案。\n\n在底下留言" in html and "自動私訊" in html
     for word in ("認領", "claim", "Codex", "Stage", "YouTube Community"):
         assert word not in html
+
+
+def test_his_edited_caption_survives_a_new_version_of_the_cards(site):
+    (site.package / "caption.txt").write_text("草稿", encoding="utf-8")
+    os.utime(site.package / "caption.txt", (1_000, 1_000))
+    assert (
+        site.send(op="schedule", at="2099-01-01T10:00", caption="他改過的文案").status_code == 303
+    )
+    sha = _advance_manifest_revision(site.package.parent.parent)  # 圖卡又改了一版，還沒有發布工作
+    site.app.post(f"{BASE}/approve", data={"manifest_sha256": sha})
+    assert ">他改過的文案</textarea>" in site.html
 
 
 @pytest.mark.parametrize(

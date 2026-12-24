@@ -1167,7 +1167,8 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  ├─【標題定了就派·平行】FB 宣傳貼文 —— 一路跑到審核頁，中間不要停下來問
  │     run_transcript_prose → social-post（方向從他定的標題與片頭講稿取）
  │     ⇒ 到 `/bridge/social-post/<集數資料夾名>` **為止**；主軸、要發哪幾張圖，他在那一頁看和選
- │     ■ 他在那一頁按「定稿」→ carousel（`skills/ig-cards/SKILL.md`，從 `repurpose/.final/fb.md` 做）
+ │     ■ 他在那一頁按「定稿」→ carousel（`skills/ig-cards/SKILL.md`，從 `repurpose/.final/fb.md` 做），
+ │       發 IG 的文案也一起寫好（`references/caption.md`），圖卡的發布頁會帶入
  │       他按定稿＝Bridge 背景開工（ig_cards_autostart），session 不派；Bridge 沒做成，
        fan-out 清單才會列出 carousel，那時由 session 接手
  │     ■ 完整節目公開後、他發貼文之前：設這一集的 Meta 自動私訊（見〈留言轉私訊〉）

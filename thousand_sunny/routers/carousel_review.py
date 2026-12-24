@@ -38,6 +38,7 @@ from scripts.podcast_carousel_publish_job import (
     list_publish_jobs,
     publish_release_lock,
 )
+from shared.carousel_caption import INSTAGRAM_MAX, latest_caption, tidy
 from shared.comment_keyword import comment_keyword
 from shared.log import get_logger
 from shared.publish_plan import get_plans, set_plan
@@ -109,7 +110,6 @@ _ROLE_LABELS = {
 }
 _MAX_FEEDBACK = 1200
 _MAX_CAPTION = 5000
-_INSTAGRAM_MAX_CAPTION = 2200
 PLAN_KEY = "carousel"  # 發布排程上這一列的 key
 ACCEPTANCE_REASON = "這是驗收站，不會真的發出去。"
 _REVIEW_PUBLISH_LABELS = {
@@ -462,26 +462,12 @@ def _matching_publish_jobs(
     ]
 
 
-def _drafted_caption(package_root: Path) -> str:
-    """這一集寫好的 IG 文案（``ig-carousel/caption.txt``）；沒有就空白，照舊自己貼。"""
-
-    try:
-        return (package_root / "caption.txt").read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
-
-
-def _clean_caption(value: object) -> str:
-    """表單送來的換行是 CRLF；存成一般換行，字數才跟畫面上數的一樣。"""
-    return "\n".join(str(value or "").splitlines()).strip()
-
-
 def _publish_error(caption: str, platforms: list[str]) -> str:
     if not platforms:
         return "還沒選要發到哪裡。"
     if not caption:
         return "文案是空的。"
-    if "instagram" in platforms and len(caption) > _INSTAGRAM_MAX_CAPTION:
+    if "instagram" in platforms and len(caption) > INSTAGRAM_MAX:
         return f"Instagram 的文案最多 2,200 字，現在是 {len(caption):,} 字。"
     if len(caption) > _MAX_CAPTION:
         return f"文案最多 5,000 字，現在是 {len(caption):,} 字。"
@@ -675,9 +661,7 @@ def _render_publish(
         planned = get_plans(episode_slug).get((episode_slug, PLAN_KEY))
         upcoming = planned if planned and planned > datetime.now(UTC) else None
         typed = {
-            "caption": _clean_caption(now.job.caption)
-            if now.job
-            else _drafted_caption(package_root),
+            "caption": tidy(now.job.caption) if now.job else latest_caption(package_root),
             "platforms": chosen,
             "at": publish_time.to_input(upcoming),
         }
@@ -707,7 +691,7 @@ def _render_publish(
         "error": error,
         "blocked": _cannot_send(manifest),
         "keyword": comment_keyword(typed["caption"]) or "",
-        "instagram_max": _INSTAGRAM_MAX_CAPTION,
+        "instagram_max": INSTAGRAM_MAX,
         "asset_version": _SHOSHO_ASSET_VERSION,
     }
     return _templates.TemplateResponse(
@@ -843,7 +827,7 @@ def carousel_publish_submit(
 ):
     if not check_auth(nakama_auth):
         return _publish_login(episode_slug)
-    text = _clean_caption(caption)
+    text = tidy(caption)
     chosen = [p for p, _ in igp.PLATFORMS if p in platforms]
     error = ACCEPTANCE_REASON if acceptance.blocks("carousel_post") else ""
     error = error or _publish_error(text, chosen)

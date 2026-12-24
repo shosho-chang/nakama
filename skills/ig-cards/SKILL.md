@@ -51,6 +51,7 @@ Anchor production and correction at Content Pipeline Stage 5 (製作). Enter Sta
 
 6. Verify every PNG is exactly 1080×1350 (4:5 portrait, the tallest ratio Instagram's publishing API accepts). Inspect every page at full size; do not approve from a montage alone. When composing, rendering, correcting, or visually reviewing pages, read [`references/pilot-feedback.md`](references/pilot-feedback.md) and apply its page checklist.
 7. Open `/bridge/ig-cards/<episode-folder>` in the authenticated Thousand Sunny app. Treat the Review Gate as the only human approval surface.
+8. Write the Instagram caption the way [`references/caption.md`](references/caption.md) says (修修 2026-12-24: 「每集都寫」): `editorial/rNNN/caption.txt`, then `python scripts/ig_cards_tools.py caption <episode-dir> --revision rNNN` checks it and puts it where the publish page reads it.
 
 ## Copy contract
 
@@ -123,7 +124,7 @@ Claim only jobs whose source revision is still current and whose manifest, Copy 
 2. **An agent never presses those buttons, claims a publish job, or runs `--execute` on its own.** Publishing is his action; do it for him only when he asks for that exact episode and platform.
 3. Bridge does the rest: 「現在發布」 starts `scripts/publish_dispatch.py --carousel-job … --execute` at once; a scheduled job is started by `thousand_sunny/due_publish.py` when the time comes. Instagram has no scheduling API, so the computer must be on. More than one hour late is never sent automatically — the page and the workbench say so and he decides.
 4. The page shows what happened: 發布中, 已發布 with the link, the reason a platform refused, or 「不確定有沒有發出去」. In the last case someone must look at the platform first; never resend blindly.
-5. The caption is prefilled from `ig-carousel/caption.txt` when that file exists. Instagram allows 2,200 characters; the page blocks a longer one.
+5. The caption is already filled in: every revision writes one (step 8 of 〈Produce a revision〉) to `ig-carousel/caption.txt`. When he has edited it on that page, his latest version is kept, also after a card correction makes a new revision. Instagram allows 2,200 characters; the page blocks a longer one.
 6. YouTube Community has no API. The schedule page only remembers the time; he posts it himself.
 
 The job is one JSON file per publish under `ig-carousel/publish_jobs/`, bound to the approved revision; its immutable bundle is what gets uploaded (converted to JPEG on the way). To diagnose without publishing anything:

@@ -55,6 +55,8 @@ def _step_of(msg: object) -> str:
             command = str((getattr(block, "input", None) or {}).get("command") or "")
             if name == "Bash" and "run_podcast_carousel" in command:
                 return "出圖"
+            if name == "Bash" and "ig_cards_tools.py caption" in command:
+                return "寫 IG 文案"
             if name == "Bash" and "materialise" in command:
                 return "整理文案"
             if name in ("Task", "Agent"):
