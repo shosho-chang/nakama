@@ -39,8 +39,9 @@ commit。這也包含 ADR-067 之前走同一條鏈的短片，以及「需要�
 **刻意沒做的**：
 
 - `scripts/build_long_highlight_playback_manifest.py` 保留。Bridge 的
-  `highlight_review._load_finished_manifest` 無條件讀 `finished_review_manifest_current.json`，而它是
-  repo 內唯一的寫入者。
+  `highlight_review._load_finished_manifest` 無條件讀 `finished_review_manifest_current.json`。repo 內
+  寫這個檔的只有兩支 script：它，以及 `build_finished_review_manifest.py`；後者要先過 ADR-065 的收據
+  檢查，現在只會報錯，所以它是唯一還寫得出這個檔的程式。
 - `highlight_broll.receipt_identity` 仍帶 `visual_pipeline_lineage` 欄位。拿掉會讓磁碟上既有的短片
   收據驗不過，所以〈Terminal deletion gate〉「production code 對 `visual_pipeline_lineage` 零引用」這一條
   沒有達成。
