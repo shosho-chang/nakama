@@ -24,8 +24,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -68,6 +71,25 @@ class LintFailed(ValueError):
         super().__init__(f"文案檢查沒過，改 draft.json 再跑：\n{lines}")
 
 
+_SENTENCE = re.compile(r"[^。！？]+(?:[。！？]+[」』）]*|$)")
+
+
+def one_sentence_per_paragraph(text: str) -> str:
+    """一句一段，手機上才不會擠成一團（修修 2026-12-24）。"""
+    return "\n".join(s.strip() for s in _SENTENCE.findall(text) if s.strip())
+
+
+def split_paragraphs(pages: Iterable[Any], his_edits: Iterable[str]) -> None:
+    """修修在審核頁改過的字，連同他分的段原樣放回去；其他重點卡一句一段。"""
+    his = {"".join(text.split()): text for text in his_edits}
+    for page in pages:
+        if page.role == "point" and page.body:
+            typed = his.get("".join(page.body.split()))
+            page.body = typed or one_sentence_per_paragraph(page.body)
+        elif page.role == "hook" and page.bridge:
+            page.bridge = his.get("".join(page.bridge.split()), page.bridge)
+
+
 def _work(episode_dir: Path, revision: str) -> Path:
     return episode_dir / "ig-carousel" / "editorial" / revision
 
@@ -100,6 +122,7 @@ def materialise(episode_dir: Path, revision: str, guest_title: str) -> tuple[Pat
         raise ValueError("--guest-title 不能是空的")
     draft = _DraftResponse.model_validate_json((work / "draft.json").read_text(encoding="utf-8"))
     hand_edits = review_edits(episode_dir)
+    split_paragraphs(draft.pages, hand_edits.values())
     findings = lint_pages(draft.pages) + lint_source(
         draft.pages,
         post,

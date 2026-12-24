@@ -672,16 +672,16 @@ def test_highlight_box_does_not_strand_the_words_before_it(tmp_path: Path, empha
         assert hook.fit.regions["hook.question"] >= 90
 
 
-def _dark_lines(path: Path) -> list[tuple[int, int, int]]:
-    """開場內文每一行的（上緣, 下緣, 最右邊），看深色字；背景的大問號比較淺，不算。"""
+def _dark_lines(path: Path, top: int = 640) -> list[tuple[int, int, int]]:
+    """``top`` 以下、內文每一行的（上緣, 下緣, 最右邊），看深色字；背景的大問號比較淺，不算。"""
     with Image.open(path).convert("RGB") as image:
         rows = [
             [x for x in range(60, 1030) if max(image.getpixel((x, y))) < 90]
-            for y in range(640, 960)
+            for y in range(top, 960)
         ]
     lines: list[list[int]] = []
     blank = True
-    for y, row in enumerate(rows, start=640):
+    for y, row in enumerate(rows, start=top):
         if row and blank:
             lines.append([y, y, 0])
         if row:
@@ -727,3 +727,36 @@ def test_opening_promise_is_its_own_paragraph(tmp_path: Path):
     assert len(two) == 3 and two[1] > max(two[0], two[2]) + 8, two
     one = gaps("one", f"{first}，{promise}")
     assert max(one) - min(one) < 8, one
+
+
+@pytest.mark.skipif(
+    not CHROME.is_file() or not DESIGN_TEMPLATE.is_dir(),
+    reason="system Chrome and local Design System required",
+)
+def test_point_body_breaks_become_paragraphs(tmp_path: Path):
+    """修修 2026-12-24：「沒有分段，真的有一點難閱讀，尤其是在手機上面」。"""
+    cutouts = tmp_path / "cutouts"
+    cutouts.mkdir()
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "guest.png")
+    Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "host.png")
+
+    def gaps(name: str, joiner: str) -> list[int]:
+        payload = _spec().model_dump(mode="json")
+        page = next(page for page in payload["pages"] if page["role"] == "point")
+        body = joiner.join(["大概做到第六個案子的時候。", "他發現這個真的可以做。"])
+        page.update(headline="先跑再說", emphasis="先跑", body=body)
+        manifest = render_carousel(
+            spec=PodcastCarouselCopySpecV1.model_validate(payload),
+            package_root=tmp_path / name,
+            template_dir=DESIGN_TEMPLATE,
+            cutouts_dir=cutouts,
+            chrome=CHROME,
+        )
+        point = next(page for page in manifest.pages if page.role == "point")
+        assert point.fit.status == "fit", point.fit.notes
+        assert point.fit.regions["point.body"] == 44
+        lines = _dark_lines(point.image.path, top=580)
+        return [after[0] - before[0] for before, after in zip(lines, lines[1:])]
+
+    # 一個換行就留出大半行；多打一個空行不會空更多
+    assert gaps("typed", "\n")[-1] == gaps("blank", "\n\n")[-1] >= 44 * 2

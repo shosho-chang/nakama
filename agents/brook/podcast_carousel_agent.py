@@ -337,10 +337,14 @@ def _edits_note(episode_dir: Path) -> str:
     edits = review_edits(episode_dir)
     if not edits:
         return ""
-    lines = "\n".join(f"- `{pid}` 的 {field}：{text}" for (pid, field), text in edits.items())
+    lines = "\n".join(
+        f"- `{pid}` 的 {field}：{text.replace(chr(10), ' ⏎ ')}"
+        for (pid, field), text in edits.items()
+    )
     return (
         "\n## 修修在圖卡審核頁親手改過的字\n"
-        f"{lines}\n這些照抄，一個字都不改。貼文後來又改到同一句的，才照貼文。\n"
+        f"{lines}\n這些照抄，一個字都不改；⏎ 是他分的段，程式會放回去。"
+        "貼文後來又改到同一句的，才照貼文。\n"
     )
 
 
@@ -353,7 +357,7 @@ def _previous_note(work_dir: Path) -> str:
         "\n## 上一版\n"
         f"這一集做過一版：那時的貼文是 `{folder}/{POST_COPY}`，草稿是 `{folder}/draft.json`。\n"
         "先比對兩份貼文改了哪裡。沒有受影響的卡，從上一版的草稿照抄，一個字都不改；"
-        "只重寫貼文改到的那幾張，還有內文不是貼文原句、第 3 步退回來的那幾張。\n"
+        "只重寫貼文改到的那幾張，還有內文不是貼文原句或太長、第 3 步退回來的那幾張。\n"
     )
 
 

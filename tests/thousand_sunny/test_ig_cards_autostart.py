@@ -180,6 +180,9 @@ class TestSmallEditOfTheFinalPost:
         spec("r002", "他都一直緊盯著目標。")  # 審核頁改字出的一版，沒有 draft.json
         assert agent.review_edits(episode) == {("point-a", "body"): "他都一直緊盯著目標。"}
         assert "`point-a` 的 body：他都一直緊盯著目標。" in self._text(episode, work)
+        spec("r003", "他有目標。\n他都一直緊盯著目標。")  # 他只加了分段，也算他改的
+        assert agent.review_edits(episode)[("point-a", "body")].count("\n") == 1
+        assert "他有目標。 ⏎ 他都一直緊盯著目標。" in self._text(episode, work)
 
 
 class TestPolicy:

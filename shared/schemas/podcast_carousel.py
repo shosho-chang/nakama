@@ -30,6 +30,13 @@ CAROUSEL_DISPLAY_COPY_FIELDS: dict[str, tuple[str, ...]] = {
     "quote": ("host_question", "text", "emphasis", "guest_name"),
     "cta": ("episode_topic", "emphasis"),
 }
+#: 內文可以分段：文字裡的換行就是分段，出圖時段與段之間留空（修修 2026-12-24：「沒有分段，
+#: 真的有一點難閱讀，尤其是在手機上面，文字全部擠在一起」）。其他欄位都是一行大字，換行由
+#: 程式排，或由版面編輯的 ``lines`` 指定。
+CAROUSEL_PARAGRAPH_FIELDS: dict[str, tuple[str, ...]] = {
+    "hook": ("bridge",),
+    "point": ("body",),
+}
 #: 素材欄位——**可以編輯，但不是打字的**。與上面的顯示文案分開兩張表，因為
 #: `CAROUSEL_DISPLAY_COPY_FIELDS` 同時決定編輯器要渲染哪些文字輸入框；把選圖
 #: 混進去會變成要人手打檔名。
@@ -221,6 +228,12 @@ class CarouselLayoutOverridesV1(CarouselModel):
         return self
 
 
+def _has_forbidden_break(role: str, name: str, value: str) -> bool:
+    if "\r" in value:
+        return True
+    return "\n" in value and name not in CAROUSEL_PARAGRAPH_FIELDS.get(role, ())
+
+
 class _BasePage(CarouselModel):
     page_id: str
     evidence: list[TranscriptEvidence] = Field(min_length=1)
@@ -236,7 +249,7 @@ class _BasePage(CarouselModel):
     def _single_line_display_copy(self) -> _BasePage:
         for name in CAROUSEL_DISPLAY_COPY_FIELDS[self.role]:
             value = getattr(self, name, None)
-            if value is not None and ("\r" in value or "\n" in value):
+            if value is not None and _has_forbidden_break(self.role, name, value):
                 raise ValueError(f"display copy cannot contain CR/LF: {self.role}.{name}")
         return self
 
@@ -658,7 +671,7 @@ class CarouselCopyEdit(CarouselModel):
                 raise ValueError(f"{name} must be a bare cutout filename inside packaging/cutouts")
         if any(not value.strip() for value in self.fields.values()):
             raise ValueError("edited display-copy fields cannot be empty")
-        if any("\r" in value or "\n" in value for value in self.fields.values()):
+        if any(_has_forbidden_break(self.role, *item) for item in self.fields.items()):
             raise ValueError("edited display-copy fields cannot contain CR/LF")
         return self
 

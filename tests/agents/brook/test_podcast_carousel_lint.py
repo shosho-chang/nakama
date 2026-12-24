@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -254,6 +255,29 @@ class TestBodyIsCopiedFromThePost:
         added = "現在公司已經有三百多個客戶。"
         assert [f.level for f in self._lint(added)] == ["WARN"]
         assert [f.level for f in self._lint(added, "創業需要一點運氣。")] == ["FAIL", "FAIL"]
+
+    def test_too_much_text_for_a_phone_is_refused_unless_he_wrote_it(self):
+        whole = "".join(line for line in POST.splitlines() if not line.startswith("▍")) * 2
+        (finding,) = self._lint(whole)
+        assert finding.level == "FAIL" and "拿掉一整句" in finding.message
+        assert self._lint(whole, extra=(whole.replace("。", "。\n"),)) == []
+
+    def test_one_sentence_per_paragraph_but_his_own_breaks_stay(self):
+        def cards():
+            return [
+                SimpleNamespace(role="point", body="他先試試看。真的可以做！", bridge=None),
+                SimpleNamespace(role="hook", body=None, bridge="做了三年。一起來聽。"),
+            ]
+
+        point, hook = cards()
+        ig_cards_tools.split_paragraphs([point, hook], [])
+        assert point.body == "他先試試看。\n真的可以做！"
+        assert hook.bridge == "做了三年。一起來聽。"
+
+        his = ["他先試試看。真的\n可以做！", "做了三年。\n一起來聽。"]
+        point, hook = cards()
+        ig_cards_tools.split_paragraphs([point, hook], his)
+        assert [point.body, hook.bridge] == his
 
     def test_what_he_typed_on_the_review_page_counts_as_his(self):
         typed = "網站要做到幾個，他每個月都會算一次。"

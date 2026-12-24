@@ -339,17 +339,35 @@ _WORD_WRAP_SCRIPT = r"""
     item.start=chosen.size;
     return true;
   };
+  // 重點卡的內文換行就是分段（修修 2026-12-24：「沒有分段，真的有一點難閱讀，尤其是在手機上面，
+  // 文字全部擠在一起，看起來壓力很大」）。段與段之間留大半行；他打一次或兩次換行都一樣。
+  const paragraphs=(text)=>text.split(/\n+/).map(part=>part.trim()).filter(Boolean);
+  const splitBody=()=>{
+    const node=canvas.querySelector('[data-fit-region="point.body"]');
+    if(!node||node.childElementCount)return;
+    const parts=paragraphs(node.textContent);
+    node.style.maxHeight="";
+    if(parts.length<2)return;
+    node.replaceChildren(...parts.map((part,index)=>{
+      const block=el("span",null,part);
+      block.style.display="block";block.style.lineHeight="1.45";
+      if(index)block.style.marginTop=".65em";
+      return block;
+    }));
+  };
   // 開場的內文兩句以上時，最後一句是給讀者的承諾，自成一段；只在詞和詞之間換行，
   // 「5 個心法」不拆，最後一行不要只剩一兩個字。修修自己排過行的（lines）照他的。
   const splitPromise=()=>{
     const node=canvas.querySelector('[data-fit-region="hook.bridge"]');
     if(!node||node.childElementCount||!Intl.Segmenter)return;
-    const text=node.textContent,at=text.search(/[^。！？]+[。！？]+[」』]?$/);
+    const text=node.textContent.trim(),typed=paragraphs(text);
+    const at=text.search(/[^。！？]+[。！？]+[」』]?$/);
     node.style.maxHeight="";
-    if(at<1)return;
+    if(typed.length<2&&at<1)return;
     node.replaceChildren();
-    node.style.maxHeight="300px";
-    [text.slice(0,at),text.slice(at)].forEach((part,index)=>{
+    // 模板的 34px 在手機上只剩 12px，分段之後有空間就用重點卡的大小
+    node.dataset.fitStart="42";
+    (typed.length>1?typed:[text.slice(0,at),text.slice(at)]).forEach((part,index)=>{
       const line=el("span");
       line.style.display="block";line.style.wordBreak="keep-all";
       if(index)line.style.marginTop=".5em";
@@ -376,6 +394,18 @@ _WORD_WRAP_SCRIPT = r"""
   const wrapByWord=(item)=>{
     const node=item.node;
     if(node.dataset.fitLocked==="true")return;
+    if(["point.body","hook.bridge"].includes(item.region)&&node.childElementCount){
+      // 分了段就用掉大字底下剩的高度，字才不會為了分段變小；大字先排，這時高度已經定了
+      const box=node.parentElement,gap=parseFloat(getComputedStyle(box).rowGap)||0;
+      const others=[...box.children].filter(child=>child!==node);
+      const used=others.reduce((sum,child)=>sum+child.offsetHeight+gap,0);
+      // 重點卡右下角留 28px 給箭頭；開場整塊往上提了一點，上下都要留
+      const lift=new DOMMatrix(getComputedStyle(box).transform).m42;
+      const spare=item.region==="point.body"?28:2*Math.abs(lift);
+      node.style.maxHeight=`${box.clientHeight-used-spare}px`;
+      if(item.region==="point.body")[...node.children].forEach(keepTail);
+      return;
+    }
     if(item.region==="point.body"||item.region==="hook.bridge"){keepTail(node);return}
     if(headlineRegions.includes(item.region)&&Intl.Segmenter&&breakHeadline(item))return;
     if(!wordWrapRegions.includes(item.region)||!Intl.Segmenter)return;
@@ -599,7 +629,7 @@ def _write_render_input(
     if canonical_editor:
         rendered = rendered.replace(
             "{window.applyEditorPatch?.();",
-            "{splitPromise();askForComment();window.applyEditorPatch?.();",
+            "{splitBody();splitPromise();askForComment();window.applyEditorPatch?.();",
             1,
         )
         rendered = rendered.replace(

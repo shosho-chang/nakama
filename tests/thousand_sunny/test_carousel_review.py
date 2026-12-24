@@ -1469,6 +1469,28 @@ def test_structured_editor_queues_allowlisted_text_region_layout(client):
     assert response.json()["text_layout_overrides"][0]["region"] == "bridge"
 
 
+@pytest.mark.parametrize("old_draft", [False, True])
+def test_typed_breaks_in_body_copy_are_saved_as_paragraphs(client, old_draft):
+    """修修 2026-12-24 在內文分段。舊頁面把換行記成版面的 lines，送出時一樣存成分段。"""
+    app, root = client
+    hook = receipt_for(root / EPISODE / "ig-carousel/revisions/r001/pages/02.png")
+    page = {"page_id": "hook", "role": "hook", "artifact_sha256": hook.sha256}
+    typed = "他做了三年。\n一起來聽。"
+    payload: dict = {"manifest_sha256": _manifest_sha(app)}
+    if old_draft:
+        box = {"x_px": 64, "y_px": 720, "width_px": 880, "font_start_px": 34}
+        payload["copy_edits"] = [{**page, "fields": {"bridge": typed.replace("\n", "")}}]
+        payload["text_layout_overrides"] = [
+            {**page, "region": "bridge", "values": {**box, "lines": typed.split("\n")}}
+        ]
+    else:
+        payload["copy_edits"] = [{**page, "fields": {"bridge": typed}}]
+    response = app.post(f"/bridge/ig-cards/{EPISODE}/apply-edits", json=payload)
+    assert response.status_code == 201, response.text
+    assert response.json()["copy_edits"][0]["fields"] == {"bridge": typed}
+    assert not response.json()["text_layout_overrides"]
+
+
 def test_structured_editor_fails_closed_on_noop_illegal_fields_bounds_and_manifest_drift(client):
     app, root = client
     manifest_sha = _manifest_sha(app)

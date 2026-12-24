@@ -284,6 +284,9 @@ const initialCoverLayout = {{ cover_layout | tojson }};
 const initialQuoteLayout = {{ quote_layout | tojson }};
 const initialTextLayouts = {{ text_layout_overrides | tojson }};
 const textLayoutRegistry = {{ text_layout_registry | tojson }};
+// 這些欄位打換行就是分段，存進文字裡；其他欄位的換行是版面的 lines。
+const paragraphFields = {{ paragraph_fields | tojson }};
+const isParagraphField = (page, name) => (paragraphFields[page.role] || []).includes(name);
 const textLayoutSafeRects = {{ text_layout_safe_rects | tojson }};
 // key 要含 episode：`cover`／`hook`／`quote` 這些 page_id 每一集都一樣，
 // 只用 manifest sha 當前綴時，A 集沒送出的草稿會在 B 集被遺留掃描撿起來
@@ -744,6 +747,16 @@ function restoreEditorDraft(draft) {
     quoteLayout: draft.quoteLayout && typeof draft.quoteLayout === 'object' ? draft.quoteLayout : null,
     textLayouts: draft.textLayouts && typeof draft.textLayouts === 'object' ? draft.textLayouts : {},
   };
+  // 2026-12-24 之前存的草稿，內文的分段記在版面的 lines；搬進文字裡，段落才留得住。
+  Object.entries(editorState.textLayouts).forEach(([key, values]) => {
+    const [pageId, region] = key.split('.');
+    const page = pageById(pageId);
+    if (!page || !isParagraphField(page, region) || !values?.lines) return;
+    editorState.copyEdits[pageId] = {
+      ...(editorState.copyEdits[pageId] || {}), [region]: values.lines.join('\n'),
+    };
+    delete editorState.textLayouts[key];
+  });
   storageSet(editorDraftKey, JSON.stringify({
     manifestSha256: reviewForm.dataset.manifestSha,
     ...editorState,
@@ -1239,7 +1252,8 @@ window.addEventListener('message', (event) => {
     });
     editorFields.querySelectorAll('[data-copy-field]').forEach((field) => {
       const region = field.dataset.copyField;
-      if (!textLayoutRegistry[currentEditorPage.role].includes(region) || !field.value.includes('\n')) return;
+      if (!textLayoutRegistry[currentEditorPage.role].includes(region) || !field.value.includes('\n')
+        || isParagraphField(currentEditorPage, region)) return;
       const base = activeTextLayout(currentEditorPage, region);
       if (base) setTextLayoutDraft(currentEditorPage, region, {
         ...base, lines: field.value.replace(/\r/g, '').split('\n'),
@@ -1391,7 +1405,7 @@ function buildEditorFields(page) {
     const caption = document.createElement('span');
     caption.textContent = fieldLabels[name] || name;
     const input = document.createElement('textarea');
-    input.rows = ['body', 'bridge', 'text', 'host_question'].includes(name) ? 4 : 2;
+    input.rows = isParagraphField(page, name) ? 9 : ['text', 'host_question'].includes(name) ? 4 : 2;
     input.dataset.copyField = name;
     const layoutValue = activeTextLayout(page, name);
     input.value = layoutValue?.lines ? layoutValue.lines.join('\n') : values[name];
@@ -1402,8 +1416,9 @@ function buildEditorFields(page) {
       // 但這裡只掃得到文字輸入框——不先接住已選的去背照，打字會把它洗掉。
       const next = {...assetEditsFor(page)};
       editorFields.querySelectorAll('[data-copy-field]').forEach((field) => {
+        const typed = field.value.replace(/\r/g, '');
         const normalised = textLayoutRegistry[page.role].includes(field.dataset.copyField)
-          ? field.value.replace(/\r/g, '').split('\n').join('') : field.value;
+          && !isParagraphField(page, field.dataset.copyField) ? typed.split('\n').join('') : typed;
         if (normalised !== page.fields[field.dataset.copyField]) next[field.dataset.copyField] = normalised;
       });
       if (Object.keys(next).length) editorState.copyEdits[page.page_id] = next;
@@ -1412,7 +1427,11 @@ function buildEditorFields(page) {
       persistEditorDraft();
       if (validateEditorFields(page)) {
         applyCopyToPreview(page, currentEditorValues(page));
-        if (textLayoutRegistry[page.role].includes(name)) {
+        if (isParagraphField(page, name)) {
+          // 舊草稿把內文的換行記成 lines，會蓋掉文字裡的分段
+          const base = activeTextLayout(page, name);
+          if (base?.lines) setTextLayoutDraft(page, name, {...base, lines: null}, {send: false});
+        } else if (textLayoutRegistry[page.role].includes(name)) {
           const base = activeTextLayout(page, name);
           if (base) {
             const lines = input.value.replace(/\r/g, '').split('\n');
@@ -1440,7 +1459,7 @@ function buildEditorFields(page) {
 }
 
 function manualLinesError(page, name, rawValue, values) {
-  if (!textLayoutRegistry[page.role].includes(name)) return null;
+  if (!textLayoutRegistry[page.role].includes(name) || isParagraphField(page, name)) return null;
   if (rawValue.includes('\r')) return '手動換行不可包含 CR 字元。';
   if (!rawValue.includes('\n')) return null;
   const lines = rawValue.split('\n');

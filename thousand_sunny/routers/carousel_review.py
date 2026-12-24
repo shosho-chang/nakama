@@ -49,6 +49,7 @@ from shared.schemas.carousel_publish import (
 from shared.schemas.podcast_carousel import (
     CAROUSEL_ASSET_FIELDS,
     CAROUSEL_DISPLAY_COPY_FIELDS,
+    CAROUSEL_PARAGRAPH_FIELDS,
     CAROUSEL_TEXT_LAYOUT_REGIONS,
     CAROUSEL_TEXT_SAFE_RECTS,
     CarouselCopyEdit,
@@ -662,6 +663,7 @@ def _context(episode_slug: str) -> dict:
         "text_layout_overrides": [
             item.model_dump(mode="json") for item in spec.layout_overrides.text_regions
         ],
+        "paragraph_fields": CAROUSEL_PARAGRAPH_FIELDS,
         "text_layout_registry": {
             role: list(regions) for role, regions in CAROUSEL_TEXT_LAYOUT_REGIONS.items()
         },
@@ -1157,6 +1159,37 @@ def _assert_manifest_sha256(value: str, manifest_sha256: str) -> None:
         )
 
 
+def _typed_breaks_are_paragraphs(
+    payload: CarouselEditorApplyRequest, spec: PodcastCarouselCopySpecV1
+) -> CarouselEditorApplyRequest:
+    """內文打的換行就是分段，存進文字裡。
+
+    2026-12-24 之前編輯器把內文的換行記成版面的 ``lines``（每行到哪裡為止），段落之間不會留空，
+    重做圖卡時也留不住。還開著舊頁面、或草稿是那時存的，送出時在這裡換過來。
+    """
+    saved = {(item.page_id, item.region) for item in spec.layout_overrides.text_regions}
+    copy_edits = {edit.page_id: edit for edit in payload.copy_edits}
+    layouts: list[CarouselTextLayoutEdit] = []
+    for item in payload.text_layout_overrides:
+        if item.region not in CAROUSEL_PARAGRAPH_FIELDS.get(item.role, ()) or not item.values.lines:
+            layouts.append(item)
+            continue
+        edit = copy_edits.get(item.page_id) or CarouselCopyEdit(
+            page_id=item.page_id,
+            role=item.role,
+            artifact_sha256=item.artifact_sha256,
+            fields={item.region: "-"},
+        )
+        fields = {**edit.fields, item.region: "\n".join(item.values.lines)}
+        copy_edits[item.page_id] = edit.model_copy(update={"fields": fields})
+        if (item.page_id, item.region) in saved:
+            values = item.values.model_copy(update={"lines": None})
+            layouts.append(item.model_copy(update={"values": values}))
+    return payload.model_copy(
+        update={"copy_edits": list(copy_edits.values()), "text_layout_overrides": layouts}
+    )
+
+
 def _append_feedback_revision(
     *,
     package_root: Path,
@@ -1209,6 +1242,7 @@ async def carousel_review_apply_edits(
     except (json.JSONDecodeError, TypeError, ValidationError) as error:
         raise HTTPException(status_code=422, detail="invalid structured carousel edits") from error
     _assert_manifest_sha256(payload.manifest_sha256, manifest_sha256)
+    payload = _typed_breaks_are_paragraphs(payload, spec)
 
     feedback_store = _load_feedback(package_root, manifest.episode_id)
     if any(

@@ -216,6 +216,9 @@ _SENTENCE_END = re.compile(r"[。！？!?\n]+")
 # 前一句拿掉之後，句首的連接詞可以跟著拿掉或換掉；「他說，」也一樣。
 _LEAD = re.compile(r"^(?:而且|而|但是|但|可是|不過|所以|好在|後來|然後|於是|結果|因此|就|說)+")
 _SAME_SENTENCE = 0.5
+# 一句一段之後，超過這個字數，字就得縮到 40px 以下；手機上一張卡只有 390px 寬。
+# 2026-12-24 試過壓到 110：放不下「他發現這個真的可以做」，前後又接不起來。
+MAX_POINT_BODY = 145
 
 
 def _sentences(text: str) -> list[str]:
@@ -236,16 +239,28 @@ def lint_source(
 
     修修 2026-12-24：他在貼文把「他都一直緊盯著」補成「一直緊盯著目標」，圖卡上還是缺受詞的
     那一句。他一句一句補過主詞和受詞，圖卡把句子改短，補的字就又不見了。
-    ``extra`` 是他在圖卡審核頁親手改過的字，跟貼文一樣算數。
+    ``extra`` 是他在圖卡審核頁親手改過的字，跟貼文一樣算數，長短也由他決定。
     """
+    extra = tuple(extra)
     source = {_sentence_key(s, guest): s for text in (post, *extra) for s in _sentences(text)}
     source.pop("", None)
+    his_words = {"".join(text.split()) for text in extra}
     out: list[LintFinding] = []
     added: dict[str, list[str]] = {}
     for p in pages:
         if _get(p, "role") != "point":
             continue
         pid = _get(p, "page_id")
+        body = "".join(_get(p, "body").split())
+        if len(body) > MAX_POINT_BODY and body not in his_words:
+            out.append(
+                LintFinding(
+                    "FAIL",
+                    pid,
+                    f"內文 {len(body)} 字，最多 {MAX_POINT_BODY} 字，手機上會擠成一團："
+                    "拿掉一整句背景，不要把句子改短",
+                )
+            )
         for sentence in _sentences(_get(p, "body")):
             key = _sentence_key(sentence, guest)
             if not key or key in source:
