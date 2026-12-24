@@ -71,7 +71,7 @@
         </div>
         <label for="publish-caption">貼文文案</label>
         <textarea id="publish-caption" name="caption" maxlength="5000" required
-                  placeholder="貼上已完成社群審稿的 caption。">{{ latest_job.caption if latest_job else '' }}</textarea>
+                  placeholder="貼上已完成社群審稿的 caption。">{{ caption }}</textarea>
         <p>相同文案與平台重送時，會回到同一個發布工作，避免重複貼文。</p>
         <div id="caption-compatibility" class="caption-compatibility" role="status" aria-live="polite"></div>
       </div>
@@ -220,7 +220,8 @@ function restoreDraft() {
   try {
     const draft = JSON.parse(raw);
     if (draft.manifestSha !== manifestSha) return;
-    caption.value = String(draft.caption || '');
+    // 只勾過平台、還沒寫字的草稿，不能把帶進來的文案清掉
+    if (draft.caption) caption.value = String(draft.caption);
     const selected = new Set(draft.platforms || []);
     publishForm.querySelectorAll('input[name="platforms"]').forEach((item) => { item.checked = !item.disabled && selected.has(item.value); });
   } catch (error) { storageRemove(draftKey); }

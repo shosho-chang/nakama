@@ -539,6 +539,15 @@ def _published_platforms(jobs: list[CarouselPublishJobV1]) -> list[str]:
     return sorted({platform for job in jobs for platform in published_publish_platforms(job)})
 
 
+def _drafted_caption(package_root: Path) -> str:
+    """這一集寫好的 IG 文案（``ig-carousel/caption.txt``）；沒有就空白，照舊自己貼。"""
+
+    try:
+        return (package_root / "caption.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 def _validated_publish_request(form, manifest: CarouselReviewManifestV1):
     caption = str(form.get("caption", "")).strip()
     if not caption:
@@ -742,6 +751,7 @@ async def carousel_publish_board(
             "approval": approval,
             "capabilities": capabilities,
             "latest_job": latest_job,
+            "caption": latest_job.caption if latest_job else _drafted_caption(package_root),
             "republish_required_platforms": republish_required,
             "latest_job_payload": (
                 _publish_job_payload(episode_slug, package_root, latest_job) if latest_job else None

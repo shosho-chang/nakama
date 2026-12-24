@@ -993,6 +993,21 @@ def test_approved_manifest_opens_stage6_publish_page(client):
     assert "沒有可用的自動發布端點" in response.text
 
 
+def test_publish_page_starts_with_the_drafted_caption(client):
+    """修修 2026-12-24：「貼文文案目前是空白的」。"""
+    app, root = client
+    approved = app.post(
+        f"/bridge/ig-cards/{EPISODE}/approve", data={"manifest_sha256": _manifest_sha(app)}
+    )
+    url = approved.json()["publish_url"]
+    assert "</textarea>" in app.get(url).text  # 沒有寫好的文案也開得起來
+    (root / EPISODE / "ig-carousel" / "caption.txt").write_text(
+        "先在下班後啟動你的「第二曲線」。\n\n留言「第二曲線」。\n", encoding="utf-8"
+    )
+    page = app.get(url).text
+    assert ">先在下班後啟動你的「第二曲線」。\n\n留言「第二曲線」。</textarea>" in page
+
+
 def test_publish_page_and_status_route_load_handwritten_legacy_v1_job(client):
     app, root = client
     manifest_sha = _manifest_sha(app)
