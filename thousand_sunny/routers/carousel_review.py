@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from starlette.requests import Request
 
 from agents.brook.podcast_carousel_autorun import is_autorunnable
-from agents.brook.podcast_carousel_render import _digest_files
+from agents.brook.podcast_carousel_render import _digest_files, with_current_layout
 from scripts.podcast_carousel_correction_job import (
     CorrectionJobTransitionError,
     correction_job_path,
@@ -946,6 +946,7 @@ async def carousel_editor_preview(
         f"{_preview_asset_token(episode_slug, manifest.template.sha256, current_sha256)}/"
     )
     source = _BASE_HREF_RE.sub(f'<base href="{base}">', source, count=1)
+    source = with_current_layout(source)
     source = source.replace(
         "</head>",
         f'<script>history.replaceState(null,"",`?page={page_index}`);</script></head>',

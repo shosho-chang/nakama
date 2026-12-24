@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -339,38 +340,41 @@ _WORD_WRAP_SCRIPT = r"""
     item.start=chosen.size;
     return true;
   };
-  // 重點卡的內文換行就是分段（修修 2026-12-24：「沒有分段，真的有一點難閱讀，尤其是在手機上面，
-  // 文字全部擠在一起，看起來壓力很大」）。段與段之間留大半行；他打一次或兩次換行都一樣。
+  // 內文換行就是分段（修修 2026-12-24：「沒有分段，真的有一點難閱讀，尤其是在手機上面，
+  // 文字全部擠在一起，看起來壓力很大」）。他打一次或兩次換行都一樣，每一張卡的間距也一樣：
+  // 「段落跟段落中間的間隔要比句跟句中間的間隔大，但是也不要大太多」。
   const paragraphs=(text)=>text.split(/\n+/).map(part=>part.trim()).filter(Boolean);
+  const asParagraph=(block,index)=>{
+    block.style.display="block";block.style.lineHeight="1.5";
+    if(index)block.style.marginTop=".5em";
+    return block;
+  };
   const splitBody=()=>{
     const node=canvas.querySelector('[data-fit-region="point.body"]');
     if(!node||node.childElementCount)return;
     const parts=paragraphs(node.textContent);
     node.style.maxHeight="";
     if(parts.length<2)return;
-    node.replaceChildren(...parts.map((part,index)=>{
-      const block=el("span",null,part);
-      block.style.display="block";block.style.lineHeight="1.45";
-      if(index)block.style.marginTop=".65em";
-      return block;
-    }));
+    node.replaceChildren(...parts.map((part,index)=>asParagraph(el("span",null,part),index)));
   };
   // 開場的內文兩句以上時，最後一句是給讀者的承諾，自成一段；只在詞和詞之間換行，
   // 「5 個心法」不拆，最後一行不要只剩一兩個字。修修自己排過行的（lines）照他的。
   const splitPromise=()=>{
     const node=canvas.querySelector('[data-fit-region="hook.bridge"]');
-    if(!node||node.childElementCount||!Intl.Segmenter)return;
+    if(!node||!Intl.Segmenter)return;
+    // 大字先排，用的是這一塊還沒調過字級的高度；審核頁預覽會重排很多次，每次都從頭來
+    if(node.dataset.fitLocked!=="true")node.style.fontSize=node.style.lineHeight=node.style.maxHeight="";
+    if(node.childElementCount)return;
     const text=node.textContent.trim(),typed=paragraphs(text);
     const at=text.search(/[^。！？]+[。！？]+[」』]?$/);
-    node.style.maxHeight="";
+    if(node.dataset.fitLocked!=="true")delete node.dataset.fitStart;
     if(typed.length<2&&at<1)return;
     node.replaceChildren();
     // 模板的 34px 在手機上只剩 12px，分段之後有空間就用重點卡的大小
     node.dataset.fitStart="42";
     (typed.length>1?typed:[text.slice(0,at),text.slice(at)]).forEach((part,index)=>{
-      const line=el("span");
-      line.style.display="block";line.style.wordBreak="keep-all";
-      if(index)line.style.marginTop=".5em";
+      const line=asParagraph(el("span"),index);
+      line.style.wordBreak="keep-all";
       const pieces=[];
       for(const word of words(part)){
         if(/\d\s*[個種件張]$/.test(pieces[pieces.length-1]||""))pieces[pieces.length-1]+=word;
@@ -556,6 +560,28 @@ _EDITOR_PROTECTED_SCRIPT = r"""
     }
 """
 
+_LAYOUT_PROLOGUE = "splitBody();splitPromise();askForComment();"
+_LAYOUT_BLOCK_RE = re.compile(
+    r"\n  const wordWrapRegions=\[.*?\n  const fit=window\.__carouselRefit=\(\)=>\{"
+    r"[^{}]*?window\.applyEditorPatch\?\.\(\);",
+    re.DOTALL,
+)
+
+
+def with_current_layout(render_input: str) -> str:
+    """審核頁的預覽換成現在的排版程式，跟送出之後出的圖一樣。
+
+    每一版圖卡存著它當時的排版程式；排版改過之後，舊版本的預覽會跟新出的圖不一樣
+    （2026-12-24 傑克飛：預覽第 2 頁空一整行、第 3 頁完全不留空，出圖兩頁都不是那樣）。
+    還沒有這段程式的更舊版本原樣回傳。
+    """
+
+    current = (
+        f"{_WORD_WRAP_SCRIPT}{_BUBBLE_FIT_SCRIPT}\n  const fit=window.__carouselRefit=()=>{{"
+        f"{_LAYOUT_PROLOGUE}window.applyEditorPatch?.();"
+    )
+    return _LAYOUT_BLOCK_RE.sub(lambda _: current, render_input, count=1)
+
 
 def _write_render_input(
     *,
@@ -629,7 +655,7 @@ def _write_render_input(
     if canonical_editor:
         rendered = rendered.replace(
             "{window.applyEditorPatch?.();",
-            "{splitBody();splitPromise();askForComment();window.applyEditorPatch?.();",
+            f"{{{_LAYOUT_PROLOGUE}window.applyEditorPatch?.();",
             1,
         )
         rendered = rendered.replace(

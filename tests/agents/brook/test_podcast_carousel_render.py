@@ -12,6 +12,7 @@ from agents.brook.podcast_carousel_render import (
     _write_render_input,
     render_carousel,
     snapshot_template,
+    with_current_layout,
 )
 from shared.schemas.podcast_carousel import (
     CarouselLayoutOverridesV1,
@@ -733,30 +734,52 @@ def test_opening_promise_is_its_own_paragraph(tmp_path: Path):
     not CHROME.is_file() or not DESIGN_TEMPLATE.is_dir(),
     reason="system Chrome and local Design System required",
 )
-def test_point_body_breaks_become_paragraphs(tmp_path: Path):
-    """修修 2026-12-24：「沒有分段，真的有一點難閱讀，尤其是在手機上面」。"""
+def test_breaks_become_paragraphs_with_the_same_gap_on_every_card(tmp_path: Path):
+    """修修 2026-12-24：「我希望段落跟段落中間的間隔要比句跟句中間的間隔大，但是也不要大太多」。"""
     cutouts = tmp_path / "cutouts"
     cutouts.mkdir()
     Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "guest.png")
     Image.new("RGBA", (600, 900), "#00000000").save(cutouts / "host.png")
+    payload = _spec().model_dump(mode="json")
+    hook = next(page for page in payload["pages"] if page["role"] == "hook")
+    hook.update(question="真的做得到嗎？", emphasis="做得到")
+    # 他在第 2 頁空了一行、第 3 頁只換行，兩張看起來要一樣
+    hook["bridge"] = "大概做到第六個案子的時候。\n\n他發現這個真的可以做。"
+    point = next(page for page in payload["pages"] if page["role"] == "point")
+    point.update(headline="先跑再說", emphasis="先跑")
+    point["body"] = "大概做到第六個案子的時候。\n他發現這個真的可以做。"
+    manifest = render_carousel(
+        spec=PodcastCarouselCopySpecV1.model_validate(payload),
+        package_root=tmp_path / "gaps",
+        template_dir=DESIGN_TEMPLATE,
+        cutouts_dir=cutouts,
+        chrome=CHROME,
+    )
+    for role, region, size in (("hook", "hook.bridge", 42), ("point", "point.body", 44)):
+        card = next(page for page in manifest.pages if page.role == role)
+        assert card.fit.status == "fit", card.fit.notes
+        assert card.fit.regions[region] == size
+        lines = _dark_lines(card.image.path, top=580)
+        # 行距是字級的 1.5 倍，換段是 2 倍
+        assert lines[-1][0] - lines[-2][0] == pytest.approx(size * 2, abs=5), role
 
-    def gaps(name: str, joiner: str) -> list[int]:
-        payload = _spec().model_dump(mode="json")
-        page = next(page for page in payload["pages"] if page["role"] == "point")
-        body = joiner.join(["大概做到第六個案子的時候。", "他發現這個真的可以做。"])
-        page.update(headline="先跑再說", emphasis="先跑", body=body)
-        manifest = render_carousel(
-            spec=PodcastCarouselCopySpecV1.model_validate(payload),
-            package_root=tmp_path / name,
-            template_dir=DESIGN_TEMPLATE,
-            cutouts_dir=cutouts,
-            chrome=CHROME,
-        )
-        point = next(page for page in manifest.pages if page.role == "point")
-        assert point.fit.status == "fit", point.fit.notes
-        assert point.fit.regions["point.body"] == 44
-        lines = _dark_lines(point.image.path, top=580)
-        return [after[0] - before[0] for before, after in zip(lines, lines[1:])]
+    render_input = Path(manifest.render_input.path).read_text(encoding="utf-8")
+    assert with_current_layout(render_input) == render_input
 
-    # 一個換行就留出大半行；多打一個空行不會空更多
-    assert gaps("typed", "\n")[-1] == gaps("blank", "\n\n")[-1] >= 44 * 2
+
+def test_preview_of_an_older_revision_uses_the_current_layout():
+    """2026-12-24 傑克飛：r002 的預覽用舊排版，空一行就真的空一整行、只換行就完全不留空。"""
+    old = (
+        "<script>const canvas=1;"
+        "\n  const wordWrapRegions=[\n];\n  const splitPromise=()=>{old()};"
+        "\n  const fit=window.__carouselRefit=()=>{splitPromise();window.applyEditorPatch?.();"
+        "const diagnostics={};}</script>"
+    )
+    new = with_current_layout(old)
+    assert "old()" not in new
+    assert "splitBody();splitPromise();askForComment();window.applyEditorPatch?.();const" in new
+    assert new.count("const wordWrapRegions=") == new.count("window.__carouselRefit=") == 1
+    assert new.startswith("<script>const canvas=1;") and new.endswith(
+        "const diagnostics={};}</script>"
+    )
+    assert with_current_layout("<script>更舊的版本</script>") == "<script>更舊的版本</script>"

@@ -1546,6 +1546,20 @@ def test_structured_editor_preview_uses_real_render_dom_and_scoped_snapshot_asse
     assert asset.status_code == 200
 
 
+def test_editor_preview_is_served_with_the_current_layout_code(client, monkeypatch):
+    import thousand_sunny.routers.carousel_review as review_module
+
+    app, _ = client
+    monkeypatch.setattr(
+        review_module, "with_current_layout", lambda source: source + "<!--現在的排版-->"
+    )
+    preview = app.get(
+        f"/bridge/ig-cards/{EPISODE}/preview/cover",
+        params={"manifest_sha256": _manifest_sha(app)},
+    )
+    assert "<!--現在的排版-->" in preview.text
+
+
 @pytest.mark.parametrize("asset_name", ["preview.css", "preview.js", "preview.png"])
 def test_editor_preview_rejects_snapshot_asset_mutation_after_verification(client, asset_name):
     app, root = client
