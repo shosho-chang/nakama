@@ -12,7 +12,8 @@ Resolve API 也改不了既有字幕 item 的文字，所以單句文字修正�
 
 子命令：
     pieces     唯讀。列出 V1 上某支來源檔的每一段剪輯：tl_start／tl_end／src_start_frame／src_fps
-    map-cues   純計算。裁決後的「來源秒數」字幕 → timeline 幀，產出 rebuild 吃的 cues.json
+    map-cues   純計算。裁決後的「來源秒數」字幕 → timeline 幀，補滿句間空白，
+               產出 rebuild 吃的 cues.json
     rebuild    備份 duplicate → 確認 current timeline → 快照 → 合併（重疊檢查）→ 清空 →
                append → 逐句驗證 → SaveProject。`--scratch` 改在拋棄式副本上跑，驗完即刪
 
@@ -60,6 +61,10 @@ EXIT_MISMATCH = 1
 EXIT_PRECONDITION = 2
 
 DEFAULT_TIMELINE_FPS = Fraction(30)
+
+# 句間空白 ≤ 這個秒數就補滿；更長視為真靜默，不補但要印出來。
+# 與 shared.subtitle_finalize.finalize_cues 的 gap_close_max 預設同值（測試鎖住兩者一致）
+GAP_CLOSE_MAX_SEC = 3
 
 # Resolve 的 clip property「FPS」回小數字串（如 "29.97"）；換回精確的 NTSC 分數
 _NTSC = {
@@ -479,6 +484,46 @@ def map_cues(pieces: Mapping[str, Piece], rows: object) -> list[dict[str, Any]]:
     return mapped
 
 
+def close_gaps(
+    pieces: Mapping[str, Piece],
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    fps: Fraction = DEFAULT_TIMELINE_FPS,
+) -> tuple[list[dict[str, Any]], int, list[tuple[str, str, float]]]:
+    """同一區塊內前一句延長到下一句開始，字幕連續顯示、中間不閃空白。
+
+    修修 2026-12-24（20261222 洪元建）：「introduction 跟 outro 的字幕中間都會有留空白……
+    平常你在做節目的字幕的時候，中間都不太會留空白」。
+
+    - 區塊＝timeline 上首尾相接的 pieces。片頭與片尾之間隔著正片，不相接，所以片頭最後
+      一句不會被拉到正片上，也不會跨到片尾；區塊最後一句維持講完就收。
+    - 兩句之間有剪接點時，前句結尾與後句開頭都對齊剪接點，字幕跟著畫面一起換。
+    - 超過 ``GAP_CLOSE_MAX_SEC`` 是真靜默：不補，列在回傳值，呼叫端要印出來。
+
+    不直接呼叫 ``finalize_cues``：它以秒計算、不認得剪接點與區塊，還會一併改標點與語助詞，
+    而這裡的文字已經裁決過。回傳 (依時間排序的新 rows, 補了幾處, 真靜默 [(前句, 後句, 秒)])。
+    """
+    out = [dict(row) for row in sorted(rows, key=lambda r: r["tl_start_frame"])]
+    ordered = sorted(pieces.values(), key=lambda p: p.tl_start)
+    joins = [b.tl_start for a, b in zip(ordered, ordered[1:]) if a.tl_end == b.tl_start]
+    breaks = [a.tl_end for a, b in zip(ordered, ordered[1:]) if a.tl_end != b.tl_start]
+    closed = 0
+    silences: list[tuple[str, str, float]] = []
+    for previous, current in zip(out, out[1:]):
+        end, start = previous["tl_end_frame"], current["tl_start_frame"]
+        if start <= end or any(end <= edge <= start for edge in breaks):
+            continue
+        if Fraction(start - end) / fps > GAP_CLOSE_MAX_SEC:
+            silences.append(
+                (previous["text"], current["text"], round(float((start - end) / fps), 2))
+            )
+            continue
+        cut = next((join for join in joins if end <= join <= start), start)
+        previous["tl_end_frame"] = current["tl_start_frame"] = cut
+        closed += 1
+    return out, closed, silences
+
+
 def load_add_cues(path: Path, expected_timeline: str | None = None) -> list[Cue]:
     """讀 map-cues 產出的 cues.json（只用 tl_start_frame／tl_end_frame／text）。
 
@@ -685,7 +730,7 @@ def cmd_map_cues(args: argparse.Namespace) -> int:
         except (OSError, json.JSONDecodeError) as exc:
             raise RebuildError(f"cannot read {args.input}: {exc}") from exc
         pieces = load_pieces(data)
-        mapped = map_cues(pieces, data.get("cues"))
+        mapped, closed, silences = close_gaps(pieces, map_cues(pieces, data.get("cues")))
     except RebuildError as exc:
         print(f"ABORT: {exc}", file=sys.stderr)
         return EXIT_PRECONDITION
@@ -701,6 +746,9 @@ def cmd_map_cues(args: argparse.Namespace) -> int:
             f"{row['piece']:>4} {row['tl_start_frame']:>7}-{row['tl_end_frame']:>7} "
             f"{format_srt_timestamp(row['tl_start_frame'])} {row['text']}"
         )
+    print(f"closed {closed} gap(s); {len(silences)} silence(s) over {GAP_CLOSE_MAX_SEC}s kept")
+    for before, after, seconds in silences:
+        print(f"  silence {seconds}s: {before} / {after}")
     print(f"{len(mapped)} cues -> {args.out}")
     return EXIT_OK
 
