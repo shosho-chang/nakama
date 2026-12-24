@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Any, Literal
 
 MAX_PAGES = 10  # 超過 10 張只能手動發（publish_compatibility = manual_only）
@@ -206,6 +207,72 @@ def lint_pages(pages: Iterable[Any]) -> list[LintFinding]:
                 None,
                 f"{len(colon_cards)} 張的內文都用冒號（{'、'.join(colon_cards)}），最多 "
                 f"{MAX_COLON_CARDS} 張：直接講，不用「X 的是：」起頭",
+            )
+        )
+    return out
+
+
+_SENTENCE_END = re.compile(r"[。！？!?\n]+")
+# 前一句拿掉之後，句首的連接詞可以跟著拿掉或換掉；「他說，」也一樣。
+_LEAD = re.compile(r"^(?:而且|而|但是|但|可是|不過|所以|好在|後來|然後|於是|結果|因此|就|說)+")
+_SAME_SENTENCE = 0.5
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in _SENTENCE_END.split(text) if s.strip()]
+
+
+def _sentence_key(sentence: str, guest: str) -> str:
+    """比對用：不看標點與 emoji，「他」和來賓的名字當成同一個字，句首連接詞和「也」不算。"""
+    for name in filter(None, (guest and f"{guest}的", guest, "他的", "他", "也")):
+        sentence = sentence.replace(name, "")
+    return _LEAD.sub("", "".join(re.findall(r"\w", sentence)))
+
+
+def lint_source(
+    pages: Iterable[Any], post: str, guest: str, extra: Iterable[str] = ()
+) -> list[LintFinding]:
+    """重點卡內文的每一句，都要是修修定稿貼文裡的一整句。
+
+    修修 2026-12-24：他在貼文把「他都一直緊盯著」補成「一直緊盯著目標」，圖卡上還是缺受詞的
+    那一句。他一句一句補過主詞和受詞，圖卡把句子改短，補的字就又不見了。
+    ``extra`` 是他在圖卡審核頁親手改過的字，跟貼文一樣算數。
+    """
+    source = {_sentence_key(s, guest): s for text in (post, *extra) for s in _sentences(text)}
+    source.pop("", None)
+    out: list[LintFinding] = []
+    added: dict[str, list[str]] = {}
+    for p in pages:
+        if _get(p, "role") != "point":
+            continue
+        pid = _get(p, "page_id")
+        for sentence in _sentences(_get(p, "body")):
+            key = _sentence_key(sentence, guest)
+            if not key or key in source:
+                continue
+            score, near = max(
+                ((SequenceMatcher(None, key, k).ratio(), k) for k in source), default=(0.0, "")
+            )
+            if score >= _SAME_SENTENCE:
+                out.append(
+                    LintFinding(
+                        "FAIL",
+                        pid,
+                        f"跟貼文的句子不一樣：「{sentence}」。貼文是「{source[near]}」。"
+                        "整句照貼文，太長就整句拿掉",
+                    )
+                )
+            else:
+                added.setdefault(pid, []).append(sentence)
+    level: Literal["FAIL", "WARN"] = "FAIL" if len(added) > 1 else "WARN"
+    for pid, sentences in added.items():
+        listed = "、".join(f"「{s}」" for s in sentences)
+        out.append(
+            LintFinding(
+                level,
+                pid,
+                f"貼文裡沒有 {listed}：先找貼文別的地方（多半在開頭介紹來賓那幾段）有沒有寫，"
+                "有就用那裡的原句；整篇都沒寫，才可以補，而且只有一張可以",
             )
         )
     return out

@@ -37,6 +37,7 @@ from agents.brook.podcast_carousel_agent import (  # noqa: E402
     ep_number,
     episode_title,
     guest_name,
+    review_edits,
 )
 from agents.brook.podcast_carousel_copy import (  # noqa: E402
     TranscriptIndex,
@@ -48,6 +49,7 @@ from agents.brook.podcast_carousel_lint import (  # noqa: E402
     LintFinding,
     failures,
     lint_pages,
+    lint_source,
 )
 from agents.brook.podcast_carousel_panel import PanelResult  # noqa: E402
 from agents.brook.podcast_carousel_review import build_panel, track  # noqa: E402
@@ -97,7 +99,13 @@ def materialise(episode_dir: Path, revision: str, guest_title: str) -> tuple[Pat
     if not guest_title.strip():
         raise ValueError("--guest-title 不能是空的")
     draft = _DraftResponse.model_validate_json((work / "draft.json").read_text(encoding="utf-8"))
-    findings = lint_pages(draft.pages)
+    hand_edits = review_edits(episode_dir)
+    findings = lint_pages(draft.pages) + lint_source(
+        draft.pages,
+        post,
+        guest_name(episode_dir),
+        extra=[text for (_, field), text in hand_edits.items() if field == "body"],
+    )
     if failures(findings):
         raise LintFailed(findings)
     cutouts = {p.name for p in (episode_dir / "packaging" / "cutouts").glob("*.png")}

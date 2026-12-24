@@ -16,8 +16,12 @@
 
 開關是環境變數 ``NAKAMA_ACCEPTANCE=1``，只在啟動驗收站時設；正式站（8000）不設。
 
-``NAKAMA_ACCEPTANCE_ALLOW``（逗號分隔）可以放行其中一項，要修修同意才在啟動時設。目前只有
-``fb_post``：把 FB 貼文發到粉專。它的紀錄全在集數資料夾裡，不靠驗收站那份資料庫副本。
+``NAKAMA_ACCEPTANCE_ALLOW``（逗號分隔）可以放行其中幾項：
+
+- ``fb_post``：把 FB 貼文發到粉專，要修修同意才在啟動時設。
+- ``carousel_edit``：他在圖卡審核頁改了字，就出新的一版圖（還要 ``NAKAMA_CAROUSEL_AUTORUN=1``）。
+
+兩項的紀錄都在集數資料夾裡，不靠驗收站那份資料庫副本。
 """
 
 from __future__ import annotations

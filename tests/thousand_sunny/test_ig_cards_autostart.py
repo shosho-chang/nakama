@@ -166,6 +166,21 @@ class TestSmallEditOfTheFinalPost:
         assert agent.previous_revision(work) is None
         assert "## 上一版" not in self._text(episode, work)
 
+    def test_words_he_changed_on_the_review_page_are_handed_over(self, episode):
+        def spec(revision: str, body: str) -> None:
+            page = {"page_id": "point-a", "headline": "標題", "body": body}
+            _write(
+                episode / "ig-carousel" / "revisions" / revision / "copy_spec.v1.json",
+                json.dumps({"pages": [page]}, ensure_ascii=False),
+            )
+
+        work = self._done(episode, "r001")
+        spec("r001", "他都一直緊盯著。")
+        assert agent.review_edits(episode) == {}
+        spec("r002", "他都一直緊盯著目標。")  # 審核頁改字出的一版，沒有 draft.json
+        assert agent.review_edits(episode) == {("point-a", "body"): "他都一直緊盯著目標。"}
+        assert "`point-a` 的 body：他都一直緊盯著目標。" in self._text(episode, work)
+
 
 class TestPolicy:
     @pytest.fixture

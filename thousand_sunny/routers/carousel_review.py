@@ -87,7 +87,7 @@ def _autorun_enabled() -> bool:
     **認領**走、再因為找不到 Chrome 而標成 `failed`——比原本的行為更糟，因為
     那張單本來還可以留在 `queued` 等真的執行者來接。fail closed。
     """
-    if acceptance.active():
+    if acceptance.blocks("carousel_edit"):
         return False
     return os.environ.get("NAKAMA_CAROUSEL_AUTORUN", "0").strip().lower() in {
         "1",

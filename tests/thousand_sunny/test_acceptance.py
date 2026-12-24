@@ -85,6 +85,9 @@ class TestGuardedPaths:
 
         monkeypatch.setenv("NAKAMA_CAROUSEL_AUTORUN", "1")
         assert carousel_review._autorun_enabled() is False
+        # 修修在驗收站改圖卡的字要會出圖：只放行這一項
+        monkeypatch.setenv("NAKAMA_ACCEPTANCE_ALLOW", "fb_post,carousel_edit")
+        assert carousel_review._autorun_enabled() is True
 
     def test_carousel_autorun_untouched_off_site(self, monkeypatch):
         from thousand_sunny.routers import carousel_review

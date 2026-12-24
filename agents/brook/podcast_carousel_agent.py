@@ -46,6 +46,8 @@ REVIEWER = "carousel-reviewer"
 MODEL = "claude-opus-5-6"
 #: 工作夾裡留一份這一版照的定稿貼文
 POST_COPY = "post.md"
+#: 圖卡審核頁上改得到的文字欄位
+EDITED_FIELDS = ("headline", "body", "question", "bridge", "text", "emphasis")
 DEFAULT_TEMPLATE = Path(
     r"E:\Company\02_品牌資源_BrandAssets\Shosho Abnormal Universe Design System"
     r"\templates\ig-carousel-episode"
@@ -308,6 +310,40 @@ def previous_revision(work_dir: Path) -> Optional[Path]:
     return max(done, key=lambda d: d.name, default=None)
 
 
+def review_edits(episode_dir: Path) -> dict[tuple[str, str], str]:
+    """修修在圖卡審核頁親手改過的字：``{(page_id, 欄位): 他改成的}``，後改的蓋掉先改的。
+
+    審核頁改字會直接出新的一版，那一版沒有 ``editorial/rNNN/draft.json``；跟前一版比，
+    不一樣的就是他改的。
+    """
+    package = Path(episode_dir) / "ig-carousel"
+    edits: dict[tuple[str, str], str] = {}
+    before: dict[str, dict] = {}
+    for path in sorted((package / "revisions").glob("r*/copy_spec.v1.json")):
+        spec = json.loads(path.read_text(encoding="utf-8"))
+        pages = {page["page_id"]: page for page in spec["pages"]}
+        by_hand = not (package / "editorial" / path.parent.name / "draft.json").is_file()
+        for page_id, page in pages.items():
+            old = before.get(page_id)
+            for field in EDITED_FIELDS:
+                text = page.get(field)
+                if by_hand and old and isinstance(text, str) and text != old.get(field):
+                    edits[(page_id, field)] = text
+        before = pages
+    return edits
+
+
+def _edits_note(episode_dir: Path) -> str:
+    edits = review_edits(episode_dir)
+    if not edits:
+        return ""
+    lines = "\n".join(f"- `{pid}` 的 {field}：{text}" for (pid, field), text in edits.items())
+    return (
+        "\n## 修修在圖卡審核頁親手改過的字\n"
+        f"{lines}\n這些照抄，一個字都不改。貼文後來又改到同一句的，才照貼文。\n"
+    )
+
+
 def _previous_note(work_dir: Path) -> str:
     before = previous_revision(work_dir)
     if before is None:
@@ -317,7 +353,7 @@ def _previous_note(work_dir: Path) -> str:
         "\n## 上一版\n"
         f"這一集做過一版：那時的貼文是 `{folder}/{POST_COPY}`，草稿是 `{folder}/draft.json`。\n"
         "先比對兩份貼文改了哪裡。沒有受影響的卡，從上一版的草稿照抄，一個字都不改；"
-        "只重寫貼文改到的那幾張。\n"
+        "只重寫貼文改到的那幾張，還有內文不是貼文原句、第 3 步退回來的那幾張。\n"
     )
 
 
@@ -341,7 +377,7 @@ def instructions(policy: Policy, *, number: int) -> str:
         "python": py,
         "reviewer": REVIEWER,
         "lenses": lenses,
-        "previous": _previous_note(work),
+        "previous": _previous_note(work) + _edits_note(ep),
     }
     text = _PROMPT.read_text(encoding="utf-8").split("-->\n", 1)[1]
     return re.sub(r"<<(\w+)>>", lambda m: values[m.group(1)], text)

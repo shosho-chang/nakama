@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from agents.brook.podcast_carousel_lint import failures, lint_pages
+from agents.brook.podcast_carousel_lint import failures, lint_pages, lint_source
 from scripts import ig_cards_tools
 
 
@@ -215,3 +215,46 @@ def test_promised_count_must_match_the_point_cards() -> None:
     found = failures(lint_pages(cards))
     assert [f.page_id for f in found] == ["hook"]
     assert "六個心法" in found[0].message and "5 張" in found[0].message
+
+
+POST = """他在科技業工作了將近十年，後來才全心投入自己的公司。
+▍給自己定一個明確的期限
+他說，2021 年他兒子剛好要升小一，他就用這個當作目標。
+有了這個目標，那三年他就很有意識地規劃下班後的時間，網站要做到多少個，他都一直緊盯著目標。
+"""
+
+
+class TestBodyIsCopiedFromThePost:
+    """修修 2026-12-24：貼文補成「緊盯著目標」，圖卡上還是「緊盯著」。"""
+
+    def _lint(self, *bodies: str, extra: tuple[str, ...] = ()):
+        pages = [
+            _page(f"point-{i}", "point", headline="標題", emphasis="標題", body=body)
+            for i, body in enumerate(bodies)
+        ]
+        return lint_source(pages, POST, "傑克飛", extra)
+
+    def test_whole_sentences_pass_with_the_guest_named_and_the_lead_dropped(self):
+        assert (
+            self._lint(
+                "2021 年傑克飛的兒子剛好要升小一，他就用這個當作目標。"
+                "有了這個目標，那三年他就很有意識地"
+                "規劃下班後的時間，網站要做到多少個，他都一直緊盯著目標。"
+            )
+            == []
+        )
+
+    def test_a_dropped_object_is_refused_and_shows_the_post(self):
+        (finding,) = self._lint(
+            "有了這個目標，那三年他就很有意識地規劃下班後的時間，網站要做到多少個，他都一直緊盯著。"
+        )
+        assert finding.level == "FAIL" and "他都一直緊盯著目標" in finding.message
+
+    def test_only_one_card_may_add_what_the_post_never_says(self):
+        added = "現在公司已經有三百多個客戶。"
+        assert [f.level for f in self._lint(added)] == ["WARN"]
+        assert [f.level for f in self._lint(added, "創業需要一點運氣。")] == ["FAIL", "FAIL"]
+
+    def test_what_he_typed_on_the_review_page_counts_as_his(self):
+        typed = "網站要做到幾個，他每個月都會算一次。"
+        assert self._lint(typed, extra=(typed,)) == []
