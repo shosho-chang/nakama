@@ -2,6 +2,10 @@
 
 ## 為什麼短片要自己一條
 
+（2026-12-24 補記：ADR-065 收據鏈的程式已隨 ADR-066 Phase 7 從 repo 移除，
+`build_authoritative_broll_receipt` 現在只會報錯；長片改走
+`scripts/run_finished_cut_production.py`。以下是 2026-09 當時另開這條 gate 的理由。）
+
 長片的素材由 ADR-065 的 Director → DP → 語意稽核收據鏈授權。短片今天走不了那條：
 
 - SKILL Step 3.2 已把那條鏈標為「已停用（ADR-066）… 不要執行」

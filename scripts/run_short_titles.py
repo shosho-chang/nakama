@@ -28,8 +28,10 @@ items/media 先清；v1 的「titles - <id>」巢狀層與子 timeline 一併清
 到 latest，且 cache hash 不含引擎版本；升版是有意識的決定：改版號→重渲
 樣張驗過→cache 自然失效重建）。
 
-用法：
-    python scripts/run_short_titles.py <episode> --id punch-S1 [--stills <dir>]
+用法：這支已經沒有可用的 CLI。直接跑走的是 ADR-065 的長片收據鏈，那條鏈已隨
+ADR-066 Phase 7 移除，`main()` 會立刻報錯並指向新流程。短片由
+`scripts/run_shortform_titles.py` 以 `apply(..., transcript_guarantee=True)` 呼叫；
+長片走 `scripts/run_finished_cut_production.py`。
 """
 
 from __future__ import annotations
@@ -38,12 +40,12 @@ import argparse
 import hashlib
 import json
 import logging
-import os
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import NoReturn
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -57,6 +59,7 @@ from run_highlight_cut import FORMAT_LABEL  # noqa: E402
 from run_short_tighten import TIGHTEN_DIR, _load_winner, _open_editorial_master  # noqa: E402
 
 from agents.brook.script_video.highlight_broll import (  # noqa: E402
+    LEGACY_RECEIPT_CHAIN_REMOVED,
     BrollContractError,
     verify_visual_recipe_lineage,
 )
@@ -567,86 +570,10 @@ def _load_titles(episode_dir: Path, cid: str) -> tuple[Path, list[dict]]:
     return path, titles
 
 
-def validate_plan(episode_dir: Path, cid: str) -> dict:
-    """Read-only preflight for the complete audited content-visual recipe pair."""
+def validate_plan(episode_dir: Path, cid: str) -> NoReturn:
+    """長片 ADR-065 收據鏈的 read-only preflight。那條鏈已移除，一律 fail-closed。"""
 
-    master = _open_editorial_master(episode_dir)
-    candidate, _winner = _load_winner(episode_dir, cid, master.identity())
-    _path, titles = _load_titles(episode_dir, cid)
-    try:
-        lineage, _broll = verify_visual_recipe_lineage(
-            episode_dir,
-            cid,
-            str(candidate["format"]),
-            master.identity(),
-            title_items=titles,
-            editorial_master=master,
-        )
-    except BrollContractError as exc:
-        raise SystemExit(f"Title visual production gate 失敗：{exc}") from exc
-    return {
-        "status": "plan-valid",
-        "cut_id": cid,
-        "format": candidate["format"],
-        "title_count": len(titles),
-        "visual_pipeline_content_hash": lineage["content_hash"],
-    }
-
-
-def emit_audited_recipe(
-    cid: str,
-    materializations: list[dict] | tuple[dict, ...],
-    *,
-    output_dir: Path,
-) -> Path:
-    """Deterministically project accepted title materializations into one recipe."""
-
-    from agents.brook.script_video.highlight_visual_pipeline import (
-        HighlightVisualContractError,
-        validate_materialization_projection,
-    )
-
-    titles: list[dict] = []
-    for index, raw in enumerate(materializations):
-        try:
-            projection = validate_materialization_projection(
-                raw, label=f"materializations[{index}]"
-            )
-        except HighlightVisualContractError as exc:
-            raise BrollContractError(f"DP title materialization schema 不合法：{exc}") from exc
-        if projection["target_lane"] != "title_track3":
-            continue
-        implementation = projection["implementation_kind"]
-        if implementation not in {"hero_title", "supporting_title"}:
-            raise BrollContractError(f"DP title implementation 不合法：{implementation}")
-        spec = projection["render_spec"]
-        if not isinstance(spec, dict) or not isinstance(spec.get("render_params"), dict):
-            raise BrollContractError("DP title 缺少 exact render_spec")
-        params = spec["render_params"]
-        titles.append(
-            {
-                "text": projection["on_screen_text"],
-                "t0": projection["t0"],
-                "t1": projection["t1"],
-                "tier": 1 if implementation == "hero_title" else 2,
-                "style": params["style"],
-                "pos_y": params["pos_y"],
-                "source_range": projection["source_range"],
-                "media_path": projection["media"]["path"],
-                "provenance": projection["provenance"],
-                "render_spec": projection["render_spec"],
-                "visual_materialization": projection,
-            }
-        )
-    output_dir.mkdir(parents=True, exist_ok=True)
-    destination = output_dir / f"{cid}_titles.json"
-    temporary = destination.with_suffix(destination.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps({"titles": titles}, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    os.replace(temporary, destination)
-    return destination
+    raise SystemExit(LEGACY_RECEIPT_CHAIN_REMOVED)
 
 
 def apply(
@@ -1158,9 +1085,11 @@ def apply(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> NoReturn:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    parser = argparse.ArgumentParser(description="短片橘底大字 punch 卡（hyperframes overlay）")
+    parser = argparse.ArgumentParser(
+        description="（已退役）ADR-065 長片字卡 CLI；短片請改用 run_shortform_titles.py"
+    )
     parser.add_argument("episode", help="episode 資料夾")
     parser.add_argument("--id", required=True, help="winner id（如 punch-S1）")
     parser.add_argument("--stills", help="物化後渲樣張到此資料夾")
@@ -1169,14 +1098,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="驗 current Director/DP/Audit、exact recipes/media，不連 Resolve",
     )
-    args = parser.parse_args(argv)
-    result = (
-        validate_plan(Path(args.episode), args.id)
-        if args.validate_only
-        else apply(Path(args.episode), args.id, Path(args.stills) if args.stills else None)
-    )
-    print(json.dumps(result, ensure_ascii=False, indent=1))
-    return 0
+    parser.parse_args(argv)
+    # 這支 CLI 從不帶 transcript_guarantee：--validate-only 與直接 apply 走的都是
+    # ADR-065 的長片收據鏈，一定會被 Title visual production gate 擋下。在這裡就
+    # 講清楚，不要讓人先撞到「titles.json 不存在」之類的前置錯誤，才發現整條路
+    # 已經退役。舊參數照樣收，舊指令才會看到這句話而不是 argparse 的用法錯誤。
+    raise SystemExit(LEGACY_RECEIPT_CHAIN_REMOVED)
 
 
 if __name__ == "__main__":
