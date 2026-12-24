@@ -19,9 +19,11 @@
 ``NAKAMA_ACCEPTANCE_ALLOW``（逗號分隔）可以放行其中幾項：
 
 - ``fb_post``：把 FB 貼文發到粉專，要修修同意才在啟動時設。
+- ``carousel_post``：把 IG 圖卡發到 Instagram／FB 粉專，現在發或到點發（到點發還要
+  ``NAKAMA_DUE_PUBLISH=1``）。
 - ``carousel_edit``：他在圖卡審核頁改了字，就出新的一版圖（還要 ``NAKAMA_CAROUSEL_AUTORUN=1``）。
 
-兩項的紀錄都在集數資料夾裡，不靠驗收站那份資料庫副本。
+這幾項的紀錄都在集數資料夾裡，不靠驗收站那份資料庫副本。
 """
 
 from __future__ import annotations

@@ -116,7 +116,8 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn-modal-secondary" data-cp-cancel>取消</button>
-        <button type="submit" form="cp-form" class="btn-modal-primary" data-cp-ok disabled>發布</button>
+        {#-- formnovalidate：「現在發布」時間欄是空的，少了它瀏覽器會默默擋下送出 --#}
+        <button type="submit" form="cp-form" formnovalidate class="btn-modal-primary" data-cp-ok disabled>發布</button>
       </div>
     </dialog>
     {% endif %}

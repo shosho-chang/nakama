@@ -82,6 +82,12 @@ def _lease_over(job: CarouselPublishJobV1, now: datetime) -> bool:
     return job.claim is None or now >= job.claim.lease_expires_at
 
 
+def _refusal(platform: str, error: str) -> str:
+    """平台退回來的理由，拿掉前面那段 API 路徑（``Meta POST …/media_publish failed: ``）。"""
+    name, (head, sep, reason) = LABELS.get(platform, platform), error.partition(" failed: ")
+    return f"{name} 沒有收：{reason}" if sep and head.startswith("Meta ") else f"{name}：{error}"
+
+
 def view(jobs: list[CarouselPublishJobV1], now: Optional[datetime] = None) -> View:
     """``jobs``：同一版圖卡的發布工作，舊到新。"""
     now = now or datetime.now(UTC)
@@ -117,7 +123,7 @@ def view(jobs: list[CarouselPublishJobV1], now: Optional[datetime] = None) -> Vi
             return View(state=UNSURE, message=why, unsure=open_, **base)
         return View(state=FAILED, message=_INTERRUPTED, **base)
     if job.status == "failed":
-        why = [f"{LABELS.get(r.platform, r.platform)}：{r.error}" for r in job.results if r.error]
+        why = [_refusal(r.platform, r.error) for r in job.results if r.error]
         return View(state=FAILED, message="\n".join(why) or str(job.error or ""), **base)
     return View(state=DONE, **base)
 

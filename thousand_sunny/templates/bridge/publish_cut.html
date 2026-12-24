@@ -102,7 +102,7 @@
   .pcu-dlg::backdrop { background: oklch(0 0 0 / .4); }
   .pcu-dlg h2 { margin: 0; font-size: 17px; color: var(--sho-ink); }
   .pcu-dlg p { margin: 8px 0 0; line-height: 1.7; color: var(--sho-text-2); }
-  .pcu-dlg-e { color: var(--sho-error); }
+  .pcu-dlg .pcu-dlg-e { color: var(--sho-error); }
   .pcu-dlg-f { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
 </style>
 </head>
@@ -180,9 +180,10 @@
       {% set ready = t.title and t.description and file_exists %}
       {% set movable = rel.format == 'long' and t.video_id and t.status == 'uploaded' %}
       <div class="pcu-time">
-        {% if not locked or (movable and not public_now and not platform_when) %}
-          {% if movable %}<p class="pt-note">影片在 YouTube 上了，目前是{{ PRIVACY.get(t.platform_privacy_status, '私人') }}</p>{% endif %}
-          {% call pt.pick(typed_at, 'pcu-form') %}
+        {% if sending %}
+          <div class="pt"><span class="pt-l">發布時間</span><p class="pt-when">{{ sending }}<em>上傳中</em></p></div>
+        {% elif not locked or (movable and not public_now and not platform_when) %}
+          {% call pt.pick(typed_at, 'pcu-form', '影片在 YouTube 上了，目前是' ~ PRIVACY.get(t.platform_privacy_status, '私人') if movable) %}
             <button class="sho-btn" type="button" data-pcu-go="{{ 'set' if movable else 'schedule' }}" {% if not movable and not ready %}disabled{% endif %}>排定發布</button>
             <button class="sho-btn sho-btn--ghost" type="button" data-pcu-go="now" {% if not movable and not ready %}disabled{% endif %}>現在發布</button>
           {% endcall %}
@@ -193,7 +194,7 @@
           <div class="pt"><span class="pt-l">發布時間</span><p class="pt-when"><em class="pcu-when-ok">已公開</em></p></div>
         {% elif platform_when %}
           {{ pt.scheduled(platform_when, platform_input, base ~ '/youtube-time', editable=movable) }}
-        {% elif t.status != 'uploading' %}
+        {% else %}
           <div class="pt"><span class="pt-l">發布時間</span><p class="pt-note">還沒公開，影片目前是{{ PRIVACY.get(t.platform_privacy_status, '私人') }}</p>
           {% if studio_url %}<div class="pt-f"><a class="sho-btn sho-btn--ghost" href="{{ studio_url }}" target="_blank" rel="noopener noreferrer">到 YouTube Studio 設公開</a></div>{% endif %}</div>
         {% endif %}

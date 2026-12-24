@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from argparse import Namespace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -301,6 +302,12 @@ def meta(site, monkeypatch):
     return run
 
 
+def test_send_button_works_without_a_chosen_time(site):
+    """時間欄是 required；「現在發布」時它是空的，瀏覽器會默默擋下，按了沒反應。"""
+    ok = re.search(r"<button[^>]*data-cp-ok[^>]*>", site.html).group()
+    assert "formnovalidate" in ok
+
+
 def test_sending_now_publishes_and_shows_the_link(site, meta):
     assert site.send().status_code == 303 and site.state == igp.RUNNING
     assert site.send().status_code == 409  # 按兩次不會變兩則
@@ -321,7 +328,7 @@ def test_a_plain_refusal_says_why_and_can_be_sent_again(site, meta, answers):
     assert meta(**answers).code == 1
     assert site.state == igp.FAILED
     html = site.html
-    assert "Instagram：" in html and "no permission" in html and ">再發一次</button>" in html
+    assert "Instagram 沒有收：(#10) no permission" in html and ">再發一次</button>" in html
     assert site.send().status_code == 303
     meta()
     assert site.state == igp.DONE

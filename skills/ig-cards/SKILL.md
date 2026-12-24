@@ -117,64 +117,22 @@ Claim only jobs whose source revision is still current and whose manifest, Copy 
 
 ## Stage 6 Publish contract
 
-1. Require the current `revision + manifest_sha256` to have a latest approved `CarouselFeedbackRevision`. Check active correction jobs before treating Approve as idempotent; a historical approval never overrides a newer draft or active correction. If approval is absent or the manifest drifted, stop; never carry approval forward to another revision.
-2. Open `/bridge/ig-cards/<episode-folder>/publish` from the Approve response's same-origin `publish_url`.
-3. Review the asset set again, enter the already reviewed caption, and select at least one platform. Read the per-platform character and shared-caption warnings before handoff. If Instagram is selected, block captions over 2,200 characters at both client and server boundaries; do not rewrite them in the executor. Treat caption + platform set as release input, not as Stage 5 copy generation.
-4. Read the displayed strategy honestly:
-   - Instagram / Facebook Page use `meta_api` only when the manifest is `api_compatible` and credentials plus media transport are explicitly configured. A `manual_only` manifest always uses `agent_browser`.
-   - YouTube Community always uses `agent_browser_manual` and accepts at most 10 images. Its feed crops cards to a square until the reader opens them. Disable and reject it for larger carousels. YouTube Data API has no Community-post insert endpoint; never claim otherwise.
-5. Submit once to create an episode-local, revision-bound publish job. Identical revision, manifest, caption, and platform-set submissions return the latest non-failed matching job. If that job failed, resubmit the same input to create a queued retry linked by `retry_of_job_id`. Reject a different request that overlaps any queued / claimed / in-progress platform. After a successful publish, require the explicit republish checkbox before creating a different request for an already-published platform.
-6. Treat the Web page as a handoff surface, not an agent dispatcher. It does not call Anthropic API or wake a desktop agent. For a queued job, use the displayed job ID and local Codex or Claude Code claim command in the already-running agent workflow.
-7. Claim only when the current Codex or Claude Code executor actually has every capability required by unfinished targets. Claim revalidates approval, `current.json`, request fingerprint, and every receipt in the immutable per-job release bundle. External publishing must use only bundle asset paths, never mutable episode revision paths.
-8. Before each external platform action, run `start-target` and retain both its stable `idempotency_key` and new `attempt_id`. Immediately checkpoint with those exact bindings plus receipt/permalink or error. After an expired lease, reconcile an in-progress target with the same binding; do not restart or job-fail an uncertain target. Skip every target already marked `published`, even if a later retry proposes another strategy.
-9. Perform platform actions outside the state CLI. Do not store secrets in the job. Call `complete` only after every selected platform has a checkpoint. Any failed target makes the job retryable `failed`, while published checkpoints remain carried through the whole retry lineage. Jobs without an immutable bundle are non-executable; use `retire-legacy` only after the lease expires, then create a safe replacement.
+修修 2026-12-24：每樣內容都在自己的發布頁選時間、到點自己發，頁面上不再有給 agent 的指令。
 
-The state tool is `scripts/podcast_carousel_publish_job.py`. It never publishes by itself:
+1. The approved revision is published from `/bridge/ig-cards/<episode-folder>/publish`. He checks the caption, ticks Instagram (and FB 粉專 only when he wants the cards there too — the FB post already goes out with its own images), then presses 「排定發布」 or 「現在發布」 and confirms.
+2. **An agent never presses those buttons, claims a publish job, or runs `--execute` on its own.** Publishing is his action; do it for him only when he asks for that exact episode and platform.
+3. Bridge does the rest: 「現在發布」 starts `scripts/publish_dispatch.py --carousel-job … --execute` at once; a scheduled job is started by `thousand_sunny/due_publish.py` when the time comes. Instagram has no scheduling API, so the computer must be on. More than one hour late is never sent automatically — the page and the workbench say so and he decides.
+4. The page shows what happened: 發布中, 已發布 with the link, the reason a platform refused, or 「不確定有沒有發出去」. In the last case someone must look at the platform first; never resend blindly.
+5. The caption is prefilled from `ig-carousel/caption.txt` when that file exists. Instagram allows 2,200 characters; the page blocks a longer one.
+6. YouTube Community has no API. The schedule page only remembers the time; he posts it himself.
+
+The job is one JSON file per publish under `ig-carousel/publish_jobs/`, bound to the approved revision; its immutable bundle is what gets uploaded (converted to JPEG on the way). To diagnose without publishing anything:
 
 ```powershell
-# Discover episode-local Stage 6 work.
 python scripts/podcast_carousel_publish_job.py list <episode-dir>/ig-carousel
-
-# Claim with real executor capabilities; read claim.claim_token from stdout.
-python scripts/podcast_carousel_publish_job.py claim <publish-job.json> `
-  --executor <codex|claude_code> --executor-id <current-agent-id> `
-  --capability <browser_session|meta_api>
-
-# Append monotonic progress; each accepted update renews the lease.
-python scripts/podcast_carousel_publish_job.py progress <publish-job.json> `
-  --claim-token <token> --step <name> --percent <0-100> --message <message>
-
-# Fence one platform attempt, then checkpoint it immediately after the side effect.
-python scripts/podcast_carousel_publish_job.py start-target <publish-job.json> `
-  --claim-token <token> --platform <platform>
-python scripts/podcast_carousel_publish_job.py checkpoint <publish-job.json> `
-  --claim-token <token> --result-json <single-platform-result.json>
-
-# Save one per-platform receipt/permalink or error after execution.
-python scripts/podcast_carousel_publish_job.py complete <publish-job.json> `
-  --claim-token <token> --results-json <results.json>
+python scripts/publish_dispatch.py --carousel-job <publish-job.json>   # dry-run
+python scripts/publish_dispatch.py --preflight                         # names missing settings only
 ```
-
-Never call `complete` before every selected platform has a result. Use `fail` for a job-level executor failure. Respect the lease and fencing token exactly as with correction jobs.
-
-For `meta_api` targets, `scripts/publish_dispatch.py` already performs the whole
-platform action and every state transition above — claim, `start-target`, R2
-staging, the Graph API call, `checkpoint`, R2 cleanup, `complete`. Do not
-re-implement those Graph calls. Dry-run is the default; `--execute` is the only
-thing that writes externally, and it runs every unfinished platform in one pass
-without pausing between them.
-
-```powershell
-# Dry-run first: prints the job id and which platforms are still unfinished.
-python scripts/publish_dispatch.py --carousel-job <publish-job.json>
-
-# Real publish. Reads Meta + R2 settings from the repo-root .env.
-python scripts/publish_dispatch.py --carousel-job <publish-job.json> --execute
-```
-
-Both commands load that dotenv themselves, including from a worktree. If Meta
-settings still come back missing, run `--preflight` — it names the absent
-variables without printing any secret.
 
 ## Artifact contract
 

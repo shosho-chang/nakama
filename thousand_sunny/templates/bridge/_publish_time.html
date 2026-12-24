@@ -2,9 +2,10 @@
      pick      還沒排：選時間，按「排定發布」或「現在發布」（按鈕由各頁給，因為按下去要做的事不同）
      scheduled 已排定：時間、改時間、取消排定
      樣式在 publish-time.css。排程頁（/bridge/publish）改的是同一個時間。 --#}
-{% macro pick(at='', form='') -%}
+{% macro pick(at='', form='', note='') -%}
 <div class="pt">
   <label class="pt-l" for="pt-at">發布時間</label>
+  {% if note %}<p class="pt-note">{{ note }}</p>{% endif %}
   <input class="sho-input pt-at" id="pt-at" type="datetime-local" name="at" value="{{ at }}" required{% if form %} form="{{ form }}"{% endif %}>
   <div class="pt-f">{{ caller() }}</div>
 </div>

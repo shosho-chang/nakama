@@ -1396,6 +1396,18 @@ agent 執行**（修修 2026-11-14 裁決；ADR-070〈修修裁決（2026-11-14�
 
 完整節目的描述在 Editorial Master seal 後就平行寫好（見〈完整節目描述不等 packaging〉）；精華 cut 仍由 Packaging 核准後自動產生可編輯 description 草稿。兩者都不能覆蓋非空人工稿；空白稿不能進 publish。
 
+**發布時間**（修修 2026-12-24）：IG 圖卡、FB 貼文、完整版、長精華、短片，都在自己的發布頁選時間按
+「排定發布」，或按「現在發布」；`/bridge/publish` 排程頁改的是同一個時間。agent 不自己按這兩顆。
+
+| 內容 | 時間到誰發 | 電腦要開著嗎 |
+|---|---|---|
+| YouTube 完整版、長精華、Shorts | YouTube（上傳時帶 `publishAt`） | 不用 |
+| FB 貼文、FB Reels | FB 內建排程 | 不用 |
+| IG 圖卡、IG Reels | Bridge（`thousand_sunny/due_publish.py`，每分鐘看一次） | 要 |
+| YouTube 社群貼文、Spotify | 沒有 API，他自己發；排程頁只記時間 | — |
+
+晚了一小時以上就不自動補發，工作台寫「過了時間沒發」，等他按。
+
 YouTube upload 必須取得針對 exact episode/cut 的明確核准。Worker 執行 OAuth preflight、進度落盤、
 resumable session、video-ID 去重、縮圖、zh-TW CC 與 reconciliation。影片存在但 CC 失敗只補字幕，
 禁止重傳影片：
@@ -1412,7 +1424,8 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\youtube_publish_reconcile.py --epi
 上傳之後公開了沒，Bridge 自己問 YouTube（2026-12-22 修修：「我 YouTube 早就已經設公開，
 為什麼這邊還是顯示還沒排？」）：Bridge 開著時每 30 分鐘一次問所有「已上傳、還沒公開」的
 影片（一批一次 `videos.list`，只讀；`thousand_sunny/youtube_status.py`），工作台與發布頁
-另有「現在確認」。修修在 Studio 設公開、排時間都不用回來標記。上傳後要換標題或封面：
+另有「現在確認」。公開時間在發布頁改（傳上去之後長片也能改、
+取消、現在公開）；他在 Studio 改也可以，不用回來標記。上傳後要換標題或封面：
 在標題與封面頁選好、按「用這組標題和封面」記下，再按「把新⋯換到 YouTube」（先確認），
 描述與公開設定不動。agent 不自己按這顆。
 

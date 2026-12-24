@@ -437,3 +437,17 @@ def test_check_asks_youtube_and_goes_back(env, monkeypatch):
 def test_check_needs_an_uploaded_video(env):
     r = env.post(f"/bridge/publish/{EP_A}/punch-L03/check", data={})
     assert r.status_code == 409
+
+
+def test_right_after_pressing_the_buttons_give_way_to_the_time(env, uploads):
+    """按了排定發布、背景程式還沒接手：兩顆按鈕還在的話，看起來像沒按到。"""
+    from shared import release_store
+
+    page = f"/bridge/publish/{EP_A}/punch-L03"
+    env.post(f"{page}/approve-upload", data={"op": "schedule", "at": "2099-01-02T12:00"})
+    html = env.get(page).text
+    assert "12:00<em>上傳中</em>" in html and ">排定發布</button>" not in html
+    # 兩分鐘還沒接手＝背景程式沒跑起來，按鈕放回來讓他再按
+    with release_store._get_conn() as conn:
+        conn.execute("UPDATE release_targets SET updated_at = '2026-01-01T00:00:00+00:00'")
+    assert ">排定發布</button>" in env.get(page).text

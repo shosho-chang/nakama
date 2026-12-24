@@ -2,6 +2,7 @@
    髮絲線＋排版層級，不包卡片；顏色只上在標籤、字與圓點（docs/design-system.md）。 */
 
 body.sho .ps-main { padding: 0 28px 48px; }
+body.sho .ps-main .eb { margin-top: 22px; }
 .ps-screen { max-width: 70rem; margin: 0 auto; }
 
 .ps-screen svg {

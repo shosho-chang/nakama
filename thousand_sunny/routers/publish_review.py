@@ -19,7 +19,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Sequence
 from urllib.parse import quote, unquote, urlencode, urlsplit
@@ -182,6 +182,15 @@ def _platform_targets(rel: dict) -> list[dict]:
             target["retryable"] = False
         rows.append(target)
     return rows
+
+
+def _sending(target: dict, now: datetime) -> bool:
+    """正在上傳，或剛按下去、背景程式還沒接手（兩分鐘還沒接手就是沒跑起來，按鈕放回來）。"""
+    if target["status"] == "uploading":
+        return True
+    pressed = publish_time.from_iso(target.get("updated_at"))
+    fresh = pressed is not None and now - pressed < timedelta(minutes=2)
+    return target["status"] == "approved" and fresh
 
 
 def _missed(target: dict) -> bool:
@@ -465,6 +474,8 @@ def publish_cut(
             if rel["format"] == "long"
             else [],
             "locked": t["status"] in ("uploading", "uploaded", "published"),
+            # 按了排定／現在發布，正在上傳：按鈕收起來，只留他選的時間
+            "sending": _sending(t, now) and (publish_time.stamp(upcoming) if upcoming else "現在"),
             "thumb_exists": thumb_exists,
             # 發布時間那一格：排好的、或排程頁先記的時間；已經過了就空著，讓他重選
             "typed_at": publish_time.to_input(upcoming),
