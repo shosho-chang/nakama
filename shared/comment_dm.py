@@ -131,5 +131,5 @@ def note(episode_dir: Path, keyword: str) -> dict[str, Any]:
     why = f"：{saved['why']}" if saved.get("status") == PROBLEM and saved.get("why") else ""
     return {
         "on": False,
-        "text": f"「{keyword}」的自動私訊還沒設好{why}。現在發，讀者留言會收不到連結",
+        "text": f"「{keyword}」的自動私訊還沒設好{why}。設好之前，讀者留言收不到連結",
     }
