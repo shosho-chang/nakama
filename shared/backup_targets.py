@@ -26,6 +26,8 @@ BACKUP_STEMS: tuple[str, ...] = (
     "fleet",  # freedom-fleet repo
 )
 
+DEFAULT_DATA_DIR = Path("/home/nakama/data")
+
 # VPS paths, hence POSIX regardless of where this module is imported.
 _EXTERNAL_SOURCES: dict[str, PurePosixPath] = {
     "cake": PurePosixPath("/var/lib/cake/cake.db"),
@@ -34,6 +36,12 @@ _EXTERNAL_SOURCES: dict[str, PurePosixPath] = {
 
 
 def source_path(stem: str, data_dir: Path) -> Path:
-    """Live DB path for `stem`: its own service's path, else `<data_dir>/<stem>.db`."""
+    """Live DB path for `stem`: its own service's path, else `<data_dir>/<stem>.db`.
+
+    An overridden data dir (`NAKAMA_DATA_DIR`, used for restore drills) sandboxes every
+    DB, so a drill never writes to another service's live DB.
+    """
     external = _EXTERNAL_SOURCES.get(stem)
-    return Path(external) if external is not None else data_dir / f"{stem}.db"
+    if external is not None and data_dir == DEFAULT_DATA_DIR:
+        return Path(external)
+    return data_dir / f"{stem}.db"

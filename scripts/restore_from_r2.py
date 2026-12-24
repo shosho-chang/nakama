@@ -150,6 +150,13 @@ def apply_to_target(restored: Path, target: Path, taipei_now: datetime) -> Path 
         backup_path = target.with_suffix(target.suffix + f".pre-restore.{taipei_now:%Y%m%d_%H%M%S}")
         shutil.move(str(target), str(backup_path))
         logger.info("preserved existing target=%s as=%s", target, backup_path)
+    # A WAL left by a crashed service would be replayed onto the restored DB. Keep it
+    # next to the preserved file, where it still belongs.
+    kept = target.with_suffix(target.suffix + f".pre-restore.{taipei_now:%Y%m%d_%H%M%S}")
+    for sidecar in ("-wal", "-shm"):
+        leftover = Path(f"{target}{sidecar}")
+        if leftover.exists():
+            shutil.move(str(leftover), f"{kept}{sidecar}")
 
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(restored), str(target))

@@ -11,11 +11,12 @@ from zoneinfo import ZoneInfo
 import pytest
 
 
-@pytest.fixture(autouse=True)
-def _external_sources(tmp_path, monkeypatch) -> dict[str, Path]:
-    """Point cake/fleet at tmp paths so tests never read the real DBs when run on the VPS."""
+@pytest.fixture
+def _external_sources(tmp_path, _data_dir_with_state, monkeypatch) -> dict[str, Path]:
+    """Treat the tmp data dir as production, with cake/fleet at their own tmp paths."""
     sources = {stem: tmp_path / "external" / f"{stem}.db" for stem in ("cake", "fleet")}
     monkeypatch.setattr("shared.backup_targets._EXTERNAL_SOURCES", sources)
+    monkeypatch.setattr("shared.backup_targets.DEFAULT_DATA_DIR", _data_dir_with_state)
     return sources
 
 
@@ -444,3 +445,10 @@ def test_all_backup_scripts_share_one_db_list():
     assert mirror_backup_to_secondary._DBS == BACKUP_STEMS
     assert verify_backup_integrity._DBS == BACKUP_STEMS
     assert restore_from_r2._VALID_DBS == BACKUP_STEMS
+
+
+def test_source_path_overridden_data_dir_sandboxes_external_dbs(tmp_path):
+    from shared.backup_targets import DEFAULT_DATA_DIR, source_path
+
+    assert source_path("cake", DEFAULT_DATA_DIR) == Path("/var/lib/cake/cake.db")
+    assert source_path("cake", tmp_path) == tmp_path / "cake.db"

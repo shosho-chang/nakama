@@ -241,6 +241,21 @@ def test_apply_keeps_owner_and_mode_of_replaced_db(tmp_path, monkeypatch):
     assert target.stat().st_mode == prev.st_mode
 
 
+def test_apply_moves_leftover_wal_aside(tmp_path):
+    target = tmp_path / "cake.db"
+    target.write_bytes(b"old content")
+    (tmp_path / "cake.db-wal").write_bytes(b"old wal")
+    (tmp_path / "cake.db-shm").write_bytes(b"old shm")
+    restored = tmp_path / "restored.db"
+    restored.write_bytes(b"new content")
+
+    backup = restore.apply_to_target(restored, target, datetime(2026, 4, 25, 14, 30, 0))
+
+    assert not (tmp_path / "cake.db-wal").exists()
+    assert not (tmp_path / "cake.db-shm").exists()
+    assert Path(f"{backup}-wal").read_bytes() == b"old wal"
+
+
 def test_apply_with_no_pre_existing_target(tmp_path):
     target = tmp_path / "data" / "state.db"  # parent doesn't exist yet
     restored = tmp_path / "restored.db"
