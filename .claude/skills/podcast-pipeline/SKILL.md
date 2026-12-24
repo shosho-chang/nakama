@@ -1430,29 +1430,16 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\youtube_publish_reconcile.py --epi
 在標題與封面頁選好、按「用這組標題和封面」記下，再按「把新⋯換到 YouTube」（先確認），
 描述與公開設定不動。agent 不自己按這顆。
 
-### 留言轉私訊（每一集，完整節目公開之後、貼文發出去之前）
+### 留言轉私訊（每一集，完整節目公開之後自己設好）
 
 貼文結尾請讀者留言一個關鍵字，Meta 內建的「Comment to message」就把節目連結傳給他（修修 2026-12-24：
-「每集都加」）。每一集要在他的 Meta 帳號新增一組；貼文先發、這一組還沒開，讀者留了言會收不到。
+「每集都加」「YouTube 完整影片公開之後，你就要自動去做這件事情」）。**不問他、不等他說「打開」**：
+排程任務 `podcast-comment-dm` 一天跑幾次，用 `scripts/comment_dm.py due` 找出該設的集數，進 Meta 後台設好、
+打開、記下來。手上剛好在做這一集、影片也公開了，就直接做，不用等排程。步驟在
+[references/comment-dm.md](references/comment-dm.md)。
 
-**什麼時候做**：貼文定稿了、完整節目也在 YouTube 公開了，就跟他說這一組可以設了，問要不要現在做。
-他說「幫我設定」「設自動私訊」就做。登入由他自己來，密碼和驗證碼都不碰。
-
-在內建瀏覽器開 `https://business.facebook.com/latest/inbox/automated_responses`（視窗太窄會切掉按鈕，先放大到
-1440 寬）→ Create automation → Comment to message：
-
-1. **先把最上面的開關切成 Off**，它預設是開的。
-2. Name 填 `EP137 傑克飛` 這種格式；Messenger、Instagram 都勾。
-3. 關鍵字照定稿貼文（`repurpose/.final/fb.md`）裡那一個，不加 #，從跳出來的選單點選才會加進去。
-   先看清單上他原本的那幾組，名稱看起來會撞到的就點開看關鍵字，看完按 Cancel。
-4. Private message：`謝謝你的留言！這是我跟<來賓>的完整節目： <YouTube 連結>`。連結用這一集 `full` 的 YouTube
-   video id，先確認是公開的、標題對得上。
-5. Comment reply 預設是一句英文，換成 `謝謝你的留言，節目連結傳到你的私訊囉！`。
-6. 存檔，重新載入，確認清單上有這一組、是關的。把關鍵字、私訊、公開回覆列給他看，**他說「打開」才打開**，
-   再重新載入確認是開的、別組沒變。
-7. 請他用另一個帳號留言試一次，收到了再發貼文。
-
-這個範本不能只套用在某一則貼文，粉專和 IG 每一則都算，所以每一集的關鍵字要不同。別組自動化是他的，不改也不刪。
+登入由他自己來，密碼和驗證碼都不碰；登入過期時記下原因、請他登入一次。貼文先發、這一組還沒開，讀者留了言會
+收不到連結，所以兩個發布頁的確認視窗都會說設好了沒。
 
 ## Explicit legacy forensic only
 

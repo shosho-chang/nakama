@@ -453,11 +453,12 @@ class TestPage:
         assert len(page.spawn.calls) == 1
         assert page.client.get(_url("/publish/state")).json()["status"] == "running"
 
-    def test_preview_names_the_keyword_readers_will_comment(self, page, episode):
-        assert page.client.get(_url("/publish/preview")).json()["keyword"] == ""
+    def test_preview_says_when_the_keyword_does_not_answer_yet(self, page, episode):
+        assert page.client.get(_url("/publish/preview")).json()["dm"]["text"] == ""
         _write(episode / "repurpose" / "fb.md", TEXT + "在底下留言「第二曲線」，我把連結傳給你。\n")
         spr.finalize(episode)
-        assert page.client.get(_url("/publish/preview")).json()["keyword"] == "第二曲線"
+        dm = page.client.get(_url("/publish/preview")).json()["dm"]
+        assert not dm["on"] and "「第二曲線」的自動私訊還沒設好" in dm["text"]
 
     def test_picking_a_time_schedules_it_and_the_page_shows_when(self, page, episode, monkeypatch):
         r = page.client.post(_url("/publish"), data=_form(op="schedule", at=""))

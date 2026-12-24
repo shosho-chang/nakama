@@ -278,7 +278,7 @@
           <p class="spr-post-lead" data-spr-postlead></p>
           <ol class="spr-post-imgs" data-spr-postimgs aria-label="要發的圖"></ol>
           <p class="spr-post-meta" data-spr-postmeta></p>
-          <p class="spr-post-dm" data-spr-postdm hidden>讀者會留言「<b data-spr-postkey></b>」，發之前 Meta 的<a class="sho-lk" href="https://business.facebook.com/latest/inbox/automated_responses" target="_blank" rel="noopener">自動私訊</a>要先打開</p>
+          <p class="spr-post-dm" data-spr-postdm hidden></p>
           <p class="spr-imgs-msg" role="alert" data-spr-postmsg hidden></p>
         </div>
         <div class="modal-footer">
@@ -415,8 +415,9 @@
             pq('[data-spr-postpage]').textContent = d.page ? d.page.name : '';
             pq('[data-spr-postlead]').textContent = d.lead;
             pq('[data-spr-postmeta]').textContent = d.sha ? d.chars.toLocaleString('en-US') + ' 字・' + d.images.length + ' 張圖' : '';
-            pq('[data-spr-postkey]').textContent = d.keyword;
-            pq('[data-spr-postdm]').hidden = !d.keyword;
+            var dm = pq('[data-spr-postdm]');
+            dm.textContent = d.dm.text; dm.hidden = !d.dm.text;
+            dm.classList.toggle('is-off', !d.dm.on);
             if (d.before) {
               var a = document.createElement('a');
               a.className = 'sho-lk'; a.href = d.before; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '之前發過一次';

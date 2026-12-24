@@ -111,7 +111,7 @@
         <p class="spr-post-page" data-cp-to></p>
         <p class="spr-post-lead" data-cp-lead></p>
         <p class="spr-post-meta" data-cp-meta></p>
-        {% if keyword %}<p class="spr-post-dm">讀者會留言「<b>{{ keyword }}</b>」，發之前 Meta 的<a class="sho-lk" href="https://business.facebook.com/latest/inbox/automated_responses" target="_blank" rel="noopener">自動私訊</a>要先打開</p>{% endif %}
+        {% if dm.text %}<p class="spr-post-dm{{ '' if dm.on else ' is-off' }}">{{ dm.text }}</p>{% endif %}
         <p class="spr-imgs-msg" role="alert" data-cp-msg hidden></p>
       </div>
       <div class="modal-footer">

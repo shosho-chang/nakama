@@ -38,6 +38,7 @@ from scripts.podcast_carousel_publish_job import (
     list_publish_jobs,
     publish_release_lock,
 )
+from shared import comment_dm
 from shared.carousel_caption import INSTAGRAM_MAX, latest_caption, tidy
 from shared.comment_keyword import comment_keyword
 from shared.log import get_logger
@@ -690,7 +691,7 @@ def _render_publish(
         "typed": typed,
         "error": error,
         "blocked": _cannot_send(manifest),
-        "keyword": comment_keyword(typed["caption"]) or "",
+        "dm": comment_dm.note(episode_dir, comment_keyword(typed["caption"]) or ""),
         "instagram_max": INSTAGRAM_MAX,
         "asset_version": _SHOSHO_ASSET_VERSION,
     }
