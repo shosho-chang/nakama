@@ -42,6 +42,28 @@
   {% endif %}
 {% endmacro %}
 
+{#-- 頁尾那一排：狀態、存檔、下一步。修修 2026-12-24：「應該要有一個按鈕，讓我接到
+     下一步 publish 那個頁面，要不然我現在得退回去到 project」。存過而且成品已經輸出
+     （有發布頁可去）才有「前往發布」；畫面上選的跟存的不一樣時收起來，免得他沒存就走。 --#}
+{% macro dock(view, cut, label) %}
+  {% set approval = view.approval %}
+  {% set stored = approval and approval.approved %}
+  {% set unsaved = stored and cut.format == 'long' and view.chosen_package_rank != approval.primary_package %}
+  {% set next_url = view.description.publish_url if stored else none %}
+  <div class="pkg-dock" data-choice-dock="pkg-approve-{{ cut.cut_id }}"
+       {%- if unsaved %} data-unsaved{% endif %}{% if saved and stored %} data-just-saved{% endif %}>
+    <span class="pkg-decided" role="status">
+      {%- if unsaved %}改了，還沒存
+      {%- elif saved and stored %}存好了
+      {%- elif stored %}已選{% endif -%}
+    </span>
+    <button class="sho-btn" type="submit" form="pkg-approve-{{ cut.cut_id }}">{{ label }}</button>
+    {% if next_url %}
+    <a class="sho-btn pkg-next" href="{{ next_url }}"{% if unsaved %} hidden{% endif %}>前往發布 →</a>
+    {% endif %}
+  </div>
+{% endmacro %}
+
 <main class="page-main page-main--stack pkg-page">
   {{ episode_bar(ebar) }}
   <h1 class="pkg-h1">標題與封面</h1>
@@ -162,8 +184,7 @@
                  title="Package #{{ item.pkg.title_rank }} · archetype {{ item.pkg.thumb_archetype_id }} · pairing {{ item.pkg.joint_pairing_id }}"
                  data-composition-verified="{{ 'true' if cut.cut_id == 'full' or item.composition.verified else 'false' }}">
             <input type="radio" name="primary_package" value="{{ item.pkg.title_rank }}" form="pkg-approve-{{ cut.cut_id }}"
-                   {% if approval and approval.approved and approval.primary_package == item.pkg.title_rank %}checked{% endif %}
-                   {% if not approval or not approval.approved %}{% if loop.first %}checked{% endif %}{% endif %}>
+                   {% if item.pkg.title_rank == view.chosen_package_rank %}checked{% endif %}>
             {#-- 網址的 ?v= 跟著圖檔本身走（router 的 _thumbnail_url）——輪詢回來的網址照
                  配方時間戳編，圖檔還沒同步到時會把舊圖記在新網址底下（2026-12-11）。 --#}
             <img src="{{ item.thumbnail_url }}"
@@ -709,13 +730,7 @@
         </details>
         {% endif %}
 
-        <div class="pkg-dock">
-          <span class="pkg-decided" role="status">
-            {%- if saved and approval and approval.approved %}存好了
-            {%- elif approval and approval.approved %}已選{% endif -%}
-          </span>
-          <button class="sho-btn" type="submit" form="pkg-approve-{{ cut.cut_id }}">用這組標題和封面</button>
-        </div>
+        {{ dock(view, cut, '用這組標題和封面') }}
         {{ yt_sync(view, cut) }}
 
       {% else %}{# short cut #}
@@ -730,13 +745,7 @@
           <input class="pkg-title-text pkg-title-text--short" id="st-{{ cut.cut_id }}" name="title_text_1" maxlength="200"
                  value="{{ cut.titles[0].text if cut.titles else '' }}">
         </section>
-        <div class="pkg-dock">
-          <span class="pkg-decided" role="status">
-            {%- if saved and approval and approval.approved %}存好了
-            {%- elif approval and approval.approved %}已選{% endif -%}
-          </span>
-          <button class="sho-btn" type="submit">用這個標題</button>
-        </div>
+        {{ dock(view, cut, '用這個標題') }}
       </form>
       {{ yt_sync(view, cut) }}
       {% endif %}
@@ -788,15 +797,25 @@
   .pkg-cover { position: relative; display: block; cursor: pointer; }
   .pkg-cover input { position: absolute; opacity: 0; pointer-events: none; }
   .pkg-cover img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--sho-bg-3);
-    border-radius: var(--sho-r-1); outline: 2px solid transparent; outline-offset: 2px; }
-  .pkg-cover:has(input:checked) img { outline-color: var(--sho-ink); }
-  .pkg-cover:has(input:focus-visible) img { outline-color: var(--sho-accent); }
+    border-radius: var(--sho-r-1); outline: 4px solid transparent; outline-offset: 2px; }
+  /* 選中的那張用橘框（修修 2026-12-24：「要用橘框把它框起來比較明顯」；原本是 2px 墨色）。 */
+  .pkg-cover:hover img { outline-color: var(--sho-line-2); }
+  .pkg-cover:has(input:checked) img { outline-color: var(--sho-accent); }
+  .pkg-cover:has(input:focus-visible) img { box-shadow: 0 0 0 9px var(--sho-ink); }
   .pkg-cover-no { position: absolute; left: 8px; bottom: 6px; font-size: 12px; color: oklch(1 0 0 / .9);
     text-shadow: 0 1px 2px oklch(0 0 0 / .6); }
   .pkg-cover-warn { display: block; margin-top: 4px; font-size: 12px; color: var(--sho-warning); }
-  .pkg-dock { display: flex; justify-content: flex-end; align-items: center; gap: var(--sho-s-4);
+  .pkg-dock { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sho-s-4);
     padding-top: var(--sho-s-3); border-top: 1px solid var(--sho-line); }
-  .pkg-decided { font-size: 13px; color: var(--sho-success); }
+  .pkg-decided { font-size: 13px; white-space: nowrap; color: var(--sho-success); }
+  .pkg-dock[data-unsaved] .pkg-decided { color: var(--sho-warning); }
+  /* 有下一步可走時，橘底留給「前往發布」，存檔退成外框。 */
+  .pkg-next { text-decoration: none; }
+  .pkg-next[hidden] { display: none; }
+  body.sho .pkg-next { background: var(--sho-accent); border-color: var(--sho-accent); color: var(--sho-on-accent); }
+  body.sho .pkg-next:hover { background: var(--sho-text); border-color: var(--sho-text); color: var(--sho-bg); }
+  body.sho .pkg-dock:has(.pkg-next:not([hidden])) button.sho-btn:not(:hover) { background: transparent; color: var(--sho-text-2);
+    border-color: var(--sho-line-2); }
   .pkg-yt { border-top: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sho-s-3); }
   .pkg-yt .pkg-export-key { margin-right: 0; }
   b.pkg-yt-ok { color: var(--sho-success); }
@@ -2009,8 +2028,37 @@
   for (const input of document.querySelectorAll(".pkg-title-text[data-pick]")) {
     input.addEventListener("focus", () => {
       const radio = document.getElementById(input.dataset.pick);
-      if (radio) radio.checked = true;
+      if (!radio || radio.checked) return;
+      radio.checked = true;
+      radio.dispatchEvent(new Event("change", { bubbles: true }));
     });
+  }
+  // 畫面上選的跟存的不一樣：說「改了，還沒存」、收起「前往發布」；改回來就恢復。
+  for (const dock of document.querySelectorAll("[data-choice-dock]")) {
+    const form = document.getElementById(dock.dataset.choiceDock);
+    const status = dock.querySelector(".pkg-decided");
+    const next = dock.querySelector(".pkg-next");
+    if (!form || !status) continue;
+    const openedUnsaved = dock.hasAttribute("data-unsaved");
+    const storedText = status.textContent;
+    const sync = () => {
+      const changed = [...form.elements].some((el) =>
+        el.type === "radio" ? el.checked !== el.defaultChecked
+          : el.type === "text" && el.value !== el.defaultValue);
+      const unsaved = openedUnsaved || changed;
+      if (storedText) {
+        status.textContent = unsaved ? "改了，還沒存" : storedText;
+        dock.toggleAttribute("data-unsaved", unsaved);
+      }
+      if (next) next.hidden = unsaved;
+    };
+    for (const el of form.elements) {
+      el.addEventListener("change", sync);
+      el.addEventListener("input", sync);
+    }
+    window.addEventListener("pageshow", sync);  // 上一頁回來時，瀏覽器會還原改過的選項
+    // 存完整頁重讀會回到最上面，看不到「存好了」跟下一步。
+    if (dock.hasAttribute("data-just-saved")) dock.scrollIntoView({ block: "center" });
   }
   // 「組封面 →」打開下面的組封面編輯器並捲過去。
   for (const link of document.querySelectorAll("[data-open-compose]")) {
