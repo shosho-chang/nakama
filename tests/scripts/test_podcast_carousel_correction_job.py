@@ -23,6 +23,8 @@ from scripts.podcast_carousel_correction_job import (
     progress_job,
 )
 from shared.schemas.podcast_carousel import (
+    CAROUSEL_LEGACY_REVIEWS,
+    CAROUSEL_REQUIRED_REVIEWS,
     CarouselCopyEdit,
     CarouselCorrectionItem,
     CarouselReviewManifestV1,
@@ -188,6 +190,7 @@ def _completion_fixture(
     package_root: Path,
     *,
     copy_updates: dict[str, dict[str, object]] | None = None,
+    lenses: tuple[str, ...] = CAROUSEL_REQUIRED_REVIEWS,
 ):
     if copy_updates is None:
         copy_updates = {"cover": {"headline": "演算法隱藏失敗的新版本"}}
@@ -202,7 +205,7 @@ def _completion_fixture(
     reviews_dir.mkdir(parents=True, exist_ok=True)
     reviews = {}
     reviewer_artifacts = []
-    for lens in ("ig_audience", "episode_editorial", "brand_evidence"):
+    for lens in lenses:
         review = PanelReview(lens=lens, verdict="pass")
         review_path = reviews_dir / f"{lens}.json"
         review_path.write_text(review.model_dump_json(indent=2), encoding="utf-8")
@@ -718,7 +721,7 @@ def test_claim_fails_when_source_is_not_current_or_page_receipt_drifted(tmp_path
 def test_completion_rejects_missing_duplicate_or_nonconverged_panel_receipts(tmp_path: Path):
     package = tmp_path / "ig-carousel"
     path = _active_feedback_job(package)
-    completion = _completion_fixture(package)
+    completion = _completion_fixture(package, lenses=CAROUSEL_LEGACY_REVIEWS[0])
     artifacts = completion["reviewer_artifacts"]
 
     with pytest.raises(CorrectionJobTransitionError, match="exactly one artifact"):
@@ -727,7 +730,7 @@ def test_completion_rejects_missing_duplicate_or_nonconverged_panel_receipts(tmp
             claim_token="claim-integrity-1",
             result_manifest_path=completion["result_manifest_path"],
             panel_result_path=completion["panel_result_path"],
-            reviewer_artifacts=artifacts[:2],
+            reviewer_artifacts=artifacts[:1],
             now=NOW + timedelta(seconds=3),
         )
     with pytest.raises(CorrectionJobTransitionError, match="exactly one artifact"):
@@ -736,7 +739,7 @@ def test_completion_rejects_missing_duplicate_or_nonconverged_panel_receipts(tmp
             claim_token="claim-integrity-1",
             result_manifest_path=completion["result_manifest_path"],
             panel_result_path=completion["panel_result_path"],
-            reviewer_artifacts=[artifacts[0], artifacts[0], artifacts[2]],
+            reviewer_artifacts=[artifacts[0], artifacts[0]],
             now=NOW + timedelta(seconds=3),
         )
     duplicate_identity = [
@@ -1107,3 +1110,36 @@ def test_expired_lease_no_longer_blocks_new_submissions(tmp_path, monkeypatch):
     active = source[source.index("active = [") :][:600]
     assert "lease_expires_at" in active, "進行中要看租約還在不在，不能只看 status"
     assert 'existing.status == "queued"' in active
+
+
+@pytest.mark.parametrize("lenses", CAROUSEL_LEGACY_REVIEWS)
+def test_a_two_or_three_lens_panel_from_before_still_completes(tmp_path: Path, lenses):
+    """以前的圖卡有兩位或三位審稿人；那時開的單照樣收得了尾。"""
+    package_root = tmp_path / "ig-carousel"
+    path = correction_job_path(package_root, _queued(package_root).job_id)
+    claim_job(
+        path,
+        executor="codex",
+        executor_id="executor-1",
+        now=NOW + timedelta(seconds=1),
+        claim_token="claim-00000001",
+    )
+    progress_job(
+        path,
+        claim_token="claim-00000001",
+        step="render",
+        progress_percent=50,
+        now=NOW + timedelta(seconds=2),
+    )
+    completed = complete_job(
+        path,
+        claim_token="claim-00000001",
+        **_completion_fixture(
+            package_root,
+            copy_updates={"cover": {"headline": "隱藏失敗的新標題"}},
+            lenses=lenses,
+        ),
+        now=NOW + timedelta(seconds=3),
+    )
+    assert completed.status == "completed"
+    assert len(completed.completion_evidence.reviewers) == len(lenses)

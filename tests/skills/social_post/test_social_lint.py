@@ -1,4 +1,4 @@
-"""social_lint.py 的人稱與敘事距離檢查（SKILL.md〈這篇貼文是什麼〉第 1、3 條）。
+"""social_lint.py 的人稱、敘事距離、長度與小標檢查（SKILL.md〈格式〉〈句子〉）。
 
 禁用詞黑名單來自 gitignored 的風格側寫，CI 上沒有——這裡把它換成空清單，
 只測這支自己的規則。
@@ -72,10 +72,12 @@ def test_first_person_post_passes_the_person_check():
     assert not any("第一人稱" in m or "／千字" in m for _lv, m in results)
 
 
-def test_sparse_i_warns():
+def test_sparse_i_is_not_flagged():
+    """修修 2026-12-20：貼文裡的「我」只有開頭的關係與他問的問題，比他的真貼文少是對的。
+    所以只擋「全篇沒有我」，不再對密度發 WARN。"""
     once = FIRST_PERSON.replace("我覺得", "覺得").replace("比我", "比")
-    text = _post([once] + _filler(23, THIRD_PERSON))
-    assert any("／千字" in m for m in _messages(text, "WARN"))
+    results = lint.check(_post([once] + _filler(23, THIRD_PERSON)), platform="fb", source=None)
+    assert not any("第一人稱" in m or "／千字" in m for _lv, m in results)
 
 
 def test_dialogue_replay_warns():
@@ -117,3 +119,88 @@ def test_long_quote_may_come_from_any_source(tmp_path):
 
     assert quote_fails(str(transcript))
     assert not quote_fails([str(transcript), str(narration)])
+
+
+def test_a_short_post_is_not_padded():
+    """修修 2026-12-23：重點講完就好，不設字數與段數下限。"""
+    fails = _messages(_post(_filler(12, FIRST_PERSON)), "FAIL")
+    assert not any("字數" in m or "段落數" in m for m in fails)
+
+
+def test_a_post_longer_than_his_longest_fails():
+    text = _post(_filler(30, FIRST_PERSON + "所以我們又多聊了一些他在這段時間裡遇到的事情。"))
+    assert any("中文字數" in m for m in _messages(text, "FAIL"))
+
+
+# --- 小標（▍）-------------------------------------------------------------
+
+
+def _with_headings(body: list[str], headings: dict[int, str]) -> str:
+    """在 body 的第 i 段前面插一個小標。"""
+    out: list[str] = []
+    for i, para in enumerate(body):
+        if i in headings:
+            out.append(headings[i])
+        out.append(para)
+    return _post(out)
+
+
+def test_headings_do_not_count_as_paragraphs():
+    body = _filler(lint.PARAS_MAX, "我在訪談裡問了他這個問題，聽完之後我覺得很有收穫。")
+    text = _with_headings(body, {3: "▍他原本的路", 9: "▍我想問他的事", 15: "▍這集還聊了什麼"})
+    assert not any("段落數" in m for m in _messages(text, "FAIL"))
+    assert any("段落數" in m for m in _messages(_post(body + body[:1]), "FAIL"))
+
+
+def test_clean_headings_pass():
+    text = _with_headings(
+        _filler(24, FIRST_PERSON), {4: "▍從研華副理到全家搬回台南", 10: "▍我想問他的事"}
+    )
+    assert not any("小標" in m or "▍" in m for m in _messages(text, "FAIL"))
+
+
+def test_heading_longer_than_one_claim_fails():
+    text = _with_headings(
+        _filler(24, FIRST_PERSON), {4: "▍他是怎麼從一個上班族一步一步走到現在這個樣子的整個過程"}
+    )
+    assert any("小標超過" in m for m in _messages(text, "FAIL"))
+
+
+def test_heading_must_be_followed_by_body():
+    stacked = _post(
+        _filler(12, FIRST_PERSON) + ["▍第一個小標", "▍第二個小標"] + _filler(12, FIRST_PERSON)
+    )
+    assert any("底下沒有內文" in m for m in _messages(stacked, "FAIL"))
+    last = _post(_filler(24, FIRST_PERSON) + ["▍結尾的小標"])
+    assert any("底下沒有內文" in m for m in _messages(last, "FAIL"))
+
+
+def test_heading_takes_no_trailing_punctuation_or_leading_space():
+    period = _with_headings(_filler(24, FIRST_PERSON), {4: "▍我想問他的事。"})
+    assert any("結尾不加標點" in m for m in _messages(period, "FAIL"))
+    spaced = _with_headings(_filler(24, FIRST_PERSON), {4: "▍ 我想問他的事"})
+    assert any("不空格" in m for m in _messages(spaced, "FAIL"))
+
+
+def test_too_many_headings_fail():
+    heads = {i: f"▍第{i}個小標" for i in range(1, 2 * (lint.HEADINGS_MAX + 1), 2)}
+    assert any(
+        "小標" in m and "超過" in m
+        for m in _messages(_with_headings(_filler(24, FIRST_PERSON), heads), "FAIL")
+    )
+
+
+def test_heading_mark_is_not_used_inside_body():
+    text = _post(_filler(23, FIRST_PERSON) + ["我覺得這一段▍很重要，所以我多講了一次。"])
+    assert any("只放在小標" in m for m in _messages(text, "FAIL"))
+
+
+def test_the_post_must_ask_for_a_keyword_no_other_episode_uses(tmp_path):
+    mine, other = tmp_path / "20261225 乙", tmp_path / "20261218 甲"
+    for episode in (mine, other):
+        (episode / "repurpose").mkdir(parents=True)
+    line = "想聽完整節目的話，在底下留言「第二曲線」，我把連結傳給你。"
+    assert "沒有請讀者留言" in lint.check_keyword("我們下次見。", mine)[0][1]
+    assert lint.check_keyword(line, mine) == []
+    (other / "repurpose" / "fb.md").write_text(line, encoding="utf-8")
+    assert "20261218 甲" in lint.check_keyword(line, mine)[0][1]

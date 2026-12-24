@@ -1,20 +1,22 @@
 """social_lint.py — 社群貼文（FB／IG）機械檢查。
 
-門檻**全部來自** `data/brook/style-profiles-fable5/13-genre-social-post.md` 的
-實測數字，不是我訂的。禁用詞黑名單直接 import 側寫自己的 `verify_quotes.ZEROS`，
-不在這裡重抄一份（抄了就會漂）。
+門檻來自 `data/brook/style-profiles-fable5/13-genre-social-post.md` 的實測數字，只有
+字數與段數不照它：不設下限，上限放到容得下修修 2026-12-23 自己改完的傑克飛那篇。
+上限訂太緊，會逼寫稿的把事情中間那一步刪掉。
+禁用詞黑名單直接 import 側寫自己的 `verify_quotes.ZEROS`，不在這裡重抄一份（抄了就會漂）。
 
 這一層只擋機械可查的東西——版式、字數、禁用詞、markdown 殘留、引號有沒有回檔，
 以及兩個看得出來的敘事訊號：全篇有沒有「我」、有沒有在重播對話。
-「這篇通不通、有沒有一句話、有沒有用到沒交代的事」擋不了，那是 SKILL.md〈檢查〉
-另外三道（出處、連貫讀者、逐段自查）的事。機械層過關不等於文章可用。
+「重點有沒有回答開頭那一題、原因有沒有講清楚」擋不了，那是 SKILL.md〈做法〉的事；
+話是不是他說的，看 SKILL.md〈出處〉。機械層過關不等於文章可用。
 
 用法：
-    python social_lint.py <post.md> --platform fb  [--source <transcript_prose.md>] [--source ...]
+    python social_lint.py <post.md> --platform fb --episode <episode> [--source <來源>] ...
     python social_lint.py <post.md> --platform ig  [--source ...]
 
 `--source` 可以給不只一份：「」裡 8 個字以上的內容，要逐字出現在其中一份裡。
 FB 貼文給逐字稿與 `final/description-full.txt`（片頭片尾不在逐字稿主體裡）。
+`--episode` 給集數資料夾：查貼文有沒有請讀者留言關鍵字、有沒有跟別集撞到。
 exit 0 = 無 FAIL（WARN 不影響 exit code）。
 """
 
@@ -26,6 +28,10 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+
+from shared.comment_keyword import clashing_episode, comment_keyword  # noqa: E402
+
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 
@@ -33,21 +39,30 @@ ZWSP = "​"
 CJK = re.compile(r"[一-鿿]")
 
 # --- 側寫實測值（13-genre-social-post.md）--------------------------------
-CHARS_MIN, CHARS_MAX = 877, 1326  # §7e 區間；目標 1,100±200
-PARAS_MIN, PARAS_MAX = 19, 30  # §7a 實測 19/22/24/29/30（生成規則寫 20–30，但 19 是真樣本）
+CHARS_MAX = 1500  # 傑克飛那篇他改完 1316 字（§7e 沒有小標的五篇最長 1326）
+PARAS_MAX = 36  # 傑克飛那篇他改完 33 段（§7a 沒有小標的五篇 19/22/24/29/30）
 PARA_CHARS_MAX = 85  # §7a 單段上限
 ONE_SENTENCE_RATIO = 0.60  # §7a 實測 73% 一段一句，留餘裕
-EMOJI_ALLOWED = set("🤣😓☺️")  # §9.1 白名單，全語料只用這三個
-EMOJI_MAX_FB = 1  # §9.1 訪談宣傳配額 0–1，期望值 0.2
+EMOJI_ALLOWED = set("🤣😓☺️😂")  # §9.1 全語料三個，加上他在傑克飛那篇自己用的 😂
+EMOJI_MAX_FB = 2  # 他在傑克飛那篇放了 2 個（§9.1 實測 0–1）
 LINKS_MAX = 2  # §9.2 連結密度 0.4／篇 → 上限 2
 IG_FOLD_CHARS = 125  # IG caption「⋯更多」截斷點
 
-# --- 人稱與敘事距離（§6a 全量計數；五篇真貼文 2026-12-12 重量）-----------------
-# 單數「我」（不含「我們」、不含「」裡的）每千字：4.97 / 24.0 / 13.7 / 18.9 / 21.5。
-# 下限抓在真語料最小值底下一點——規則不能把他自己的貼文打成 WARN。
-I_DENSITY_MIN = 4.5
+# --- 小標（2026-12-20 修修選定「▍」）------------------------------------------
+# FB 不顯示粗體，小標只能靠「自己一段、前面一個符號」來認。五篇真貼文沒有小標，
+# §7a 的段數量的是內文，所以小標不算進段數。
+# 小標一句話講完一個重點，跟 Carousel 的 point headline 是同一個東西；
+# 現有兩集 Carousel 的 point headline 是 14–21 個中文字，上限照它訂。
+HEADING_MARK = "▍"
+HEADING_CHARS_MAX = 22
+HEADINGS_MAX = 6
+
+# --- 人稱與敘事距離 ---------------------------------------------------------------
+# 「我」只擋全篇一個都沒有（那是節目摘要）。密度不擋：修修 2026-12-20 定了貼文裡的「我」
+# 只有開頭的關係與他問的問題，本來就比他的五篇真貼文（4.97–24.0／千字，裡面多半是他
+# 自己的感想與課程推薦）少；拿真貼文的密度當下限，會催人把他的意見塞回去。
 # 8 個中文字以上的「」：1 / 5 / 1 / 0 / 1。這個數包含書名與概念詞（機械層分不出來），
-# 所以門檻放在真語料的最大值：只擋「引句串成摘要」，整句引句兩句的上限由 SKILL.md 管。
+# 所以門檻放在真語料的最大值：只擋「引句串成摘要」。
 LONG_QUOTES_MAX = 5
 # 逐輪重播對話時會出現的句型：標出「現場誰接誰的話」。不是窮舉，只是粗訊號。
 # 五篇真貼文 0 處；逐輪重播的那一版 4 處。
@@ -133,15 +148,16 @@ def check(
     fail = lambda m: out.append(("FAIL", m))  # noqa: E731
     warn = lambda m: out.append(("WARN", m))  # noqa: E731
 
-    paras = _paragraphs(text)
+    blocks = _paragraphs(text)
+    paras = [p for p in blocks if not p.startswith(HEADING_MARK)]
     chars = _cjk_len(text)
 
     # --- 篇幅與版式（§7a / §7e）---
     if platform == "fb":
-        if not CHARS_MIN <= chars <= CHARS_MAX:
-            fail(f"中文字數 {chars} 不在 {CHARS_MIN}–{CHARS_MAX}（目標 1,100±200）")
-        if not PARAS_MIN <= len(paras) <= PARAS_MAX:
-            fail(f"段落數 {len(paras)} 不在 {PARAS_MIN}–{PARAS_MAX}")
+        if chars > CHARS_MAX:
+            fail(f"中文字數 {chars} 超過 {CHARS_MAX}")
+        if len(paras) > PARAS_MAX:
+            fail(f"段落數 {len(paras)} 超過 {PARAS_MAX}")
         if ZWSP not in text:
             fail("沒有用 U+200B 分段 — §7a：段間永遠不是空行，是單獨一行零寬空格")
         # 真正的空行 = 原文裡就是空的行。U+200B 那行**不算**空行，它是分段符——
@@ -149,6 +165,25 @@ def check(
         # 拿修修 5 篇真貼文當 golden 一跑就 5 篇全紅。
         if any(ln.strip() == "" for ln in text.strip().splitlines()):
             fail("出現空行 — §7a 實測全 10 篇空行數 0（分段要用 U+200B 行）")
+
+    # --- 小標：自己一段、以 ▍ 開頭、底下一定接內文 ---
+    if platform == "fb":
+        headings = [(i, p) for i, p in enumerate(blocks) if p.startswith(HEADING_MARK)]
+        if len(headings) > HEADINGS_MAX:
+            fail(f"小標 {len(headings)} 個超過 {HEADINGS_MAX} 個 — 小標太多，每段都變成條列")
+        for i, h in headings:
+            label = h[len(HEADING_MARK) :]
+            if label != label.strip() or not label:
+                fail(f"小標的 {HEADING_MARK} 後面直接接文字，不空格：{h[:20]}")
+            if _cjk_len(label) > HEADING_CHARS_MAX:
+                fail(f"小標超過 {HEADING_CHARS_MAX} 個中文字：{h[:30]}")
+            if re.search(r"[。，；：]$", label.strip()):
+                fail(f"小標結尾不加標點：{h[:30]}")
+            nxt = blocks[i + 1] if i + 1 < len(blocks) else None
+            if nxt is None or nxt.startswith(HEADING_MARK):
+                fail(f"小標底下沒有內文：{h[:30]}")
+        if any(HEADING_MARK in p for p in paras):
+            fail(f"{HEADING_MARK} 只放在小標那一段的開頭，內文裡不用")
 
     long_paras = [p for p in paras if _cjk_len(p) > PARA_CHARS_MAX]
     if long_paras:
@@ -179,7 +214,7 @@ def check(
     emojis = _EMOJI_RE.findall(text)
     bad_emoji = [e for e in emojis if e not in EMOJI_ALLOWED and e != "️"]
     if bad_emoji:
-        fail(f"用了白名單外的 emoji {set(bad_emoji)} — §9.1 全語料只用 🤣😓☺️")
+        fail(f"用了白名單外的 emoji {set(bad_emoji)} — 他只用過 🤣😓☺️😂")
     real = [e for e in emojis if e in EMOJI_ALLOWED]
     if platform == "fb" and len(real) > EMOJI_MAX_FB:
         fail(f"emoji {len(real)} 個超過訪談宣傳配額 {EMOJI_MAX_FB}（§9.1 期望值 0.2／篇）")
@@ -191,18 +226,11 @@ def check(
     if re.search(f"[{''.join(EMOJI_ALLOWED)}]{{2,}}", text):
         fail("連續兩個 emoji（§9.1 零連續）")
 
-    # --- 人稱與敘事距離（§6a；SKILL.md〈這篇貼文是什麼〉第 1、3 條）---
+    # --- 人稱與敘事距離（SKILL.md〈句子〉）---
     if platform == "fb" and chars:
         outside = re.sub(r"「[^」]*」", "", text)
-        singular = len(re.findall(r"我(?!們)", outside))
-        density = singular / chars * 1000
-        if singular == 0:
+        if not re.search(r"我(?!們)", outside):
             fail("全篇沒有單數「我」— FB 貼文是修修第一人稱寫的，不是節目摘要")
-        elif density < I_DENSITY_MIN:
-            warn(
-                f"「我」只有 {density:.1f}／千字（門檻 {I_DENSITY_MIN}，五篇真貼文最低 5.0）"
-                "— 他有沒有在這篇裡？"
-            )
         replays = REPLAY_RE.findall(text)
         if replays:
             warn(
@@ -264,6 +292,19 @@ def check(
     return out
 
 
+def check_keyword(text: str, episode: Path) -> list[tuple[str, str]]:
+    """結尾請讀者留言的關鍵字：要有，而且不能跟別集撞到（SKILL.md〈格式〉）。"""
+    keyword = comment_keyword(text)
+    if not keyword:
+        return [("FAIL", "結尾沒有請讀者留言關鍵字：「…在底下留言「○○」，我把連結傳給你。」")]
+    clash = clashing_episode(keyword, episode)
+    if clash:
+        return [
+            ("FAIL", f"關鍵字「{keyword}」跟 {clash[0]} 的「{clash[1]}」撞到，讀者會收到別集的連結")
+        ]
+    return []
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="社群貼文機械檢查")
     ap.add_argument("post", help="貼文檔（純文字／md）")
@@ -274,17 +315,23 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="引號回檔用的來源檔（逐字稿、節目敘述），可重複給",
     )
+    ap.add_argument("--episode", type=Path, default=None, help="集數資料夾，查留言關鍵字用")
     args = ap.parse_args(argv)
 
     text = Path(args.post).read_text(encoding="utf-8")
     results = check(text, platform=args.platform, source=args.source)
+    if args.episode:
+        results += check_keyword(text, args.episode)
     fails = [m for lv, m in results if lv == "FAIL"]
     for lv, m in results:
         print(f"[{lv}] {m}")
+    blocks = _paragraphs(text)
+    headings = sum(1 for b in blocks if b.startswith(HEADING_MARK))
+    shape = f"段落 {len(blocks) - headings}" + (f"、小標 {headings}" if headings else "")
     print(
         f"\n{'❌' if fails else '✅'} {args.platform.upper()}："
         f"{len(fails)} FAIL / {len(results) - len(fails)} WARN"
-        f"（中文字 {_cjk_len(text)}、段落 {len(_paragraphs(text))}）"
+        f"（中文字 {_cjk_len(text)}、{shape}）"
     )
     return 1 if fails else 0
 

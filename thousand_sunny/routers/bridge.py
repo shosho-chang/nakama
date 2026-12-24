@@ -49,6 +49,7 @@ from shared.log_index import LogIndex
 from shared.pricing import calc_cost, get_pricing
 from shared.schemas.approval import ApprovalPayloadV1Adapter, PublishWpPostV1, UpdateWpPostV1
 from shared.schemas.publishing import PublishComplianceGateV1
+from thousand_sunny import acceptance
 from thousand_sunny.auth import check_auth, require_auth_or_key
 from thousand_sunny.build_info import build_stamp
 
@@ -1606,8 +1607,11 @@ def build_identity() -> dict:
 
     chassis header 每頁都會 fetch 它。回傳內容不含祕密——只有 commit、分支、
     啟動時間。理由與設計見 `thousand_sunny/build_info.py`。
+
+    `acceptance`：這是不是驗收站（見 `thousand_sunny/acceptance.py`）。晶片要讓修修
+    一眼看出自己在哪一個站——在驗收站按下去的東西不會真的輸出、上傳。
     """
-    return build_stamp()
+    return {**build_stamp(), "acceptance": acceptance.active()}
 
 
 # ---------------------------------------------------------------------------

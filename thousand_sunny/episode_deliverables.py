@@ -18,8 +18,8 @@ IG 圖卡                  ``transcript_prose.md`` → ``ig-carousel/editorial/*
                          ``ig-carousel/current.json`` → ``review_feedback.v1.json`` →
                          發布工作（``shared.publish_calendar``）
 FB 宣傳貼文              ``transcript_prose.md`` → ``social_brief.md`` → ``repurpose/fb.md`` →
-                         手動標記（發布還是手貼；審核頁 ``/bridge/social-post/<集數>``，
-                         標記時可以一起記下貼文網址）
+                         發布標記（審核頁 ``/bridge/social-post/<集數>`` 的「發到粉專」發完自動
+                         標記並記下網址，進度在 ``fb_post_publish``；自己手貼的手動標記）
 ======================  =====================================================================
 
 讀不到的東西就照實說讀不到，不猜。集數資料夾在桌機的 G 槽（``PODCAST_EPISODES_ROOT``），
@@ -31,7 +31,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -40,6 +40,8 @@ from zoneinfo import ZoneInfo
 
 from shared.export_paths import FULL_CUT_ID, export_audio_path, is_exported
 from shared.log import get_logger
+from thousand_sunny import publish_time
+from thousand_sunny import social_post_review as spr
 
 logger = get_logger("nakama.web.episode_deliverables")
 
@@ -55,7 +57,7 @@ WHO_LABEL = {
     ME: "我在做",
     WAIT: "等待中",
     STUCK: "卡住",
-    DONE: "已上線",
+    DONE: "已發布",
     IDLE: "未開始",
 }
 # 篩選分頁：我在做與等待中都是「不是你、也還沒好」，合成一頁。
@@ -64,12 +66,12 @@ FILTERS = (
     ("you", "輪到你", (YOU,)),
     ("doing", "進行中", (ME, WAIT)),
     ("stuck", "卡住", (STUCK,)),
-    ("done", "已上線", (DONE,)),
+    ("done", "已發布", (DONE,)),
 )
 
 MARKS_PATH = Path("publish") / "manual-marks.v1.json"
 MARKS_SCHEMA = "nakama.manual_publish_marks.v1"
-#: 沒有 API、只能手動發的產出。key 寫進 ``MARKS_PATH``。
+#: 記成「已發布」的產出，key 寫進 ``MARKS_PATH``。Spotify 沒有 API，只能手動標記。
 MARK_KEYS = {"spotify": "Spotify", "fb_post": "FB 宣傳貼文"}
 
 NOTE_SEP = "　"  # 一列有好幾句備註時用全形空白隔開
@@ -118,6 +120,9 @@ class Deliverable:
     thumb_url: Optional[str] = None
     mark: Optional[str] = None  # MARK_KEYS 的 key：列上給一顆手動標記按鈕
     marked: bool = False
+    export: bool = False  # 列上給「用 Resolve 輸出完整版」按鈕（按了先確認）
+    check: Optional[str] = None  # cut_id：列上給「現在確認」——去 YouTube 問公開了沒
+    start: Optional[str] = None  # IG 圖卡：列上給「開始做圖卡／再試一次」這顆按鈕的字
 
     @property
     def who_label(self) -> str:
@@ -144,6 +149,7 @@ class EpisodeDeliverables:
     groups: tuple[DeliverableGroup, ...] = ()
     error: str = ""  # 讀不到集數時的原因（照實顯示，不吞）
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    running: str = ""  # 「機器正在做」那一行；沒有在跑就是空字串
 
     @property
     def items(self) -> list[Deliverable]:
@@ -280,10 +286,19 @@ def write_mark(
     now: Optional[datetime] = None,
     url: Optional[str] = None,
 ) -> None:
-    """``url`` 只在標記時有意義：給了就記下，沒給就保留原本的；取消標記時一併拿掉。"""
+    """``url`` 只在標記時有意義：給了就記下，沒給就保留原本的；取消標記時一併拿掉。
+
+    FB 貼文標記已發布時，順手把現在的草稿存成定稿：發出去的就是定稿（修修 2026-12-20），
+    Carousel 讀的是定稿那一版。審核頁與專案頁的標記都走這裡，所以只寫一次。
+    """
     if key not in MARK_KEYS:
         raise ValueError(f"unknown mark: {key!r}")
     link = clean_link(url or "")
+    if key == "fb_post" and done:
+        try:
+            spr.finalize(episode_dir)
+        except spr.SaveError:
+            pass  # 沒有草稿就沒有東西可定稿；標記照記
     marks = read_marks(episode_dir)
     links = _marks_section(episode_dir, "links")
     if done:
@@ -380,7 +395,7 @@ def _youtube_text(target: Optional[dict], now: datetime) -> Target:
     status = str(target.get("status") or "draft")
     privacy = target.get("platform_privacy_status")
     if status == "published" or privacy == "public":
-        return Target("YouTube", "已公開", DONE)
+        return Target("YouTube", "已發布", DONE)
     if status in {"failed", "needs_restart"}:
         return Target("YouTube", "上傳失敗", STUCK)
     if status == "uploading":
@@ -417,12 +432,21 @@ def _youtube_stage(target: Optional[dict], now: datetime) -> tuple[bool, bool, s
         scheduled = _schedule_of(target, now)
         if scheduled is not None:
             return True, False, WAIT, f"{_stamp(scheduled)} 公開"
-        # 上傳時沒排公開時間＝先私人；上傳後 Bridge 不再能改排程（Campaign Anchor 已鎖），
-        # 公開要到 YouTube Studio 設。
-        return True, False, YOU, "到 YouTube Studio 設公開"
+        # 上傳時沒排公開時間＝先私人；在發布頁排時間或現在公開（2026-12-24 起不用去 Studio）
+        return True, False, YOU, "設公開時間"
     if status == "ineligible":
         return False, False, IDLE, "不發"
     return False, False, YOU, "核准上傳"
+
+
+def _youtube_extras(target: Optional[dict], cut_id: str, public: bool, now: datetime) -> dict:
+    """已上傳、還沒公開：給「現在確認」。
+
+    公開了沒是 Bridge 自己問 YouTube（每 30 分鐘一次，見 `youtube_status`），不是修修標記；
+    剛在 Studio 設完不想等，就按「現在確認」。"""
+    if not target or not target.get("video_id") or public or target.get("status") != "uploaded":
+        return {}
+    return {"check": cut_id}
 
 
 def _publish_href(episode: str, cut_id: str) -> str:
@@ -464,12 +488,33 @@ def _full_youtube(ctx: "_Ctx") -> Deliverable:
     if target and target.get("thumbnail_status") == "set":
         meta.append("封面已設")
 
-    stages = ("剪輯", "標題封面", "上傳", "公開")
-    at = _at([sealed, approved, uploaded, public])
+    # 剪正片、片頭片尾、定稿是修修在 Resolve 與對話裡做的事，讀檔案就知道到哪：
+    # 「剪好了」之後我才開始做 intro-outro/，片頭片尾字幕上軌會留下 cues，定稿＝seal。
+    io_dir = ctx.dir / "intro-outro"
+    cut_done = sealed or (io_dir.is_dir() and any(io_dir.iterdir()))
+    io_done = sealed or (io_dir / "intro-outro.cues.json").is_file()
+    # 定稿之後 session 會自己跑 publish_prep --cut full（沒有 receipt，成品檔一邊輸出一邊
+    # 長出來）。成品檔已經在、或 receipt 寫著 rendering，就是正在輸出；兩樣都沒有才給按鈕，
+    # 免得跟 session 同時開兩個 Resolve 輸出。
+    rendering = release is None and (
+        _rendering(ctx.dir, FULL_CUT_ID) or is_exported(ctx.dir, FULL_CUT_ID)
+    )
+    # 階段名兩個字：工作台那一條進度軌一格只有三十幾 px，四個字會被切成「標⋯」
+    stages = ("剪輯", "片頭", "定稿", "輸出", "封面", "上傳", "公開")
+    at = _at([cut_done, io_done, sealed, release is not None, approved, uploaded, public])
     href = _publish_href(ep, FULL_CUT_ID) if release else _packaging_href(ctx.pkg, FULL_CUT_ID)
+    export = False
     if at == 0:
-        who, action, href = WAIT, "等完整版定稿", None
+        who, action, href = YOU, "剪正片", None
     elif at == 1:
+        who, action, href = ME, "剪片頭片尾", None
+    elif at == 2:
+        who, action, href = YOU, "看完整版、定稿", None
+    elif at == 3 and rendering:
+        who, action, href = ME, "Resolve 輸出中", None
+    elif at == 3:
+        who, action, href, export = YOU, "輸出完整版", None, True
+    elif at == 4:
         cut = ctx.pkg.cuts.get(FULL_CUT_ID) or {}
         ready = len(cut.get("titles") or []) >= 5 and len(cut.get("packages") or []) >= 3
         who, action = (YOU, "挑標題封面") if ready else (ME, "做標題封面")
@@ -491,6 +536,8 @@ def _full_youtube(ctx: "_Ctx") -> Deliverable:
         meta=" · ".join(meta),
         targets=(_youtube_text(target, ctx.now),),
         thumb_url=_thumb_href(ep, FULL_CUT_ID, target),
+        export=export,
+        **(_youtube_extras(target, FULL_CUT_ID, public, ctx.now) if at >= 5 else {}),
     )
 
 
@@ -577,9 +624,9 @@ def _highlight_pick(ctx: "_Ctx", fmt: str, counts: dict[str, int]) -> Deliverabl
     n = counts.get(fmt, 0)
     hl = ctx.dir / "highlights"
     stages = (
-        ("選段", "製作・看片", "標題封面", "上傳", "公開")
+        ("選段", "剪輯", "看片", "輸出", "封面", "上傳", "公開")
         if fmt == "long"
-        else ("選段", "製作・看片", "標題", "發布")
+        else ("選段", "剪輯", "看片", "輸出", "標題", "發布")
     )
     href = None
     meta = ""
@@ -623,14 +670,25 @@ def _long_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
     exported = is_exported(ctx.dir, cut_id) or release is not None
     approved = cut_id in ctx.pkg.approved
     uploaded, public, up_who, up_action = _youtube_stage(target, ctx.now)
-    stages = ("選段", "製作・看片", "標題封面", "上傳", "公開")
-    at = _at([True, exported, approved, uploaded, public])
+    watch = ctx.finished().get("long", {}).get(cut_id)  # None＝還沒有成片可看
+    stages = ("選段", "剪輯", "看片", "輸出", "封面", "上傳", "公開")
+    at = _at(
+        [True, exported or watch is not None, exported or watch == "approved", exported]
+        + [approved, uploaded, public]
+    )
     href = _publish_href(ep, cut_id) if release else None
+    watch_href = f"/bridge/highlights/{_ep(ep)}/finished"
     if at == 1:
-        # 製作與 timeline review（停點 2）都在 Resolve 裡，Bridge 分不出現在是哪一段，
-        # 只知道還沒出成品——不替修修決定是輪到誰。
-        who, action = ME, "製作中"
+        who, action = ME, "剪成片"
+    elif at == 2 and watch == "needs_changes":
+        who, action, href = ME, "照你的意見改", watch_href
     elif at == 2:
+        who, action, href = YOU, "看成片", watch_href
+    elif at == 3 and _rendering(ctx.dir, cut_id):
+        who, action, href = ME, "Resolve 輸出中", watch_href
+    elif at == 3:
+        who, action, href = YOU, "輸出成品", watch_href
+    elif at == 4:
         cut = ctx.pkg.cuts.get(cut_id) or {}
         ready = len(cut.get("titles") or []) >= 5 and len(cut.get("packages") or []) >= 3
         who, action = (YOU, "挑標題封面") if ready else (ME, "做標題封面")
@@ -652,6 +710,7 @@ def _long_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
         meta=cut_id,
         targets=(_youtube_text(target, ctx.now),),
         thumb_url=_thumb_href(ep, cut_id, target),
+        **(_youtube_extras(target, cut_id, public, ctx.now) if at >= 5 else {}),
     )
 
 
@@ -660,7 +719,7 @@ def _short_target_text(status: str, platform: str, duration: float) -> Target:
     if platform == "facebook_reels" and duration > _FB_REELS_MAX_SEC:
         return Target(label, f"超過 {_FB_REELS_MAX_SEC} 秒・不發")
     return {
-        "published": Target(label, "已上線", DONE),
+        "published": Target(label, "已發布", DONE),
         "failed": Target(label, "失敗", STUCK),
         "needs_restart": Target(label, "要重來", STUCK),
         "uploading": Target(label, "上傳中", ME),
@@ -670,14 +729,22 @@ def _short_target_text(status: str, platform: str, duration: float) -> Target:
     }.get(status, Target(label, "—"))
 
 
-def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
-    ep = ctx.episode
-    cut_id = str(winner["id"])
-    release = ctx.release(ep, cut_id)
-    exported = is_exported(ctx.dir, cut_id) or release is not None
-    titled = bool((ctx.pkg.cuts.get(cut_id) or {}).get("titles"))
-    duration = float(release.get("duration_sec") or 0) if release else 0.0
-    by_platform = {t.get("platform"): t for t in (release or {}).get("targets") or []}
+@dataclass(frozen=True)
+class ShortRelease:
+    """一支短片 Release 在三個平台的狀態，與下一步。"""
+
+    targets: tuple[Target, ...]
+    published: bool
+    who: str
+    action: str
+
+
+def short_release_state(
+    release: dict, now: datetime, anchor: Callable[[], Optional[datetime]]
+) -> ShortRelease:
+    """``anchor`` 只在還沒發完時才讀（排了時間就是在等那個時間）。"""
+    duration = float(release.get("duration_sec") or 0)
+    by_platform = {t.get("platform"): t for t in release.get("targets") or []}
     statuses = {
         p: str((by_platform.get(p) or {}).get("status") or "draft") for p, _ in _SHORT_PLATFORMS
     }
@@ -686,28 +753,62 @@ def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
         for p, s in statuses.items()
         if s != "ineligible" and not (p == "facebook_reels" and duration > _FB_REELS_MAX_SEC)
     }
-    published = bool(release and eligible) and all(s == "published" for s in eligible.values())
-    stages = ("選段", "製作・看片", "標題", "發布")
-    at = _at([True, exported, titled, published])
-    href = _publish_href(ep, cut_id) if release else None
-    if at == 1:
-        who, action = ME, "製作中"
-    elif at == 2:
-        who, action = ME, "想標題"
-    elif at == 3 and release is None:
-        who, action = ME, "匯出上傳檔"
-    elif at == 3:
-        values = set(eligible.values())
-        anchor = ctx.anchor(ep, cut_id)
-        future = anchor is not None and anchor > ctx.now
-        if values & {"failed", "needs_restart"}:
-            who, action = STUCK, "發布失敗"
-        elif "draft" in values:
-            who, action = YOU, "核准發布"
-        elif future:
-            who, action = WAIT, f"{_stamp(anchor)} 發布"
+    published = bool(eligible) and all(s == "published" for s in eligible.values())
+    targets = tuple(_short_target_text(statuses[p], p, duration) for p, _ in _SHORT_PLATFORMS)
+    values = set(eligible.values())
+    if published:
+        who, action = DONE, ""
+    elif values & {"failed", "needs_restart"}:
+        who, action = STUCK, "發布失敗"
+    elif "draft" in values:
+        who, action = YOU, "核准發布"
+    else:
+        moment = anchor()
+        waiting = statuses["instagram_reels"] == "approved"
+        if moment is not None and moment > now:
+            who, action = WAIT, f"{_stamp(moment)} 發布"
+        elif waiting and moment is not None and publish_time.is_late(moment, now):
+            who, action = STUCK, "IG 過了時間沒發"  # 電腦沒開；到發布頁按現在發布
         else:
             who, action = ME, "發布中"
+    return ShortRelease(targets, published, who, action)
+
+
+def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
+    ep = ctx.episode
+    cut_id = str(winner["id"])
+    release = ctx.release(ep, cut_id)
+    exported = is_exported(ctx.dir, cut_id) or release is not None
+    titled = bool((ctx.pkg.cuts.get(cut_id) or {}).get("titles"))
+    duration = float(release.get("duration_sec") or 0) if release else 0.0
+    state = (
+        short_release_state(release, ctx.now, lambda: ctx.anchor(ep, cut_id)) if release else None
+    )
+    published = state is not None and state.published
+    watch = ctx.finished().get("short", {}).get(cut_id)
+    stages = ("選段", "剪輯", "看片", "輸出", "標題", "發布")
+    at = _at(
+        [True, exported or watch is not None, exported or watch == "approved", exported]
+        + [titled, published]
+    )
+    href = _publish_href(ep, cut_id) if release else None
+    watch_href = f"/bridge/highlights/{_ep(ep)}/finished?format=short"
+    if at == 1:
+        who, action = ME, "剪成片"
+    elif at == 2 and watch == "needs_changes":
+        who, action, href = ME, "照你的意見改", watch_href
+    elif at == 2:
+        who, action, href = YOU, "看成片", watch_href
+    elif at == 3 and _rendering(ctx.dir, cut_id):
+        who, action, href = ME, "Resolve 輸出中", watch_href
+    elif at == 3:
+        who, action, href = YOU, "輸出成品", watch_href
+    elif at == 4:
+        who, action = ME, "想標題"
+    elif at == 5 and state is None:
+        who, action = ME, "匯出上傳檔"
+    elif at == 5:
+        who, action = state.who, state.action
     else:
         who, action = DONE, ""
     meta = cut_id + (f" · {int(duration // 60)}:{int(duration % 60):02d}" if duration else "")
@@ -724,10 +825,9 @@ def _short_cut(ctx: "_Ctx", winner: dict, rank: int) -> Deliverable:
         action=action,
         href=href,
         meta=meta,
-        targets=tuple(
-            _short_target_text(statuses[p], p, duration) if release else Target(label, "—")
-            for p, label in _SHORT_PLATFORMS
-        ),
+        targets=state.targets
+        if state is not None
+        else tuple(Target(label, "—") for _, label in _SHORT_PLATFORMS),
     )
 
 
@@ -761,69 +861,97 @@ def _carousel_review(package_root: Path) -> Optional[str]:
     return str(matching[-1].get("decision")) if matching else None
 
 
-_CAROUSEL_PHASE = {
-    "published": (DONE, ""),
-    "scheduled": (WAIT, "已排程"),
-    "in_progress": (ME, "發布中"),
-    "attention": (STUCK, "發布要處理"),
-    "ready_to_schedule": (YOU, "排發布時間"),
-    "needs_review": (YOU, "核准發布"),
-}
+def _carousel_publishing(ctx: "_Ctx", root: Path) -> Any:
+    from thousand_sunny import ig_cards_publish as igp
+
+    try:
+        return igp.episode_view(root, ctx.now)
+    except (OSError, ValueError) as error:
+        return igp.View(state=igp.FAILED, message=f"讀不到發布紀錄：{str(error)[:120]}")
+
+
+def _carousel_step(cards: Any) -> tuple[str, str, str]:
+    """核准之後、還沒發出去：（誰、動作、備註）。"""
+    from thousand_sunny import ig_cards_publish as igp
+
+    if cards.state == igp.SCHEDULED:
+        return WAIT, f"{_stamp(cards.at.astimezone(TAIPEI))} 發布", ""
+    if cards.state == igp.RUNNING:
+        return ME, "發布中", cards.step
+    if cards.state == igp.FAILED:
+        return STUCK, "沒有發出去", cards.message
+    if cards.state == igp.UNSURE:
+        return STUCK, "到平台確認", cards.message
+    if cards.message:
+        return STUCK, "過了時間沒發", cards.message
+    return YOU, "發布", ""
+
+
+def _carousel_targets(cards: Any) -> tuple[Target, ...]:
+    """圖卡要發到哪、各自怎樣。FB 粉專有自己的貼文，他勾了才列。"""
+    from thousand_sunny import ig_cards_publish as igp
+
+    chosen = {target.platform for target in cards.job.targets} if cards.job else set()
+    waiting = {
+        igp.SCHEDULED: Target("", "等發布", "plain"),
+        igp.RUNNING: Target("", "發布中", ME),
+        igp.FAILED: Target("", "失敗", STUCK),
+        igp.UNSURE: Target("", "要確認", STUCK),
+    }.get(cards.state, Target("", "—"))
+    out = []
+    for platform, label in _CAROUSEL_PLATFORMS:
+        if platform in cards.published:
+            out.append(Target(label, "已發布", DONE))
+        elif platform == "youtube_community":
+            out.append(Target(label, "手動"))
+        elif platform in chosen:
+            out.append(replace(waiting, label=label))
+        elif platform == "instagram":
+            out.append(Target(label, "—"))
+    return tuple(out)
 
 
 def _carousel(ctx: "_Ctx") -> Deliverable:
+    from thousand_sunny import ig_cards_publish as igp
+
     ep = ctx.episode
     root = ctx.dir / "ig-carousel"
     prose = (ctx.dir / "transcript_prose.md").is_file()
     copy = any(root.glob("editorial/*/copy_spec.v1.json"))
     rendered = (root / "current.json").is_file()
     review = _carousel_review(root) if rendered else None
-    # 發布工作要先核准才建得出來；沒核准就不用去掃整個月曆
-    item = ctx.carousel_item(ep) if review == "approved" else None
-    published = item is not None and item.phase == "published"
+    # 要先核准才發得出去；沒核准就不用去讀發布紀錄
+    cards = _carousel_publishing(ctx, root) if review == "approved" else igp.View()
+    published = igp.went_out(cards)
     stages = ("逐字稿", "文案", "渲染", "審核", "發布")
     at = _at([prose, copy, rendered, review == "approved", published])
     review_href = f"/bridge/ig-cards/{_ep(ep)}"
     href: Optional[str] = review_href if rendered else None
     note = ""
+    start: Optional[str] = None
     if at == 0:
         who, action = IDLE, ""
         note = "缺 transcript_prose.md"
-    elif at == 1:
-        who, action = IDLE, ""
-    elif at == 2:
-        who, action = ME, "渲染中"
+    elif at in (1, 2) and not post_final(ctx.dir, ctx.marks):
+        # 文案從他定稿的 FB 貼文做（skills/ig-cards）：貼文還沒定稿就先等
+        who, action = WAIT, "等貼文定稿"
+    elif at in (1, 2):
+        # 貼文定稿，Bridge 就在背景開工（ig_cards_autostart，修修 2026-12-22）
+        who, action, note, start = _carousel_job(ctx.dir)
     elif at == 3:
         who, action = (ME, "依修改重做") if review == "draft" else (YOU, "審圖卡")
     elif at == 4:
-        if item is None:
-            who, action = YOU, "建立發布"
-            href = f"{review_href}/publish"
-        else:
-            who, action = _CAROUSEL_PHASE.get(item.phase, (STUCK, "發布要處理"))
-            if item.phase == "scheduled" and item.calendar_at is not None:
-                action = f"{_stamp(item.calendar_at.astimezone(TAIPEI))} 發布"
-            href = f"{review_href}/publish"
+        who, action, note = _carousel_step(cards)
+        href = f"{review_href}/publish"
     else:
         who, action = DONE, ""
-    by_platform = {t.platform: t for t in (item.targets if item else ())}
-    targets = []
-    for platform, label in _CAROUSEL_PLATFORMS:
-        view = by_platform.get(platform)
-        if view is None:
-            targets.append(Target(label, "手動" if platform == "youtube_community" else "—"))
-        elif view.status == "published":
-            targets.append(Target(label, "已上線", DONE))
-        elif view.status == "failed":
-            targets.append(Target(label, "失敗", STUCK))
-        else:
-            targets.append(Target(label, "等發布", "plain"))
+        href = f"{review_href}/publish"
     return Deliverable(
         key="carousel",
         group="社群",
         shape="r11",
         icon="cards",
-        fmt="1080 方圖輪播",
+        fmt="圖卡輪播",
         title="IG 圖卡",
         stages=stages,
         at=at,
@@ -831,8 +959,67 @@ def _carousel(ctx: "_Ctx") -> Deliverable:
         action=action,
         href=href,
         note=note,
-        targets=tuple(targets),
+        targets=_carousel_targets(cards),
+        start=start,
     )
+
+
+def _carousel_job(episode_dir: Path) -> tuple[str, str, str, Optional[str]]:
+    """貼文定稿之後、圖還沒出來：背景那一次做到哪 → (who, action, note, 按鈕字)。"""
+    from thousand_sunny import ig_cards_autostart
+
+    job = ig_cards_autostart.state(episode_dir)
+    status = (job or {}).get("status")
+    if status == "running":
+        started = _taipei(job.get("started_at"))
+        step = str(job.get("step") or "")
+        when = f"{started:%H:%M} 開始" if started else ""
+        return ME, "做圖卡", "・".join(x for x in (step, when) if x), None
+    if status == "failed":
+        return STUCK, "圖卡沒做成", str(job.get("error") or ""), "再試一次"
+    return YOU, "開始做圖卡", "", "開始做圖卡"
+
+
+def post_final(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> bool:
+    """FB 貼文定稿了沒：他在審核頁按了定稿、之後沒再改，或已經標記發布。
+
+    IG Carousel 等的就是這個（修修 2026-12-20：「Carousel 就等我看過貼文再做」）。
+    總覽的圖卡那一格與 ``scripts/episode_fanout_status.py`` 都問這裡。
+    """
+    episode_dir = Path(episode_dir)
+    marks = read_marks(episode_dir) if marks is None else marks
+    return "fb_post" in marks or spr.final_state(episode_dir) == spr.FINAL
+
+
+def _fb_post_job(episode_dir: Path) -> tuple[str, str, str]:
+    """定稿了、還沒發出去的貼文：（誰、動作、備註）。Bridge 正在發或沒發成時照實說。"""
+    from thousand_sunny import fb_post_publish as fbp
+
+    job = fbp.state(episode_dir) or {}
+    status = job.get("status")
+    at = fbp.scheduled_at(job)
+    if status == fbp.RUNNING:
+        return ME, "排定發布" if at else "發到粉專", str(job.get("step") or "")
+    if status == fbp.SCHEDULED and at:
+        late = at <= datetime.now(UTC)
+        return WAIT, f"{_stamp(at.astimezone(TAIPEI))} 發布", "正在跟 FB 確認" if late else ""
+    if status == fbp.FAILED:
+        return STUCK, "沒有發出去", str(job.get("error") or "")
+    if status == fbp.UNKNOWN:
+        return STUCK, "到粉專確認", str(job.get("error") or "")
+    return YOU, "發布", ""
+
+
+def _fb_post_text(episode_dir: Path, marks: dict[str, str]) -> str:
+    """已發布的那句話。Bridge 發的寫時間；他自己貼完按標記的，才寫「你標記」。"""
+    from thousand_sunny import fb_post_publish as fbp
+
+    job = fbp.state(episode_dir) or {}
+    link = read_mark_links(episode_dir).get("fb_post", "")
+    moment = _taipei(marks.get("fb_post"))
+    if moment and link and job.get("status") == fbp.DONE and job.get("url") == link:
+        return f"已發布（{moment:%m/%d %H:%M}）"
+    return _mark_text(marks, "fb_post").replace("已上傳", "已發布")
 
 
 def fb_post(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> Deliverable:
@@ -844,19 +1031,24 @@ def fb_post(episode_dir: Path, marks: Optional[dict[str, str]] = None) -> Delive
     brief = (episode_dir / "social_brief.md").is_file()
     draft = (episode_dir / "repurpose" / "fb.md").is_file()
     marked = "fb_post" in marks
-    stages = ("逐字稿", "對方向", "草稿", "發布")
-    at = _at([prose, brief, draft, marked])
+    state = spr.final_state(episode_dir)
+    stages = ("逐字稿", "企劃", "草稿", "定稿", "發布")
+    at = _at([prose, brief, draft, marked or state == spr.FINAL, marked])
     note = ""
     if at == 0:
         who, action, note = IDLE, "", "缺 transcript_prose.md"
     elif at in (1, 2):
         who, action = IDLE, ""
     elif at == 3:
-        who, action = YOU, "看草稿、發布"
+        who, action = YOU, "看草稿、定稿"
+        if state == spr.CHANGED:
+            note = "定稿後改過"
+    elif at == 4:
+        who, action, note = _fb_post_job(episode_dir)
     else:
         who, action = DONE, ""
     fb = (
-        Target("FB 粉專", _mark_text(marks, "fb_post").replace("已上傳", "已發布"), DONE)
+        Target("FB 粉專", _fb_post_text(episode_dir, marks), DONE)
         if marked
         else Target("FB 粉專", "—")
     )
@@ -896,7 +1088,77 @@ class _Ctx:
     marks: dict[str, str]
     release: Callable[[str, str], Optional[dict]]
     anchor: Callable[[str, str], Optional[datetime]]
-    carousel_item: Callable[[str], Any]
+    finished_lookup: Callable[[Path], dict[str, dict[str, str]]] = lambda _dir: {}
+    _finished: Optional[dict[str, dict[str, str]]] = None
+
+    def finished(self) -> dict[str, dict[str, str]]:
+        """看成片的狀態，只算一次：{"long"|"short": {winner cut id: 狀態}}。"""
+        if self._finished is None:
+            self._finished = self.finished_lookup(self.dir)
+        return self._finished
+
+
+def _rendering(episode_dir: Path, cut_id: str) -> bool:
+    """這一支是不是正在用 Resolve 輸出（publish_prep 的 receipt 寫著 rendering、還沒逾時）。"""
+    from shared.background_job import job_expired, load_job
+
+    job = load_job(episode_dir / "highlights" / "exports" / f".publish_prep_{cut_id}.json")
+    return bool(job and job.get("status") == "rendering" and not job_expired(job))
+
+
+def _default_finished(episode_dir: Path) -> dict[str, dict[str, str]]:
+    """看成片頁存的審核紀錄 → 每一支是可以／要改／還沒看。只讀，不算檔案雜湊。
+
+    成片清單講 Release 的 cut id，工作台講 winners 的 id，用 packaging_cut_id 對回來。
+    讀不到（還沒有成片、清單壞掉）就當作還沒有成片可看——工作台只是顯示，不擋任何事。
+    """
+    from agents.usopp.publish_timeline import packaging_cut_id
+    from thousand_sunny.routers import highlight_review as hr
+
+    out: dict[str, dict[str, str]] = {}
+    for fmt in ("long", "short"):
+        try:
+            manifest = hr._load_review_manifest(episode_dir.name, fmt, fingerprint_files=False)
+            statuses = hr._latest_cut_statuses(manifest)
+            out[fmt] = {
+                packaging_cut_id(episode_dir, cut["cut_id"]): str(
+                    statuses.get(cut["cut_id"], "pending")
+                )
+                for cut in manifest["cuts"]
+            }
+        except Exception:  # noqa: BLE001 — 顯示用，讀不到就是還沒有成片
+            out[fmt] = {}
+    return out
+
+
+def _running_line(result_items: list[Deliverable], episode_dir: Path) -> str:
+    """「機器正在做」：Resolve 在輸出哪一支、Claude 在不在做 IG 圖卡，幾點開始。只讀 receipt。"""
+    from shared.background_job import job_expired, load_job
+    from thousand_sunny import ig_cards_autostart
+
+    lines = []
+    cards = ig_cards_autostart.state(episode_dir)
+    if cards and cards.get("status") == "running":
+        started = _taipei(cards.get("started_at"))
+        when = f"，{started:%H:%M} 開始" if started else ""
+        lines.append(f"Claude：做 IG 圖卡{when}")
+    exports = episode_dir / "highlights" / "exports"
+    if not exports.is_dir():
+        return "；".join(lines)
+    names = {FULL_CUT_ID: "完整節目"}
+    for d in result_items:
+        if ":" in d.key:
+            _kind, cut_id = d.key.split(":", 1)
+            names[cut_id] = d.fmt.split(" · ")[0]
+    for receipt in sorted(exports.glob(".publish_prep_*.json")):
+        job = load_job(receipt)
+        if not job or job.get("status") != "rendering" or job_expired(job):
+            continue
+        cut_id = receipt.stem.removeprefix(".publish_prep_")
+        started = _taipei(job.get("started_at"))
+        when = f"，{started:%H:%M} 開始" if started else ""
+        lines.append(f"Resolve：輸出{names.get(cut_id, cut_id)}{when}")
+    return "；".join(lines)
 
 
 def _default_release(episode: str, cut_id: str) -> Optional[dict]:
@@ -914,20 +1176,6 @@ def _default_anchor(episode: str, cut_id: str) -> Optional[datetime]:
     return anchor.anchor_at.astimezone(TAIPEI)
 
 
-def _default_carousel_item(root: Optional[Path]) -> Callable[[str], Any]:
-    def lookup(episode: str) -> Any:
-        from shared.publish_calendar import build_publish_calendar
-
-        items = [
-            item
-            for item in build_publish_calendar(root).items
-            if item.episode == episode and item.content_type == "carousel"
-        ]
-        return items[-1] if items else None
-
-    return lookup
-
-
 def collect(
     episode_dir: Path,
     *,
@@ -935,7 +1183,7 @@ def collect(
     now: Optional[datetime] = None,
     release_lookup: Optional[Callable[[str, str], Optional[dict]]] = None,
     anchor_lookup: Optional[Callable[[str, str], Optional[datetime]]] = None,
-    carousel_lookup: Optional[Callable[[str], Any]] = None,
+    finished_lookup: Optional[Callable[[Path], dict[str, dict[str, str]]]] = None,
 ) -> EpisodeDeliverables:
     """一集的全部產出。``*_lookup`` 讓測試不用真的 DB；正式呼叫時全部留空。"""
     episode_dir = Path(episode_dir)
@@ -947,17 +1195,20 @@ def collect(
         marks=read_marks(episode_dir),
         release=release_lookup or _default_release,
         anchor=anchor_lookup or _default_anchor,
-        carousel_item=carousel_lookup or _default_carousel_item(episode_dir.parent),
+        finished_lookup=finished_lookup or _default_finished,
     )
     groups: dict[str, list[Deliverable]] = {"完整節目": [], "精華": [], "社群": []}
     for build in (_full_youtube, _podcast_audio):
         groups["完整節目"].append(build(ctx))
     groups["精華"].extend(_highlights(ctx))
-    for build in (_carousel, _fb_post):
+    # FB 貼文在上：IG 圖卡是從定稿的貼文做的（修修 2026-12-22）
+    for build in (_fb_post, _carousel):
         groups["社群"].append(build(ctx))
+    items = [d for g in groups.values() for d in g]
     return EpisodeDeliverables(
         episode=ctx.episode,
         groups=tuple(DeliverableGroup(name, tuple(items)) for name, items in groups.items()),
+        running=_running_line(items, episode_dir),
     )
 
 

@@ -1,0 +1,28 @@
+/* /bridge/social-cover/<集數> — 貼文封面調整頁。
+ * 編輯器的版面與元件沿用 YouTube 封面頁的 .ytp-*（bridge-youtube-packaging.css），
+ * 這裡只放跟它不一樣的地方：預覽是方的、有多行欄位。 */
+
+/* 方形預覽很高：寬度跟著視窗高度收，頁首底下要放得下整張封面和那一行座標 */
+.scp-view { max-width: min(100%, max(320px, calc(100vh - 240px))); }
+.scp-stage { aspect-ratio: 1 / 1; }
+.scp-stage:focus-visible { outline: 2px solid var(--sho-accent); outline-offset: 2px; }
+.scp-result { grid-template-columns: minmax(0, 1fr) 160px; }
+.scp-result img { border: 1px solid var(--sho-line); }
+/* .ytp-result 自己設了 display:grid，會蓋掉 hidden——還沒出過圖時要真的收起來 */
+.scp-result[hidden] { display: none; }
+
+/* 多行欄位（標題一行一個、重點一條一個）：跟單行欄位同一種底線 */
+.scp-row-top { align-items: start; }
+.scp-row-top label { padding-top: 6px; }
+.ytp-row textarea { font: inherit; line-height: 1.6; border: 0; border-bottom: 1px solid var(--sho-line-2);
+  background: transparent; padding: 4px 0; color: var(--sho-ink); min-width: 0; width: 100%;
+  resize: none; overflow: hidden; white-space: pre; }
+.ytp-row textarea:focus { outline: 0; border-bottom-color: var(--sho-accent); }
+.ytp-opt:disabled { color: var(--sho-line-2); cursor: default; }
+
+.scp-error { margin: 24px 0; padding: 12px 0; border-bottom: 1px solid var(--sho-line);
+  font-size: 13px; color: var(--sho-warning); grid-column: 1 / -1; }
+
+@media (max-width: 900px) {
+  .scp-view { max-width: 100%; }
+}

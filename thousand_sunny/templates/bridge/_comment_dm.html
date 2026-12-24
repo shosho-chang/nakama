@@ -1,0 +1,16 @@
+{#-- 「自動私訊」（修修 2026-12-24）：FB、IG 有關的每一頁都放這一塊——開了沒、讀者留什麼、
+     會收到什麼。wide：放在整頁寬的地方，幾格並排。資料是 thousand_sunny/comment_dm_view.py，
+     樣式在 comment-dm.css。 --#}
+{% macro block(dm, wide=false) -%}
+<section class="cdm{{ ' cdm--wide' if wide }}" aria-label="自動私訊">
+  <p class="cdm-h"><span class="cdm-l">自動私訊</span><em class="cdm-s cdm-s--{{ dm.state }}">{{ dm.label }}</em></p>
+  {% if dm.keyword %}
+  <dl class="cdm-d">
+    <div><dt>讀者留言</dt><dd class="cdm-k">{{ dm.keyword }}</dd></div>
+    {% if dm.message %}<div><dt>收到私訊</dt><dd>{{ dm.message }} <a class="cdm-a" href="{{ dm.link }}" target="_blank" rel="noopener">{{ dm.link | replace('https://www.', '') }}</a></dd></div>{% endif %}
+    {% if dm.reply %}<div><dt>公開回覆</dt><dd>{{ dm.reply }}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+  {% if dm.note %}<p class="cdm-n">{{ dm.note }}</p>{% endif %}
+</section>
+{%- endmacro %}

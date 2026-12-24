@@ -665,3 +665,34 @@ body.sho .pjo-mx[data-f="you"] .pjo-cell:not([data-who="you"]) { opacity: 0.28; 
   body.sho .pjo-c::before { content: attr(data-col); font-size: 12.5px; color: var(--sho-text-2); }
   body.sho .pjo-trk { display: none; }
 }
+
+/* ── 工作台（2026-12-21 新版）：podcast 專案頁最上面是這一集要做的事 ─────────── */
+body.sho .pjd-meta { margin: 4px 0 0; font-size: 13px; color: var(--sho-muted); }
+body.sho .pjd-run {
+  display: flex; gap: 10px; align-items: baseline; margin: 16px 0 0; padding: 10px 0;
+  border-block: 1px solid var(--sho-line); font-size: 13.5px; color: var(--sho-text-2);
+}
+body.sho .pjd-run-k {
+  flex: none; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: var(--sho-muted);
+}
+body.sho .pjd-run-dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--sho-accent); margin-right: 6px; vertical-align: 1px;
+}
+body.sho .pjd-dl-h { margin: 0; font-size: 18px; color: var(--sho-ink); }
+body.sho .pjd-dl-export { position: relative; z-index: 1; margin: 5px 0 0; padding: 4px 12px; font-size: 12.5px; }
+body.sho .pjd-more { margin: 32px 0 0; border-top: 1px solid var(--sho-line); }
+body.sho .pjd-more > summary {
+  list-style: none; cursor: pointer; padding: 12px 0; font-size: 13.5px; color: var(--sho-text-2);
+}
+body.sho .pjd-more > summary::-webkit-details-marker { display: none; }
+body.sho .pjd-more > summary::after { content: "  ＋"; color: var(--sho-muted); }
+body.sho .pjd-more[open] > summary::after { content: "  −"; }
+body.sho .pjd-dlg {
+  max-width: 440px; border: 1px solid var(--sho-line-2); border-radius: var(--sho-r-2);
+  background: var(--sho-bg); color: var(--sho-text); padding: 24px;
+}
+body.sho .pjd-dlg::backdrop { background: oklch(0 0 0 / 0.4); }
+body.sho .pjd-dlg h2 { margin: 0; font-size: 17px; color: var(--sho-ink); }
+body.sho .pjd-dlg p { margin: 8px 0 0; color: var(--sho-text-2); line-height: 1.7; }
+body.sho .pjd-dlg-acts { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }

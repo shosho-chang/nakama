@@ -7,7 +7,10 @@ description: >
   or diagnose the podcast pipeline.
   **也用在他說「定稿了」「完整版定稿」「這集可以了」「這集 OK 了」的時候**——
   那句話是派工令（見 S8F），不是閒聊：完整版剪定之後他不按按鈕，直接講一句，
-  就要開始平行派工（三長三短＋carousel），不要回問「要開始了嗎」。
+  就要開始平行派工（三長三短），不要回問「要開始了嗎」。
+  他在 Bridge 按貼文「定稿」，carousel 就由 Bridge 在背景開工（2026-12-22 起），不用派；
+  只有 Bridge 那邊沒做成時，他說「貼文定稿了」或 fan-out 清單列出 carousel，才由 session 接手
+  （見〈carousel 這一條的入口〉）。
   也用在「幫我寫這集的 intro／outro（草稿）」——規則在 references/intro-outro-draft.md。
   也用在他說「剪好了」「正片剪好了」的時候——那是 S7 停點結束（還不是核准）：
   我接著剪片頭片尾、配音樂、上字幕，標題同時開工（見〈S7 停點〉）。
@@ -526,6 +529,9 @@ Actual build exit 0 只代表 base timeline 建立成功；agent 必須把 base 
 
 他看過沒問題，才是 Editorial Master approval（「定稿了」）→ seal → verify --live。
 
+講稿錄完之後，FB 宣傳貼文那條線就不再需要他：主軸從他的片頭講稿取，封存後自動派、一路做到
+審核頁（見〈封存後的先後順序〉）。不要在這裡或之後的任何一步問他貼文要講什麼。
+
 ### S7I 訪談簡介（寫 Intro 的參考，修修 2026-11-20）
 
 > 「在我做 intro 跟 outro 的字幕之前，你要先針對這個逐字稿出一個訪談的簡介，裡面講了些什麼事情，
@@ -916,6 +922,30 @@ for b in text.strip().split('\n\n'):
 第二批：上傳版 mp4（`publish_prep --cut full`，碰 Resolve）與封面（`thumbnail-brainstorm`）。
 精華開採不依賴以上任何一件，封存後就可以同時開跑。
 
+**FB 宣傳貼文**（修修 2026-12-19：「我希望我介入的次數是 0」）——分兩段：
+
+**先建剪輯對應表（序列·Resolve·唯讀）**：`scripts/build_conform_map.py "<episode>"`，產
+`editorial-master/v1/conform-map.v1.json`。逐字稿要靠它把字幕對回麥克風軌判講者，沒有它
+`run_transcript_prose.py` 直接報錯（20261218 傑克飛實況：封存兩天後才發現沒有這份檔）。它從開著的
+Resolve 讀 Master timeline，不改任何東西，但 Resolve 一次只能做一件事，所以排進 Resolve 的序列
+（封存後、`publish_prep --cut full` 的前或後），不要丟給背景 subagent。短片線也要這份檔，建一次
+兩邊都用；已經有就跳過。
+
+**完整節目的標題定了（`final/title-full.txt` 出現）就派一個背景 subagent**，不碰 Resolve、不碰 GPU，
+跟精華開採平行：
+
+1. `scripts/run_transcript_prose.py "<episode>" --guest <來賓>` 產 `transcript_prose.md`（已經有就跳過）。
+2. `/social-post`：從定方向一路做到 `repurpose/fb.md` 與 `social_brief.md`，方法都在那份手冊裡。
+
+等標題，是因為貼文的方向和第一行都是他定的那個標題；講稿寫完到標題定案通常不到兩小時。
+
+**全程不問他**：不問主軸、不問要不要看草稿。做到貼文出現在 `/bridge/social-post/<集數資料夾名>`
+為止，集數頁「FB 宣傳貼文」那一列會變成輪到他。他在那一頁讀完、改完、填 EP 編號按「定稿」，carousel 就由 Bridge 在背景開工
+（修修 2026-12-20：「Carousel 就等我看過貼文再做」；2026-12-22：「定稿鈕直接開工」）。要發的圖也在那一頁選：定稿封面、他與來賓各三張
+原始機位的全圖（S0.1 挑好的表情格）、他放在集數資料夾最上層的合照都會自己出現，不用另外準備，
+也不要去搬他的照片。排在封存之後而不是「剪好了」那一刻，是因為逐字稿與出處檢查都要對封存後的
+`master.srt`——他剪掉的話不能被引用。
+
 ### 定稿後立刻出完整版上傳檔＋上傳字幕（修修 2026-10-26 裁決）
 
 > 「我希望上傳檔以及上傳的字幕，都是在定稿之後就會直接做出來。」
@@ -1131,6 +1161,18 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  │     mp3（從 master.mp4 直接抽）＋ description（Intro 講稿＋章節＋固定段）＋ 標題（seal 前還沒出就現在出）
  │     description 寫進 release target，修修在 packaging 頁直接改（見〈完整節目描述不等 packaging〉）
  │
+ ├─ [序列·Resolve·唯讀] build_conform_map.py ⇒ editorial-master\v1\conform-map.v1.json
+ │     逐字稿與短片線都要它；封存後就建，已經有就跳過
+ │
+ ├─【標題定了就派·平行】FB 宣傳貼文 —— 一路跑到審核頁，中間不要停下來問
+ │     run_transcript_prose → social-post（方向從他定的標題與片頭講稿取）
+ │     ⇒ 到 `/bridge/social-post/<集數資料夾名>` **為止**；主軸、要發哪幾張圖，他在那一頁看和選
+ │     ■ 他在那一頁按「定稿」→ carousel（`skills/ig-cards/SKILL.md`，從 `repurpose/.final/fb.md` 做），
+ │       發 IG 的文案也一起寫好（`references/caption.md`），圖卡的發布頁會帶入
+ │       他按定稿＝Bridge 背景開工（ig_cards_autostart），session 不派；Bridge 沒做成，
+       fan-out 清單才會列出 carousel，那時由 session 接手
+ │     ■ 完整節目傳上 YouTube、貼文有關鍵字之後：設這一集的 Meta 自動私訊（見〈留言轉私訊〉）
+ │
  ├─ [第二批·序列·Resolve] publish_prep.py --cut full
  │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）
  │
@@ -1152,32 +1194,34 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  [序列] run_cut_shortlist.py --format long ＋ --format short
  │        → Vault 選段報告（長短合併；修修讀的唯一一份，episode 資料夾不另存）
  ▼
-■ 停點 1：他挑（長短各幾支都行，順序＝rank）
+■ 停點 1：他在 Bridge 選段頁挑（/bridge/highlights/<ep>，長短各幾支都行，預設三支，順序＝rank）
+ │        按「確定」只記錄他挑了哪幾支，不排工作、不輸出
  │
  ▼
  [序列] 邊界打磨 → --materialize（Resolve，單執行緒）
  │
- ├─【平行準備】6 支 cut 的語意工作 ＋ carousel
+ ├─【平行準備】6 支 cut 的語意工作
  │     長片：**ADR-066**（`run_finished_cut_production.py --semantic-worker handoff`）
  │           手冊＝`longform-cut/SKILL.md`。⛔ 不是 `podcast_highlight_visual_orchestrator.py`
  │     短片：緊湊化複審／字卡企劃／素材選型（`shortform-director` / `shortform-dp`）
- │     carousel：見 `skills/ig-cards/SKILL.md`（不是 `.claude/skills/ig-cards/`，那只是入口）
+ │     carousel 不在這一批：它等 FB 貼文定稿（見上面貼文那一條），跟選段、精華都沒有先後關係
  │  【序列上軌】每一支輪流進 Resolve
  ▼
-■ 停點 2：他在 Resolve timeline 上看六支，用自然語言講要改什麼
- │        （改動代價查各 skill 的「改動代價表」，不要憑印象整支重跑）
- ▼
-■ 他說第二次「定稿」＝ 出成品
+■ 停點 2：他在 Bridge 看成片（/bridge/highlights/<ep>/finished，長短各一個分頁）
+ │        每一支按「這支可以」，或寫意見按「送出修改」——兩顆都只記錄
+ │        要改的照意見改（改動代價查各 skill 的「改動代價表」，不要憑印象整支重跑）
  │
- ├─ [序列] publish_prep.py --cut <每一支精華>（Resolve render → 登錄 draft Release；完整版已在封存時出過）
- ├─【平行】長片 packaging：title-brainstorm ×3（短片不做封面）
- │  [序列] emit_packages ×3
- ├─ [序列] thumbnail-brainstorm ×3（封面）
+ ├─【平行】某一支「可以」了，就做它的 packaging：title-brainstorm（長片 5 條、短片 1 條）
+ │  [序列] emit_packages；長片再 [序列] thumbnail-brainstorm（封面 3 個包，短片不做封面）
  ▼
-■ 停點 3：packaging review（Bridge）
+■ 全部「可以」了，他在同一頁按「用 Resolve 輸出 N 支成品」並確認
+ │   Bridge 依序 render → 登錄 Release → 套上已選的標題封面 → 寫描述草稿
+ │   ⛔ 精華的 publish_prep 不要自己跑：那顆鈕就是他的核准；自己跑會跟 Bridge 搶 Resolve
+ ▼
+■ 停點 3：標題與封面（/bridge/packaging/<slug>）——輸出前就可以挑，按鈕只記錄
  ▼
  [序列] author_chapters.py --cut <每一支精華>（切章節；描述要帶時間戳。full 已在 seal 後做過）
- publish_description.py → /bridge/publish/<ep>/<cut> → 上傳（**要他明確核准**）
+ /bridge/publish/<ep>/<cut>：他按「上傳到 YouTube」並確認，才上傳
 ```
 
 ### 三條併發紅線（違反會靜默壞掉，不會報錯）
@@ -1194,14 +1238,17 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
 
 ### 停點只有三個，其餘一律不要問
 
-選段（停點 1）、timeline review（停點 2）、packaging review（停點 3），
-加上最後 YouTube 上傳要他明確核准。**其餘每一次「要不要繼續」都是在把決策成本丟回給他。**
+選段（停點 1）、看成片（停點 2）、標題與封面（停點 3），全部在 Bridge 上；
+加上「用 Resolve 輸出成品」與最後的上傳，是他在頁面上按、按了先確認的兩顆鈕。**其餘每一次「要不要繼續」都是在把決策成本丟回給他。**
 中途失敗就修，修不動才停下來報——見 §Stop and recovery policy。
 
 ⛔ **不要自己發明第四個停點。** 尤其不要把「做好了、先給他在對話裡看一眼」當成停點——
 packaging 的 review 介面**就是 gate**（ADR-054 D11：gate 端零 render、零 LLM，桌機先把 PNG 做完，
 Bridge 只勾）。標題挑哪一條、用哪兩張臉、大字打什麼，全部是 gate 上〈組封面〉區的欄位，
 不是對話題目。在對話裡問＝把他從那個介面拉出來，還要他自己記得回去。
+
+FB 宣傳貼文同理：它沒有停點。企劃、草稿、候選圖做完就在審核頁上，他在那裡讀、改、選圖；
+方向不對他會回來講，那時才重做。
 
 2026-09-11 血淚：20260721 呂冠緯，我叫 title-brainstorm subagent「不要 emit，修修要先看過」——
 那句是我編的，流程裡沒有。結果 packaging 全部做完卻沒進 gate，他問「我不是這時候應該進
@@ -1212,18 +1259,31 @@ Packaging Gate 去 review 嗎？Packaging Gate 上沒看到啊」。他的原話
 
 canonical workflow 在 **`skills/ig-cards/SKILL.md`**（`.claude/skills/ig-cards/` 只是一頁入口）。
 
-前置只有兩樣：`transcript_prose.md`（唯一證據來源，每一筆 `evidence[]` 含 `t0`/`t1` 都以
-SHA-256 綁它）與 `packaging/cutouts/*.png`。`social_brief.md` 可有可無。
+前置三樣：`transcript_prose.md`（唯一證據來源，每一筆 `evidence[]` 含 `t0`/`t1` 都以
+SHA-256 綁它）、`packaging/cutouts/*.png`，以及他定稿的 FB 貼文 `repurpose/.final/fb.md`。
+
+**等貼文定稿才做**（修修 2026-12-20：「Carousel 製作的 base 就是我們的社群貼文，只是把它精簡
+圖像化而已」「Carousel 就等我看過貼文再做」）。定稿＝他在 `/bridge/social-post/<集數資料夾名>`
+按了「定稿」而且之後沒再改，或標記了已發布。`episode_fanout_status.py` 只在這時候才列 carousel；
+總覽的圖卡那一格在這之前顯示「等貼文定稿」。頁面顯示「定稿後改過」就再等他按一次，兩版都不要拿。
+圖卡的問題、重點、順序與來賓頭銜都照定稿的貼文，一個小標一張（修修 2026-12-23）；逐字稿證明每一句，
+也從那裡挑金句（見 ig-cards 第 2 步）。
+
+**誰開工**（修修 2026-12-22：「定稿鈕直接開工」）：他在審核頁填 EP 編號、按定稿（或標記已發布），
+Bridge 就開 `scripts/run_ig_cards_agent.py`——一個走訂閱的 Claude，照 ig-cards 寫文案、查一輪出處、
+出圖，只能寫這一版的 `ig-carousel/editorial/rNNN/`、只能跑 materialise、panel 與出圖三個指令
+（`agents/brook/podcast_carousel_agent.py` 的權限 hook）。進度在 `ig-carousel/.autostart.json`，
+工作台圖卡那一列顯示「做圖卡」或「圖卡沒做成」與原因（旁邊有「再試一次」）。Bridge 正在做時
+`episode_fanout_status.py` 不會列 carousel；只有那邊沒做成或根本沒開工時才列，那時 session 接手。
 
 ```powershell
 E:\nakama\.venv-v2\Scripts\python.exe scripts\run_podcast_carousel.py "<episode>" --copy-spec "<episode>/ig-carousel/editorial/rNNN/copy_spec.v1.json" --panel-result "<episode>/ig-carousel/editorial/rNNN/panel_result.v1.json" --template-dir <template-dir>
 ```
 
-文案是語意工作：三個盲審 lens（IG Audience／Episode Editorial／Evidence）跑到收斂。Evidence lens
-只查文案對不對得上逐字稿（說話者、引句連續、沒有捏造因果），不做品牌審查；收據 key 仍是
-`brand_evidence`，舊 artifact 照樣有效。
-**文字聲音走 `skills/ig-cards/references/copy-voice.md`**，不要用預設模型語氣（那份是 r001→r002
-的真實對照，七條）。
+文案照 `skills/ig-cards/references/writing.md` 寫：把這集的重點整理出來，一張講一個，把原因講清楚。
+寫完派一位獨立的 Evidence reviewer 看一次，只查對不對得上逐字稿（說話者、引句連續、沒有捏造因果），
+改過的卡再查一次，沒有未解的高、中出處問題就出圖。不做品牌審查，也不派人扮演讀者或編輯；收據 key
+仍是 `brand_evidence`，兩位、三位審稿的舊 artifact 照樣有效。
 
 之後 `/bridge/ig-cards/<episode>` 是唯一人工核准面。他在上面改的**純結構化**修正單會自動執行
 （`NAKAMA_CAROUSEL_AUTORUN=1`），Bridge 開機也會掃一次還孤在 `queued` 的單。
@@ -1317,22 +1377,37 @@ execution；它只處理鏡位、構圖與 derived Timeline。
 human gate。`verify` 必須在 renderer 前 fresh 重讀 canonical recipe；開始點不得早於或漂出 accepted cue，
 identity lineage 過期也 fail closed。林之晨 `value-L01` 的已核准 fixture 是 43.0–48.2 秒。
 
-在 `/bridge/highlights/<episode>/finished` 停下來。Approval 後的 full-resolution `publish_prep` 必須有
-pid/start/deadline/exit receipt；child crash／逾時轉 failed 並允許 retry，未完成不能跳 Packaging。
+在 `/bridge/highlights/<episode>/finished` 停下來。「這支可以」只記錄；全部可以了，他按「用 Resolve 輸出
+N 支成品」並確認，Bridge 才在背景依序跑 full-resolution `publish_prep`。每一支都有
+pid/start/deadline/exit receipt；child crash／逾時轉 failed、停在那一支，按鈕回來就能重試。
+**agent 不自己跑精華的 `publish_prep`**（2026-12-21：會開 Resolve 的事只由他按的那顆鈕觸發）。
 
 ## S10–S11 — packaging and publish
 
-Highlight shortlist 核准時，Bridge 只原子建立 video／Packaging 兩條 queued 工作並快速返回；不得在
-HTTP request 內同步跑 LLM。**Packaging 由當下對話中的 agent 執行**（修修 2026-11-14 裁決；ADR-070
-〈修修裁決（2026-11-14）〉）：照 S8F 派工圖，在他說第二次「定稿」之後依序完整執行
-`title-brainstorm`、`thumbnail-brainstorm`。`scripts/render_watcher.py` 不再認領 Packaging branch、也不在
-背景另開 agent——它只負責存配方後的出圖。`packages.json` 出現該 cut 後，Bridge packaging 頁自動從
-queued 轉 ready；三張 1280×720 PNG、schema 與 composition receipt 仍要通過 skill 自己的驗收。
+選段按「確定」時，Bridge 只記錄他挑了哪幾支（winners），不排任何工作、不在 HTTP request 內跑 LLM
+（2026-12-21 起不再建 queued 的 video／Packaging 工作——從來沒有程式去領）。**Packaging 由當下對話中的
+agent 執行**（修修 2026-11-14 裁決；ADR-070〈修修裁決（2026-11-14）〉）：照 S8F 派工圖，某一支在看成片頁
+「可以」了之後，依序完整執行 `title-brainstorm`、`thumbnail-brainstorm`（`episode_fanout_status.py` 會
+列出來）。`scripts/render_watcher.py` 不再認領 Packaging branch、也不在背景另開 agent——它只負責存配方
+後的出圖。`packages.json` 出現該 cut 後，Bridge 標題與封面頁那一支就可以挑；三張 1280×720 PNG、schema
+與 composition receipt 仍要通過 skill 自己的驗收。
 
 長 highlight 縮圖中央必須是圖像素材，不是文字；人物／標題不得侵入保護區。到
 `/bridge/packaging/<episode-slug>` 給使用者選。
 
 完整節目的描述在 Editorial Master seal 後就平行寫好（見〈完整節目描述不等 packaging〉）；精華 cut 仍由 Packaging 核准後自動產生可編輯 description 草稿。兩者都不能覆蓋非空人工稿；空白稿不能進 publish。
+
+**發布時間**（修修 2026-12-24）：IG 圖卡、FB 貼文、完整版、長精華、短片，都在自己的發布頁選時間按
+「排定發布」，或按「現在發布」；`/bridge/publish` 排程頁改的是同一個時間。agent 不自己按這兩顆。
+
+| 內容 | 時間到誰發 | 電腦要開著嗎 |
+|---|---|---|
+| YouTube 完整版、長精華、Shorts | YouTube（上傳時帶 `publishAt`） | 不用 |
+| FB 貼文、FB Reels | FB 內建排程 | 不用 |
+| IG 圖卡、IG Reels | Bridge（`thousand_sunny/due_publish.py`，每分鐘看一次） | 要 |
+| YouTube 社群貼文、Spotify | 沒有 API，他自己發；排程頁只記時間 | — |
+
+晚了一小時以上就不自動補發，工作台寫「過了時間沒發」，等他按。
 
 YouTube upload 必須取得針對 exact episode/cut 的明確核准。Worker 執行 OAuth preflight、進度落盤、
 resumable session、video-ID 去重、縮圖、zh-TW CC 與 reconciliation。影片存在但 CC 失敗只補字幕，
@@ -1346,6 +1421,28 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\youtube_publish_reconcile.py --epi
 ```
 
 只有平台狀態與 zh-TW caption serving 都經 reconciliation 回寫，發布才閉環。
+
+上傳之後公開了沒，Bridge 自己問 YouTube（2026-12-22 修修：「我 YouTube 早就已經設公開，
+為什麼這邊還是顯示還沒排？」）：Bridge 開著時每 30 分鐘一次問所有「已上傳、還沒公開」的
+影片（一批一次 `videos.list`，只讀；`thousand_sunny/youtube_status.py`），工作台與發布頁
+另有「現在確認」。公開時間在發布頁改（傳上去之後長片也能改、
+取消、現在公開）；他在 Studio 改也可以，不用回來標記。上傳後要換標題或封面：
+在標題與封面頁選好、按「用這組標題和封面」記下，再按「把新⋯換到 YouTube」（先確認），
+描述與公開設定不動。agent 不自己按這顆。
+
+### 留言轉私訊（每一集，完整節目傳上 YouTube 之後自己設好）
+
+貼文結尾請讀者留言一個關鍵字，Meta 內建的「Comment to message」就把節目連結傳給他（修修 2026-12-24：
+「每集都加」「你就要自動去做這件事情」）。**不問他、不等他說「打開」、不等影片公開**：上傳一完成就有連結，
+貼文也有關鍵字了就設。Claude 桌面版的排程任務 `podcast-comment-dm` 每天凌晨跑一次，用 `scripts/comment_dm.py due`
+找出該設的集數，進 Meta 後台設好、打開、記下來。步驟在 [references/comment-dm.md](references/comment-dm.md)。
+
+登入由他自己來，密碼和驗證碼都不碰；登入過期時記下原因、請他登入一次。貼文先發、這一組還沒開，讀者留了言會
+收不到連結，所以工作台的「社群」、FB 貼文頁、圖卡審核頁與發布頁、短片發布頁都有「自動私訊」那一塊：開了沒、讀者
+留什麼、會收到什麼。發布頁的確認視窗也會再說一次。
+
+短片的描述照舊寫，不用自己加請人留言那一句：按下發布時，程式把這一集貼文裡的那一句放進 IG、FB 的描述（介紹後面、
+連結前面），YouTube Shorts 不加，因為「留言轉私訊」只在 Meta 上有用。
 
 ## Explicit legacy forensic only
 

@@ -34,11 +34,12 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Cookie, Form, Request
+from fastapi import APIRouter, Cookie, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from shared.config import get_vault_path
+from shared.export_paths import FULL_CUT_ID
 from shared.log import get_logger
 from shared.markdown import render_markdown
 from shared.pomodoro_aggregator import POMODORO_MINUTES, all_time_actual
@@ -67,7 +68,7 @@ from shared.weekly_writer import (
     delete_task,
     set_task_done,
 )
-from thousand_sunny import episode_deliverables
+from thousand_sunny import acceptance, comment_dm_view, episode_deliverables
 from thousand_sunny.auth import check_auth
 
 logger = get_logger("nakama.web.bridge_projects")
@@ -86,6 +87,7 @@ def _shosho_asset_version() -> str:
         "bridge.css",
         "bridge-pages.css",
         "bridge-projects.css",
+        "comment-dm.css",
         "theme.js",
     ):
         path = static_dir / css
@@ -423,6 +425,15 @@ async def projects_create(
     return RedirectResponse(f"/bridge/projects/{quote(entry.name)}", status_code=303)
 
 
+def _comment_dm(deliverables: Optional[episode_deliverables.EpisodeDeliverables]):
+    """「社群」那一組上面的自動私訊；集數資料夾讀不到就不顯示。"""
+    if deliverables is None or deliverables.error:
+        return None
+    root = episode_deliverables.episodes_root()
+    folder = episode_deliverables.resolve_episode_dir(root, deliverables.episode)
+    return comment_dm_view.for_episode(folder) if folder else None
+
+
 @page_router.get("/projects/{name}", response_class=HTMLResponse)
 async def project_detail(
     request: Request,
@@ -498,6 +509,7 @@ async def project_detail(
             "episode": entry.episode,
             "show_deliverables": show_deliverables,
             "deliverables": deliverables,
+            "comment_dm": _comment_dm(deliverables),
             "episode_choices": episode_choices,
             "episode_suggest": episode_suggest,
             "mark_labels": episode_deliverables.MARK_KEYS,
@@ -605,6 +617,36 @@ async def project_mark_deliverable(
         logger.exception("mark failed: %s %s", episode_dir, key)
         return RedirectResponse(f"{back}?err=mark", status_code=303)
     return RedirectResponse(f"{back}#deliverables", status_code=303)
+
+
+@page_router.post("/projects/{name}/export-full")
+async def project_export_full(
+    name: str,
+    nakama_auth: str | None = Cookie(None),
+):
+    """工作台「用 Resolve 輸出完整版」：定稿後完整版還沒輸出時的那顆按鈕（按之前已確認）。
+
+    跟看成片頁的「輸出 N 支成品」同一套背景輸出；輸出好就登錄、套上已選的標題封面。
+    """
+    if not check_auth(nakama_auth):
+        return RedirectResponse("/login?next=/bridge/projects", status_code=302)
+    acceptance.refuse("用 Resolve 輸出影片")
+    name = unicodedata.normalize("NFC", name)
+    back = f"/bridge/projects/{quote(name)}"
+    entry = find_project(get_vault_path(), name)
+    if entry is None:
+        return RedirectResponse("/bridge/projects?err=missing", status_code=303)
+    episode_dir = episode_deliverables.resolve_episode_dir(
+        episode_deliverables.episodes_root(), entry.episode
+    )
+    if episode_dir is None:
+        return RedirectResponse(f"{back}?err=mark", status_code=303)
+    if not episode_deliverables._master_sealed(episode_dir):
+        raise HTTPException(status_code=409, detail="完整版還沒定稿，沒有東西可以輸出")
+    from thousand_sunny.routers import highlight_review
+
+    highlight_review.start_export_batch(episode_dir, "full", [FULL_CUT_ID])
+    return RedirectResponse(f"{back}#dl-full-youtube", status_code=303)
 
 
 @page_router.post("/projects/{name}/task/{slug}/done")

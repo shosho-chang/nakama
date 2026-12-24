@@ -1,14 +1,17 @@
-"""FB 宣傳貼文審核頁的資料層：讀草稿、跟交稿快照比對、讀對方向的 brief、存修修的修改。
+"""FB 宣傳貼文審核頁的資料層：讀草稿、跟交稿快照比對、讀企劃檔（brief）、存修修的修改。
 
 不碰 FastAPI。頁面每次打開都重新算（ADR-068：read 時即時算，不存狀態快照）。
 
 - 草稿          ``<episode>/repurpose/fb.md``（/social-post 交付；這頁存檔也寫這裡）
 - 交稿快照      ``<episode>/repurpose/.baseline/fb.md``（/social-post 每次交付時留的；
                 修修第一次在這頁存檔時如果還沒有，就把改之前那一版補存進去）
-- 方向          ``<episode>/social_brief.md``（/social-brief 產出，唯讀）
+- 方向          ``<episode>/social_brief.md``（/social-post 產出，唯讀）
+- 定稿          ``<episode>/repurpose/.final/fb.md``（修修在這頁按「定稿」或標記已發布時
+                存的那一版；IG Carousel 只從這一版做——修修 2026-12-20「Carousel 就等我
+                看過貼文再做」）
 
 「你改了哪裡」＝ 交稿快照 → 現在的草稿。快照是機器交的那一版，所以差異就是修修的手改
-——/social-post SKILL.md §7 要的回饋迴路。
+——/social-post SKILL.md〈交付〉要的回饋迴路。
 """
 
 from __future__ import annotations
@@ -25,11 +28,16 @@ import yaml
 ZWSP = "​"  # 段與段之間單獨一行（13-genre-social-post §7a），不是空行
 _CJK = re.compile(r"[一-鿿]")
 #: /social-post 只留這兩種佔位符（SKILL.md §7）；發布前都要填掉
-PLACEHOLDERS = (("EP??", "EP 編號"), ("【連結待補】", "連結"))
+EP_PLACEHOLDER = "EP??"
+PLACEHOLDERS = ((EP_PLACEHOLDER, "EP 編號"), ("【連結待補】", "連結"))
 
 DRAFT_PATH = Path("repurpose") / "fb.md"
 BASELINE_PATH = Path("repurpose") / ".baseline" / "fb.md"
+FINAL_PATH = Path("repurpose") / ".final" / "fb.md"
 BRIEF_PATH = Path("social_brief.md")
+
+#: 定稿狀態：還沒定稿／現在這版就是定稿／定稿之後又改過（要再按一次定稿）
+NOT_FINAL, FINAL, CHANGED = "draft", "final", "changed"
 
 _PAIR_RATIO = 0.45  # 兩段像到這個程度才當「同一段被改過」，不然算一刪一增
 
@@ -318,3 +326,49 @@ def save_draft(episode_dir: Path, content: str, base_sha: str) -> Draft:
         _write_text(baseline, current)
     _write_text(path, text)
     return draft_of(text)
+
+
+# ── 定稿 ─────────────────────────────────────────────────────────────────────
+
+
+def read_final(episode_dir: Path) -> Optional[str]:
+    try:
+        return (episode_dir / FINAL_PATH).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def final_state(episode_dir: Path, current: Optional[str] = None) -> str:
+    """``current`` 是現在的草稿全文；不給就讀檔。定稿存的是當下的檔案原樣，所以逐字比。"""
+    final = read_final(episode_dir)
+    if final is None:
+        return NOT_FINAL
+    if current is None:
+        try:
+            current = (episode_dir / DRAFT_PATH).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return CHANGED
+    return FINAL if current == final else CHANGED
+
+
+def finalize(episode_dir: Path, base_sha: Optional[str] = None, ep: Optional[int] = None) -> Draft:
+    """把現在的草稿存成定稿。
+
+    ``base_sha`` 是他打開頁面時那一版的指紋：檔案在那之後被改過，他定稿的就不是他看到的
+    那一版，丟 ``conflict``。標記已發布時不給（發出去的就是現在這版）。
+
+    ``ep``：他在定稿時填的 EP 編號（修修 2026-12-22）。草稿裡的「EP??」換成「EP127」，
+    草稿與定稿一起寫——IG 圖卡封面的號碼就是從定稿貼文讀的。
+    """
+    path = episode_dir / DRAFT_PATH
+    try:
+        current = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise SaveError("missing") from error
+    if base_sha is not None and sha(current) != base_sha:
+        raise SaveError("conflict")
+    if ep is not None and EP_PLACEHOLDER in current:
+        current = current.replace(EP_PLACEHOLDER, f"EP{ep}")
+        _write_text(path, current)
+    _write_text(episode_dir / FINAL_PATH, current)
+    return draft_of(current)

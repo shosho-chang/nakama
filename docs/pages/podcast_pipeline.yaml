@@ -185,20 +185,18 @@ phases:
         - Renee
       - t: 長＋短 shortlist → Vault 選段報告
         s: run_cut_shortlist.py
-    - dashed: true
-      join: false
+    - join: false
       weight: 0.85
       items:
       - t: 人讀逐字稿（圖卡也只吃這份）
         s: run_transcript_prose.py
         lane: 社群文字線
-      - t: 社群企劃三輪討論
+      - t: 社群企劃：主軸取自片頭講稿
         s: /social-brief
-        k: hum
-      - t: FB 宣傳貼文 → fb.md
+      - t: FB 宣傳貼文 → 審核頁
         s: /social-post
-        st: 沒接進派工：盤點清單沒有這條線
-        sc: m
+        st: 12/19 接進派工；新流程還沒有集數跑過
+        sc: w
   - t: 停點 1：挑選段（長短各幾支都行）
     s: run_cut_shortlist.py --pick
     k: gate
@@ -330,17 +328,17 @@ phases:
         items:
         - YouTube
         - FB Reels
-      - t: IG Reels 到點投遞
-        s: publish_due.py
+      - t: IG Reels 到點自己發
+        s: due_publish.py
       - t: 確認公開
         s: publish_reconcile.py
         st: 沒真的跑過：自家短片還沒發，只實測過合作夥伴短片
         sc: w
     - items:
-      - t: 發布頁：caption、選平台
+      - t: 發布頁：文案、選平台、選時間
         lane: 社群圖卡
-      - t: 發布工作單
-        s: podcast_carousel_publish_job.py
+      - t: 到點自己發，或現在發布
+        s: due_publish.py
       - sub: true
         label: 平台
         items:
@@ -355,7 +353,7 @@ phases:
         s: /bridge/social-post
         k: hum
         lane: FB 宣傳貼文
-        st: 審核頁有、只有毛巾一集走到這裡（還沒發布）；發布手貼
+        st: 審核頁有、只有毛巾一集走到這裡（還沒發布）；要發的圖在同一頁選（12/12 加，還沒有集數用過）；發布手貼
         sc: w
 progress:
 - key: live
@@ -420,13 +418,13 @@ progress:
     evidence: 完整版 9/19 接上（#1291），但周慕姿 → 楊智鈞 5 集在 gate 都沒按核准（approval.json 的 decision 空白），停在 draft；12/04 毛巾按了核准、當天上傳。程式上傳的影片最後一次對帳時都是 private，之後沒再對帳。
   - stage: S11
     name: IG Reels 到點投遞
-    evidence: publish_due.py 只有前景執行的方式，沒有常駐服務；永久安裝在 ADR-055 D5 記為還要另一次有人監督的操作。
+    evidence: 12/24 起由 Bridge 自己看時間、到點發（due_publish.py，每分鐘一次；晚一小時以上不補發）。還沒有真的發過一支。
   - stage: S9–S11
     name: IG 圖卡：做圖、Review Gate、發布
-    evidence: 只有呂冠緯（r008）、李海碩（r004）兩集做過、文案已收斂，但沒有核准紀錄、沒有 publish job；10 月後的集數沒做。
+    evidence: 12/24 傑克飛第一次走到核准（r004）；發布頁改成選時間、到點自己發，或現在發布。還沒有真的發過一則。
   - stage: S8
     name: 社群文字線：/social-brief、/social-post
-    evidence: 7/29 之後停用到 12 月。12/06 加了 Bridge 審核頁（/bridge/social-post/<集數>：讀草稿、改、看修改紀錄、複製、標記已發布）；12/11–12 毛巾一集第一次從逐字稿走到審核頁，貼文改回修修第一人稱、兩份手冊重寫成一套方法，草稿還沒發布。只走過這一集；派工清單 episode_fanout_status.py 沒有這條線。
+    evidence: 7/29 之後停用到 12 月。12/06 加了 Bridge 審核頁（/bridge/social-post/<集數>：讀草稿、改、看修改紀錄、複製、標記已發布）與貼文封面調整頁（/bridge/social-cover/<集數>：拖曳、縮放、改內容後桌機出 1080×1080）；12/12 審核頁加圖片區（podcast 封面、方形封面、合照上傳、從成片截圖；選要發哪幾張、排順序、打包下載），還沒有集數真的用過；12/11–12 毛巾一集第一次從逐字稿走到審核頁，貼文改回修修第一人稱、兩份手冊重寫成一套方法，草稿還沒發布。只走過這一集，封面調整頁還沒有集數真的用過。12/19 改成零介入：主軸從修修的片頭講稿取、封存後自動派（派工清單 episode_fanout_status.py 已列這條線）、圖片區自動帶出修修與來賓各三張原始機位的全圖；新流程還沒有集數跑過。
   - stage: S10
     name: 章節＋描述
     evidence: 完整版從 11/27 楊智鈞才開始有章節＋描述（楊智鈞、毛巾兩集）；更早的完整版 Release 都沒有描述。
@@ -436,12 +434,6 @@ progress:
   glyph: ○
   note: Podcast 音檔上架 Apple／Spotify 不在這裡：2026-07-26 發布計畫 Q1 明訂不做，由修修手動上架。
   items:
-  - stage: S11
-    name: FB 宣傳貼文自動發布
-    evidence: '/social-post 寫出 repurpose/fb.md，Bridge 審核頁能讀、能改、能標記已發布，但發布還是手貼；FB 文字貼文 adapter 列在舊 PRD Phase 3（issue #283 還開著）。'
-  - stage: S11
-    name: 圖卡到點自動發布
-    evidence: ADR-065 寫「後續獨立整合」；publish_due.py 不處理圖卡，發布時間目前只是記下來的意圖。
   - stage: S11
     name: 圖卡各平台各自的 caption
     evidence: ADR-065 要求接真平台前先做；目前所有平台共用一份 base caption。

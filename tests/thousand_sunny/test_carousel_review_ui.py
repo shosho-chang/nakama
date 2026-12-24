@@ -17,9 +17,12 @@ def test_each_card_has_feedback_only_and_no_decision_radios() -> None:
     assert "data-feedback-input" in TEMPLATE
 
 
-def test_review_grid_uses_square_carousel_previews() -> None:
-    assert "aspect-ratio:1/1" in CSS
-    assert "aspect-ratio:4/5" not in CSS
+def test_review_grid_shows_portrait_drafts_and_never_crops_old_square_cards() -> None:
+    assert "aspect-ratio:1" not in CSS
+    image = CSS[CSS.index(".carousel-image-button img {") :].split("}", 1)[0]
+    assert "object-fit" not in image and "height:auto" in image
+    assert ".carousel-image-button:has(.carousel-card-preview) { aspect-ratio:4/5; }" in CSS
+    assert CSS.count("width:1080px; height:1350px;") == 2
 
 
 def test_evidence_panel_closes_only_for_backdrop_clicks() -> None:
@@ -62,10 +65,10 @@ def test_approved_revision_is_rendered_and_kept_read_only() -> None:
     assert "label.textContent = '修改意見 · 已鎖定'" in TEMPLATE
     assert "#review-action-help" not in CSS
     assert '.carousel-actions p[data-state="approved"]' in CSS
-    assert 'aria-label="Stage 6 發布狀態"' in TEMPLATE
-    assert "latest_publish_status_label" in TEMPLATE
+    assert 'aria-label="發布狀態"' in TEMPLATE
+    assert "publishing_label" in TEMPLATE
     assert 'href="{{ publish_url }}"' in TEMPLATE
-    assert '.carousel-publish-status[data-state="completed"]' in CSS
+    assert '.carousel-publish-status[data-state="done"]' in CSS
 
 
 def test_manifest_scoped_draft_and_job_survive_refresh() -> None:
@@ -133,7 +136,7 @@ def test_card_editor_uses_real_dom_structured_edits_and_manifest_scoped_draft() 
     assert "copy_edits: copyEdits" in TEMPLATE
     assert "layout_overrides: editorState.layout" in TEMPLATE
     assert "published" not in TEMPLATE
-    assert "aspect-ratio:1" in CSS
+    assert "aspect-ratio:4/5" in CSS
     assert "width:1080px" in CSS
 
 
@@ -220,7 +223,10 @@ def test_text_layout_editor_uses_canonical_patch_keyboard_and_accessible_handles
     assert 'data-text-layout-field="width_px"' in TEMPLATE
     assert 'data-text-layout-field="font_start_px"' in TEMPLATE
     assert "text_layout_overrides:" in TEMPLATE
-    assert "window.applyEditorPatch(textLayouts)" in BRIDGE
+    # 只鎖他調過版面的文字；其餘交給排版程式，預覽的斷行才會跟出圖一樣（2026-12-24）
+    assert "textLayouts.filter((item) => item.adjusted)" in BRIDGE
+    assert "window.applyEditorPatch(adjusted)" in BRIDGE
+    assert "editorState.textLayouts[key] || initialTextLayoutMap[key]" in TEMPLATE
     assert "document.fonts.ready.then" in BRIDGE
     assert "event.shiftKey ? 16 : 4" in BRIDGE
     assert "--editor-handle-size" in BRIDGE
@@ -667,7 +673,7 @@ def test_board_thumbnails_show_pending_edits() -> None:
     assert "carousel-card-preview" in TEMPLATE
     assert ".carousel-card-preview" in CSS
     # 疊在 PNG 上但不可互動——點擊要落到底下的「查看逐字稿證據」按鈕
-    strip = CSS[CSS.index(".carousel-card-preview") :][:400]
+    strip = CSS[CSS.index("\n.carousel-card-preview {") :][:400]
     assert "pointer-events:none" in strip
     # 縮放後的 iframe 靠它定位；只能有一條 `.carousel-image-button` 規則。
     assert CSS.count(".carousel-image-button {") == 1
@@ -676,6 +682,14 @@ def test_board_thumbnails_show_pending_edits() -> None:
     fn = TEMPLATE[TEMPLATE.index("function refreshCardPreviews(") :][:1200]
     assert "frame.remove();" in fn
     assert "cardPreviewFrames.delete(pageId);" in fn
+
+
+def test_untouched_cards_preview_too_when_submitting_changes_their_shape() -> None:
+    """修修 2026-12-24：改了 7 張，「封面跟封底都還是正方形的」——送出後其實會一起變直式。"""
+    fn = TEMPLATE[TEMPLATE.index("function refreshCardPreviews(") :][:500]
+    assert "oldCanvas && dirtyIds.length ? editorPages.map((page) => page.page_id) : dirtyIds" in fn
+    # 「有未套用修改」與「尚有 N 張」仍只算他改過的
+    assert "badge.hidden = !dirtyIds.includes(badge.dataset.dirtyPage);" in TEMPLATE
 
 
 def test_card_thumbnails_hide_editor_affordances() -> None:

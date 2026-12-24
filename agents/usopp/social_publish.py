@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable, Literal, Mapping, Protocol, Sequence, runtime_checkable
 
+from shared.comment_keyword import with_ask
 from shared.release_store import (
     TARGET_CLAIM_STALE_AFTER,
     claim_target,
@@ -171,8 +172,12 @@ def ensure_short_targets(release: dict) -> list[dict]:
     return [targets[platform] for platform in SHORT_PLATFORMS]
 
 
-def approve_short_targets(release: dict, source_target: dict) -> list[dict]:
-    """Copy reviewed copy/schedule to every eligible, mutable Short target."""
+def approve_short_targets(release: dict, source_target: dict, ask: str = "") -> list[dict]:
+    """Copy reviewed copy/schedule to every eligible, mutable Short target.
+
+    ``ask`` is this episode's "comment the keyword" line. Only Instagram and Facebook get it:
+    Meta answers those comments with a private message, YouTube cannot.
+    """
 
     targets = ensure_short_targets(release)
     reviewed = {
@@ -186,7 +191,12 @@ def approve_short_targets(release: dict, source_target: dict) -> list[dict]:
     for target in targets:
         if target["status"] in {"ineligible", "uploading", "uploaded", "published"}:
             continue
-        update_target(target["id"], **reviewed, status="approved", error=None)
+        description = reviewed["description"]
+        if target["platform"] != "youtube":
+            description = with_ask(description, ask)
+        update_target(
+            target["id"], **{**reviewed, "description": description}, status="approved", error=None
+        )
 
     refreshed = _fresh_release(release)
     by_platform = _target_map(refreshed)

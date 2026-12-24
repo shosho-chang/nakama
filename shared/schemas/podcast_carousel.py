@@ -7,7 +7,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _REVISION_RE = re.compile(r"^r[0-9]{3,}$")
@@ -23,6 +30,13 @@ CAROUSEL_DISPLAY_COPY_FIELDS: dict[str, tuple[str, ...]] = {
     "quote": ("host_question", "text", "emphasis", "guest_name"),
     "cta": ("episode_topic", "emphasis"),
 }
+#: 內文可以分段：文字裡的換行就是分段，出圖時段與段之間留空（修修 2026-12-24：「沒有分段，
+#: 真的有一點難閱讀，尤其是在手機上面，文字全部擠在一起」）。其他欄位都是一行大字，換行由
+#: 程式排，或由版面編輯的 ``lines`` 指定。
+CAROUSEL_PARAGRAPH_FIELDS: dict[str, tuple[str, ...]] = {
+    "hook": ("bridge",),
+    "point": ("body",),
+}
 #: 素材欄位——**可以編輯，但不是打字的**。與上面的顯示文案分開兩張表，因為
 #: `CAROUSEL_DISPLAY_COPY_FIELDS` 同時決定編輯器要渲染哪些文字輸入框；把選圖
 #: 混進去會變成要人手打檔名。
@@ -36,7 +50,17 @@ CAROUSEL_ASSET_FIELDS: dict[str, tuple[str, ...]] = {
     "cover": ("cutout",),
     "quote": ("guest_cutout",),
 }
-CAROUSEL_REQUIRED_REVIEWS = ("ig_audience", "episode_editorial", "brand_evidence")
+#: 只查出處。扮演讀者（ig_audience）與節目編輯（episode_editorial）的審稿人在 2026-12 拿掉：
+#: 傑克飛那集照他們的意見挑一句改一句，每一張都變得更奇怪。好不好看由修修在審核頁決定。
+CAROUSEL_REQUIRED_REVIEWS = ("brand_evidence",)
+#: 在那之前做的圖卡與修正單是兩位或三位。舊紀錄照樣要讀得到、沿用得了。
+CAROUSEL_LEGACY_REVIEWS = (
+    ("ig_audience", "brand_evidence"),
+    ("ig_audience", "episode_editorial", "brand_evidence"),
+)
+CAROUSEL_REVIEW_SETS = tuple(
+    frozenset(lenses) for lenses in (CAROUSEL_REQUIRED_REVIEWS, *CAROUSEL_LEGACY_REVIEWS)
+)
 CAROUSEL_TEXT_LAYOUT_REGIONS: dict[str, tuple[str, ...]] = {
     "cover": ("headline",),
     "hook": ("question", "bridge"),
@@ -44,15 +68,17 @@ CAROUSEL_TEXT_LAYOUT_REGIONS: dict[str, tuple[str, ...]] = {
     "quote": ("text", "host_question"),
     "cta": ("episode_topic",),
 }
+#: 圖卡的寬與高。2026-12-24 起是 4:5 直式（ADR-064），在那之前做好的版本是 1080×1080。
+CAROUSEL_CANVAS = (1080, 1350)
 CAROUSEL_TEXT_SAFE_RECTS: dict[tuple[str, str], tuple[int, int, int, int]] = {
-    ("cover", "headline"): (48, 120, 1040, 760),
-    ("hook", "question"): (48, 160, 1032, 820),
-    ("hook", "bridge"): (48, 400, 1032, 980),
-    ("point", "headline"): (48, 160, 1032, 760),
-    ("point", "body"): (48, 400, 1032, 980),
-    ("quote", "text"): (48, 160, 1032, 980),
-    ("quote", "host_question"): (448, 180, 992, 460),
-    ("cta", "episode_topic"): (48, 540, 1032, 820),
+    ("cover", "headline"): (48, 120, 1040, 960),
+    ("hook", "question"): (48, 160, 1032, 1040),
+    ("hook", "bridge"): (48, 400, 1032, 1250),
+    ("point", "headline"): (48, 160, 1032, 960),
+    ("point", "body"): (48, 400, 1032, 1250),
+    ("quote", "text"): (48, 160, 1032, 1250),
+    ("quote", "host_question"): (448, 180, 992, 500),
+    ("cta", "episode_topic"): (48, 700, 1032, 1120),
 }
 
 
@@ -103,11 +129,11 @@ class EpisodeMetadata(CarouselModel):
 
 
 class CoverLayoutOverride(CarouselModel):
-    """Deterministic cover geometry in the 1080px render coordinate system."""
+    """Deterministic cover geometry in the 1080px-wide render coordinate system."""
 
-    guest_right_px: int = Field(default=-260, ge=-540, le=240)
-    guest_bottom_px: int = Field(default=-130, ge=-400, le=240)
-    guest_height_px: int = Field(default=900, ge=480, le=1400)
+    guest_right_px: int = Field(default=-332, ge=-720, le=240)
+    guest_bottom_px: int = Field(default=-166, ge=-520, le=240)
+    guest_height_px: int = Field(default=1150, ge=480, le=1800)
     title_font_size_px: int = Field(default=106, ge=72, le=160)
 
 
@@ -125,9 +151,9 @@ class GuestLayoutOverride(CarouselModel):
     量到的基準值帶進來，講清楚是誰決定的。
     """
 
-    guest_right_px: int = Field(ge=-540, le=240)
-    guest_bottom_px: int = Field(ge=-400, le=240)
-    guest_height_px: int = Field(ge=200, le=1000)
+    guest_right_px: int = Field(ge=-720, le=240)
+    guest_bottom_px: int = Field(ge=-520, le=240)
+    guest_height_px: int = Field(ge=200, le=1250)
 
 
 class TextLayoutOverrideV1(CarouselModel):
@@ -136,7 +162,7 @@ class TextLayoutOverrideV1(CarouselModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
 
     x_px: int = Field(ge=0, le=1000)
-    y_px: int = Field(ge=0, le=1080)
+    y_px: int = Field(ge=0, le=CAROUSEL_CANVAS[1])
     width_px: int = Field(ge=80, le=1080)
     font_start_px: int = Field(ge=24, le=160)
     lines: list[str] | None = Field(default=None, min_length=1, max_length=20)
@@ -204,6 +230,12 @@ class CarouselLayoutOverridesV1(CarouselModel):
         return self
 
 
+def _has_forbidden_break(role: str, name: str, value: str) -> bool:
+    if "\r" in value:
+        return True
+    return "\n" in value and name not in CAROUSEL_PARAGRAPH_FIELDS.get(role, ())
+
+
 class _BasePage(CarouselModel):
     page_id: str
     evidence: list[TranscriptEvidence] = Field(min_length=1)
@@ -219,7 +251,7 @@ class _BasePage(CarouselModel):
     def _single_line_display_copy(self) -> _BasePage:
         for name in CAROUSEL_DISPLAY_COPY_FIELDS[self.role]:
             value = getattr(self, name, None)
-            if value is not None and ("\r" in value or "\n" in value):
+            if value is not None and _has_forbidden_break(self.role, name, value):
                 raise ValueError(f"display copy cannot contain CR/LF: {self.role}.{name}")
         return self
 
@@ -338,6 +370,15 @@ class CTAPage(_BasePage):
         "spotify",
         "youtube",
     )
+    #: 定稿貼文有「留言「X」」時由程式帶入：「搜尋…」那一行改成請讀者留言
+    comment_keyword: str | None = Field(default=None, min_length=1, max_length=12)
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_keyword(self, handler):
+        data = handler(self)
+        if data.get("comment_keyword") is None:
+            data.pop("comment_keyword", None)  # 沒用到時跟舊的 copy_spec 一字不差，雜湊才不會變
+        return data
 
     @model_validator(mode="after")
     def _valid_cta(self) -> CTAPage:
@@ -632,7 +673,7 @@ class CarouselCopyEdit(CarouselModel):
                 raise ValueError(f"{name} must be a bare cutout filename inside packaging/cutouts")
         if any(not value.strip() for value in self.fields.values()):
             raise ValueError("edited display-copy fields cannot be empty")
-        if any("\r" in value or "\n" in value for value in self.fields.values()):
+        if any(_has_forbidden_break(self.role, *item) for item in self.fields.items()):
             raise ValueError("edited display-copy fields cannot contain CR/LF")
         return self
 
@@ -761,19 +802,19 @@ class CarouselCorrectionCompletionEvidence(CarouselModel):
     panel_result: ArtifactReceipt
     #: 純人類欄位修改沿用來源版本的收斂 panel 時，記在這裡（`rNNN`）。
     #:
-    #: 「三份審查收據必須是不同檔案」是為了擋執行者拿同一份檔案冒充三次獨立審查。
-    #: 繼承的情況本來就**只有一份**成品——來源那份 panel 已經證明過三個 lens 各自
-    #: 審過了，這裡再假造三個路徑才是說謊。所以宣告繼承時放行同一份收據，
+    #: 「每份審查收據必須是不同檔案」是為了擋執行者拿同一份檔案冒充幾次獨立審查。
+    #: 繼承的情況本來就**只有一份**成品——來源那份 panel 已經證明過每個 lens 各自
+    #: 審過了，這裡再假造幾個路徑才是說謊。所以宣告繼承時放行同一份收據，
     #: 但 lens 齊備與身分唯一照驗，而且 `_verify_inherited_panel_completion` 仍會
-    #: 重新驗證來源 panel 是 converged、三個 lens 齊全、且能治理這一版。
+    #: 重新驗證來源 panel 是 converged、lens 齊全、且能治理這一版。
     inherited_from: str | None = Field(default=None, pattern=r"^r[0-9]{3,}$")
-    reviewers: tuple[CarouselReviewerReceipt, ...] = Field(min_length=3, max_length=3)
+    reviewers: tuple[CarouselReviewerReceipt, ...] = Field(min_length=1, max_length=3)
 
     @model_validator(mode="after")
-    def _three_independent_reviewers(self) -> CarouselCorrectionCompletionEvidence:
+    def _independent_reviewers(self) -> CarouselCorrectionCompletionEvidence:
         lenses = [item.lens for item in self.reviewers]
-        if set(lenses) != set(CAROUSEL_REQUIRED_REVIEWS) or len(lenses) != len(set(lenses)):
-            raise ValueError("completion requires exactly the three canonical reviewer lenses")
+        if set(lenses) not in CAROUSEL_REVIEW_SETS or len(lenses) != len(set(lenses)):
+            raise ValueError("completion requires exactly the canonical reviewer lenses")
         reviewer_ids = [item.reviewer_id for item in self.reviewers]
         if len(reviewer_ids) != len(set(reviewer_ids)):
             raise ValueError("completion reviewer identities must be unique")
@@ -802,11 +843,9 @@ class CarouselCorrectionJobV1(CarouselModel):
     layout_overrides: CarouselCoverLayoutEdit | None = None
     quote_layout_overrides: CarouselQuoteLayoutEdit | None = None
     text_layout_overrides: list[CarouselTextLayoutEdit] = Field(default_factory=list)
-    required_reviews: tuple[
-        Literal["ig_audience"],
-        Literal["episode_editorial"],
-        Literal["brand_evidence"],
-    ] = CAROUSEL_REQUIRED_REVIEWS
+    required_reviews: tuple[Literal["ig_audience", "episode_editorial", "brand_evidence"], ...] = (
+        CAROUSEL_REQUIRED_REVIEWS
+    )
     created_at: datetime
     updated_at: datetime
     claim: CarouselCorrectionClaim | None = None
@@ -857,8 +896,8 @@ class CarouselCorrectionJobV1(CarouselModel):
         text_layout_keys = [(item.page_id, item.region) for item in self.text_layout_overrides]
         if len(text_layout_keys) != len(set(text_layout_keys)):
             raise ValueError("correction text layout page/region pairs must be unique")
-        if self.required_reviews != CAROUSEL_REQUIRED_REVIEWS:
-            raise ValueError("all three independent carousel reviews are required")
+        if self.required_reviews not in (CAROUSEL_REQUIRED_REVIEWS, *CAROUSEL_LEGACY_REVIEWS):
+            raise ValueError("every independent carousel review is required")
         if self.updated_at < self.created_at:
             raise ValueError("updated_at cannot precede created_at")
         if [item.sequence for item in self.progress] != list(range(1, len(self.progress) + 1)):

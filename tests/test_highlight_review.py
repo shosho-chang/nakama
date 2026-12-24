@@ -228,14 +228,39 @@ def test_invalid_candidate_timecodes_fail_loud(client, episode_root):
     assert "invalid timecodes" in response.text
 
 
-def test_decision_requires_exactly_three_distinct_candidates(client):
+def test_decision_rejects_duplicate_candidates(client):
     response = client.post(
         "/bridge/highlights/ep-001/decide",
         data={"candidate_id": ["L1", "L1", "L2"]},
         cookies=_auth_cookie(),
     )
     assert response.status_code == 400
-    assert "exactly three" in response.text
+    assert "at least one distinct" in response.text
+
+
+def test_decision_needs_at_least_one_candidate(client):
+    response = client.post(
+        "/bridge/highlights/ep-001/decide",
+        data={"feedback_L1": "都不要"},
+        cookies=_auth_cookie(),
+    )
+    assert response.status_code == 400
+
+
+def test_any_number_of_picks_is_accepted(client, episode_root):
+    """2026-12-21：選段幾支都可以（手冊本來就這樣寫），一支、四支都收。"""
+    for picks in (["L2"], ["L1", "L2", "L3", "L4"]):
+        response = client.post(
+            "/bridge/highlights/ep-001/decide",
+            data={"candidate_id": picks},
+            cookies=_auth_cookie(),
+            follow_redirects=False,
+        )
+        assert response.status_code == 303, response.text
+        winners = json.loads(
+            (episode_root / "ep-001" / "highlights" / "winners.json").read_text(encoding="utf-8")
+        )
+        assert [winner["id"] for winner in winners["winners"]] == picks
 
 
 def test_review_page_exposes_preview_and_evidence(client):
@@ -453,12 +478,8 @@ def test_writes_compatible_winners_and_append_only_feedback(client, episode_root
     assert [winner["rank"] for winner in winners["winners"]] == [1, 2, 3]
     assert winners["picked_by"] == "修修 (Bridge highlight review gate)"
     assert "vetoed" not in winners
-    work_plan = json.loads((highlights / "packaging-plan.json").read_text(encoding="utf-8"))
-    assert work_plan["schema"] == "nakama.highlight_parallel_work_plan.v1"
-    assert [row["cut_id"] for row in work_plan["cuts"]] == ["L1", "L2", "L3"]
-    assert [row["rank"] for row in work_plan["cuts"]] == [1, 2, 3]
-    assert {row["video"]["status"] for row in work_plan["cuts"]} == {"queued"}
-    assert {row["packaging"]["status"] for row in work_plan["cuts"]} == {"queued"}
+    # 「確定」只記錄挑了哪幾支：不再寫 packaging-plan.json 排假的 queued 工作。
+    assert not (highlights / "packaging-plan.json").exists()
     audit = json.loads((highlights / "review_feedback.json").read_text(encoding="utf-8"))
     assert audit["decisions"][0]["feedback"]["L1"] == "成片開頭最有力"
     assert "override_veto_ids" not in audit["decisions"][0]
@@ -473,18 +494,18 @@ def test_writes_compatible_winners_and_append_only_feedback(client, episode_root
     assert len(audit["decisions"]) == 2
 
 
-def test_shortlist_decision_mirrors_parallel_jobs_to_resolved_packaging_manifest(
-    client, episode_root
-):
+def test_pick_leaves_the_packaging_manifest_alone(client, episode_root):
+    """2026-12-21：挑完段不再往 vault 的 manifest.json 排 queued 工作——沒有任何程式
+    在接那些工作，只是讓標題封面頁寫出「製作中」的假狀態。壞掉的 manifest 也不再
+    擋住選段。"""
     packaging_dir = episode_root / "vault" / "Attachments" / "packaging" / "ep-001"
     packaging_dir.mkdir(parents=True)
     (packaging_dir / "packages.json").write_text(
         json.dumps(_full_episode_packages("ep-001"), ensure_ascii=False), encoding="utf-8"
     )
-    (packaging_dir / "manifest.json").write_text(
-        json.dumps({"cuts": {"full": {"emitted": "2026-08-27T01:00:00+00:00"}}}),
-        encoding="utf-8",
-    )
+    manifest_path = packaging_dir / "manifest.json"
+    original = json.dumps({"cuts": {"full": {"emitted": "2026-08-27T01:00:00+00:00"}}})
+    manifest_path.write_text(original, encoding="utf-8")
 
     response = client.post(
         "/bridge/highlights/ep-001/decide",
@@ -494,60 +515,8 @@ def test_shortlist_decision_mirrors_parallel_jobs_to_resolved_packaging_manifest
     )
 
     assert response.status_code == 303
-    manifest = json.loads((packaging_dir / "manifest.json").read_text(encoding="utf-8"))
-    assert "emitted" in manifest["cuts"]["full"]
-    assert [manifest["cuts"][cut_id]["rank"] for cut_id in ("L1", "L2", "L4")] == [
-        1,
-        2,
-        3,
-    ]
-    assert manifest["cuts"]["L1"]["video"]["status"] == "queued"
-    assert manifest["cuts"]["L1"]["packaging"]["status"] == "queued"
-
-
-def test_parallel_plan_marks_existing_video_export_ready_and_other_cuts_queued(
-    client, episode_root
-):
-    exports = episode_root / "ep-001" / "highlights" / "exports"
-    exports.mkdir()
-    (exports / "L1.mp4").write_bytes(b"finished-long-highlight")
-
-    response = client.post(
-        "/bridge/highlights/ep-001/decide",
-        data={"candidate_id": ["L1", "L2", "L4"]},
-        cookies=_auth_cookie(),
-        follow_redirects=False,
-    )
-
-    assert response.status_code == 303
-    plan = json.loads(
-        (episode_root / "ep-001" / "highlights" / "packaging-plan.json").read_text(encoding="utf-8")
-    )
-    by_cut = {row["cut_id"]: row for row in plan["cuts"]}
-    assert by_cut["L1"]["video"]["status"] == "ready"
-    assert by_cut["L2"]["video"]["status"] == "queued"
-    assert by_cut["L4"]["video"]["status"] == "queued"
-    assert {row["packaging"]["status"] for row in plan["cuts"]} == {"queued"}
-
-
-def test_shortlist_decision_fails_closed_on_broken_packaging_manifest(client, episode_root):
-    packaging_dir = episode_root / "vault" / "Attachments" / "packaging" / "ep-001"
-    packaging_dir.mkdir(parents=True)
-    (packaging_dir / "packages.json").write_text(
-        json.dumps(_full_episode_packages("ep-001"), ensure_ascii=False), encoding="utf-8"
-    )
-    (packaging_dir / "manifest.json").write_text("{broken", encoding="utf-8")
-
-    response = client.post(
-        "/bridge/highlights/ep-001/decide",
-        data={"candidate_id": ["L1", "L2", "L4"]},
-        cookies=_auth_cookie(),
-        follow_redirects=False,
-    )
-
-    assert response.status_code == 422
-    assert "manifest.json" in response.text
-    assert not (episode_root / "ep-001" / "highlights" / "winners.json").exists()
+    assert manifest_path.read_text(encoding="utf-8") == original
+    assert not (episode_root / "ep-001" / "highlights" / "packaging-plan.json").exists()
 
 
 def test_explicit_selection_order_becomes_winner_rank(client, episode_root):
@@ -620,8 +589,7 @@ def test_selection_page_links_to_finished_review_when_a_review_packet_is_ready(
     response = client.get("/bridge/highlights/ep-001", cookies=_auth_cookie())
 
     assert response.status_code == 200
-    assert 'href="/bridge/highlights/ep-001/finished"' in response.text
-    assert "進入初剪 Review" in response.text
+    assert 'href="/bridge/highlights/ep-001/finished">看成片 →</a>' in response.text
 
 
 def test_review_selection_uses_background_without_accent_left_rail():

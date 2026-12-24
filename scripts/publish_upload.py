@@ -530,9 +530,37 @@ def build_insert_body(target: dict, release: dict) -> dict:
             "selfDeclaredMadeForKids": False,
         },
     }
-    if target.get("publish_at"):
+    # 時間已經到了（「現在發布」）就不帶：YouTube 收到過去的 publishAt 會立刻公開，那時封面、
+    # 字幕都還沒上。等它們好了再由 _go_public 公開。
+    if target.get("publish_at") and not publish_time_reached(target):
         body["status"]["publishAt"] = to_utc_iso(target["publish_at"])
     return body
+
+
+def publish_time_reached(target: dict, now: datetime | None = None) -> bool:
+    if not target.get("publish_at"):
+        return False
+    at = datetime.fromisoformat(to_utc_iso(target["publish_at"]).replace("Z", "+00:00"))
+    return at <= (now or datetime.now(timezone.utc))
+
+
+def _go_public(yt, release: dict, target: dict) -> str | None:
+    """「現在發布」的影片：封面、字幕都處理完才公開。沒成功就回一句話，影片留在私人。"""
+    if not publish_time_reached(target):
+        return None
+    try:
+        yt.videos().update(
+            part="status",
+            body={
+                "id": target["video_id"],
+                "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False},
+            },
+        ).execute()
+    except Exception as exc:  # noqa: BLE001 - 影片已經在 YouTube 上，不能當成上傳失敗
+        logger.error("%s: 沒有設成公開: %s", release["cut_id"], exc)
+        return f"影片傳好了，但沒有設成公開: {str(exc)[:300]}"
+    logger.info("%s: 已公開", release["cut_id"])
+    return None
 
 
 def upload_captions(yt, video_id: str, episode_dir: Path, cid: str) -> dict | None:
@@ -725,6 +753,8 @@ def _finish_ancillary_steps(yt, release: dict, target: dict, vault: Path) -> dic
             "播放清單加入失敗（影片本體 OK，可 --playlists-only 補做）: "
             + "；".join(playlist_errors)
         )
+    if public_error := _go_public(yt, release, target):
+        errors.append(public_error)
 
     update_target(
         target_id,

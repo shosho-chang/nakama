@@ -614,6 +614,18 @@ def _init_tables(conn: sqlite3.Connection) -> None:
             batch_cap_usd               REAL,
             batch_switched_at           TEXT
         );
+
+        -- 發布排程的預定時間（修修 2026-12-21：排時間搬進 /bridge/publish）。
+        -- 還沒有成品紀錄的內容（短片還沒選段、圖卡、FB 貼文、MP3）先在這裡記一個時間；
+        -- 有了 Release 之後以 release_targets.publish_at 為準。
+        -- Canonical DDL: migrations/022_publish_plans.sql。
+        CREATE TABLE IF NOT EXISTS publish_plans (
+            episode    TEXT NOT NULL,
+            piece      TEXT NOT NULL,
+            planned_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (episode, piece)
+        );
     """)
 
     # Migration: api_calls 曾經沒有 cache token 欄位（Phase 4 前）。

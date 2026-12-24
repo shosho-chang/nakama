@@ -1,4 +1,4 @@
-"""Independent three-lens editorial panel for Podcast Carousel Copy Specs."""
+"""Independent evidence review for Podcast Carousel Copy Specs."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agents.brook.podcast_carousel_copy import TranscriptIndex
-from shared.schemas.podcast_carousel import PodcastCarouselCopySpecV1
+from shared.schemas.podcast_carousel import CAROUSEL_REVIEW_SETS, PodcastCarouselCopySpecV1
 
 _MODEL = "claude-sonnet-4-6"
 
@@ -68,6 +68,26 @@ class PanelSynthesis(_PanelModel):
     blockers: list[str] = Field(default_factory=list)
 
 
+class EvidenceRecheck(_PanelModel):
+    """第一輪之後改過的卡，出處再查一次的紀錄（只查那幾張）。
+
+    修修 2026-12-22：「一輪審稿，改完後只對改過的卡再查一次出處」「出圖條件＝沒有未解的
+    高、中嚴重度出處問題」。以前要一整輪零意見才准出圖，傑克飛 r004 因此跑了 10 輪。
+    """
+
+    page_ids: list[str] = Field(min_length=1)
+    review: PanelReview
+    rejected: list[RejectedFinding] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _evidence_only(self) -> EvidenceRecheck:
+        if self.review.lens != "brand_evidence":
+            raise ValueError("recheck must use the evidence lens")
+        if any(finding.page_id not in self.page_ids for finding in self.review.findings):
+            raise ValueError("recheck findings must cite a page that was rechecked")
+        return self
+
+
 class PanelResult(_PanelModel):
     episode_id: str = Field(min_length=1)
     revision: str = Field(pattern=r"^r[0-9]{3,}$")
@@ -76,12 +96,28 @@ class PanelResult(_PanelModel):
     verified_findings: list[PanelFinding]
     verification_rejections: list[RejectedFinding]
     synthesis: PanelSynthesis
+    #: 第一輪之後改過的卡逐次覆核；拿掉的卡記在 ``removed_page_ids``。兩個都由
+    #: ``podcast_carousel_review.build_panel`` 從前後兩版文案算出來，不是代理填的。
+    rechecks: list[EvidenceRecheck] = Field(default_factory=list)
+    removed_page_ids: list[str] = Field(default_factory=list)
+
+    def open_evidence_findings(self) -> list[PanelFinding]:
+        """還沒解決的高、中出處問題：同一張卡後來又改、又覆核過的，以最後一次為準。"""
+        latest = {pid: i for i, recheck in enumerate(self.rechecks) for pid in recheck.page_ids}
+        return [
+            finding
+            for i, recheck in enumerate(self.rechecks)
+            for finding in recheck.review.findings
+            if finding.severity in {"high", "medium"}
+            and latest[finding.page_id] == i
+            and finding.page_id not in self.removed_page_ids
+            and finding.finding_id not in {item.finding_id for item in recheck.rejected}
+        ]
 
     @model_validator(mode="after")
     def _valid_panel_state(self) -> PanelResult:
-        expected_lenses = {"ig_audience", "episode_editorial", "brand_evidence"}
-        if set(self.reviews) != expected_lenses:
-            raise ValueError("panel must contain exactly the three canonical reviewer lenses")
+        if set(self.reviews) not in CAROUSEL_REVIEW_SETS:
+            raise ValueError("panel must contain exactly the canonical reviewer lenses")
         for lens, review in self.reviews.items():
             if review.lens != lens:
                 raise ValueError(f"review lens mismatch: expected {lens}, got {review.lens}")
@@ -130,7 +166,12 @@ class PanelResult(_PanelModel):
         expected_status = "converged"
         if self.synthesis.blockers:
             expected_status = "blocked"
-        elif accepted or self.synthesis.revision_instructions:
+        elif self.open_evidence_findings():
+            expected_status = "needs_revision"
+        elif (accepted or self.synthesis.revision_instructions) and not (
+            self.rechecks or self.removed_page_ids
+        ):
+            # 接受了意見，卻沒有任何一張改過再查
             expected_status = "needs_revision"
         if self.status != expected_status:
             raise ValueError(f"panel status must be {expected_status}")
@@ -144,7 +185,7 @@ def assert_panel_renderable(
     *,
     spec: PodcastCarouselCopySpecV1,
 ) -> None:
-    """Fail closed unless a matching three-lens panel has converged."""
+    """Fail closed unless a matching panel has converged."""
 
     if panel.episode_id != spec.episode_id:
         raise ValueError("panel episode_id does not match Copy Spec")
@@ -171,25 +212,22 @@ def assert_panel_renderable(
     if panel.status == "blocked" or panel.synthesis.blockers:
         raise RuntimeError(f"editorial panel blockers: {panel.synthesis.blockers}")
     if panel.status != "converged":
-        raise RuntimeError("editorial panel has not converged; revise and re-review before render")
+        raise RuntimeError(
+            "editorial panel has not converged; fix the open findings and recheck those cards"
+        )
 
 
 _LENS_BRIEFS = {
-    "ig_audience": (
-        "你是 IG 受眾 reviewer。只評 Hook 是否抓人、卡片理解成本、閱讀節奏、"
-        "Hook 與後續 ordered points 是否一致，以及看完是否想聽完整節目。"
-        "不要替 evidence lens 投票。"
-    ),
-    "episode_editorial": (
-        "你是 Podcast episode 編輯。檢查這份 Carousel 是否涵蓋整集最值得傳播的"
-        "多個重點、Episode Highlight Arc 是否成立、是否漏掉關鍵主題。不要要求逐段摘要。"
-    ),
     # key 沿用 `brand_evidence`（收據與舊 panel 都綁這個名字），但這個 lens 只查證據：
     # 修修 2026-10-07 拿掉品牌評審——整集訪談本來就完整公開，品牌審查不增加任何東西。
     "brand_evidence": (
         "你是證據 reviewer。逐項檢查每一句可見文案是否對得上逐字稿：改寫是否改變原意、"
         "錯置說話者、創造不存在的因果、拼接不連續 quote，或讓來賓被斷章取義。"
-        "不做品牌安全審查。"
+        "不做品牌安全審查。結尾卡（cta）的標題是修修定的節目標題，不用查。"
+        "開場卡（hook）的 bridge 剪自修修自己寫的片頭講稿（這一集的 final/description-full.txt），"
+        "講稿寫到的就算有出處；他對聽眾說的話（「如果你……一定可以給你很多收穫」）不用查。"
+        "重點卡的內文照抄修修定稿的 FB 貼文（repurpose/.final/fb.md），跟貼文一樣的句子是他定的，"
+        "不用查；只查貼文裡沒有的句子、標題和金句。"
     ),
 }
 
@@ -226,7 +264,7 @@ def _review_prompt(
 ) -> str:
     return f"""{_LENS_BRIEFS[lens]}
 
-三個 reviewer 互不知情。你只能提出自己 lens 發現的問題，不得猜其他 reviewer 的結論。
+你只能提出自己 lens 發現的問題；好不好看、要不要換重點不歸你管。
 每個 finding 必須引用 Copy Spec 實際 page_id 與原字串，或以 page_id=null 指出整集遺漏；
 並附一個以上 transcript evidence block ID。沒有可查證證據就不要報。
 
@@ -323,8 +361,8 @@ def run_panel(
     """Optionally run provider-backed reviewers, verify, then synthesize.
 
     This explicit library API is not used by the canonical CLI. The normal
-    workflow dispatches three sub-agents and persists their panel result for
-    the deterministic runner to validate.
+    workflow dispatches an evidence sub-agent and persists the panel result
+    for the deterministic runner to validate.
     """
 
     def default_reviewer(_lens: str, prompt: str) -> str:
@@ -344,7 +382,7 @@ def run_panel(
         review = PanelReview.model_validate(_extract_json(raw))
         return lens, review
 
-    with ThreadPoolExecutor(max_workers=3) as executor:
+    with ThreadPoolExecutor(max_workers=len(_LENS_BRIEFS)) as executor:
         reviews = dict(executor.map(one, _LENS_BRIEFS))
     verified, verification_rejections = verify_findings(
         reviews,

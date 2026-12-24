@@ -7,6 +7,7 @@ unset, VAULT_PATH → tmp_path, reload modules, drive with TestClient.
 from __future__ import annotations
 
 import importlib
+from urllib.parse import quote
 
 import pytest
 import yaml
@@ -619,9 +620,14 @@ class TestDeliverables:
         assert 'id="dl-fb-post"' in html and "審核頁：尚無" not in html
         assert "/bridge/social-post/" not in html
         assert "筆記" in html  # body survives the frontmatter rewrite
-        # 修修 2026-12-05：任務區在最上面、產出接在後面；連好之後不在頁面上換集數
-        assert html.index('class="pjd-stats"') < html.index('id="deliverables"')
+        # 2026-12-21 工作台：這一集要做的事在最上面，任務與筆記收到下面；
+        # 連好之後不在頁面上換集數
+        assert html.index('id="deliverables"') < html.index('class="pjd-stats"')
+        assert html.index('id="deliverables"') < html.index('<details class="pjd-more">')
         assert 'name="episode"' not in html
+        # 自動私訊放在「社群」那一組最上面（修修 2026-12-24）
+        order = (">社群</p>", 'aria-label="自動私訊"', 'id="dl-fb-post"')
+        assert [html.index(x) for x in order] == sorted(html.index(x) for x in order)
 
     def test_link_rejects_a_folder_that_is_not_there(self, client, tmp_path, monkeypatch):
         self._root(monkeypatch, tmp_path)
@@ -665,6 +671,57 @@ class TestDeliverables:
             f"/bridge/projects/{name}/mark", data={"key": "tiktok"}, follow_redirects=False
         )
         assert r.headers["location"].endswith("?err=mark")
+
+    def test_workbench_shows_the_machine_line_and_the_export_button(
+        self, client, tmp_path, monkeypatch
+    ):
+        """2026-12-21 工作台：定稿了但完整版還沒輸出 → 那一列給「用 Resolve 輸出完整版」，
+        按了先跳確認視窗；最上面一行寫機器現在在做什麼。"""
+        self._root(monkeypatch, tmp_path)
+        name = self._podcast(tmp_path, episode=True)
+        html = client.get(f"/bridge/projects/{name}").text
+        assert '<span class="pjd-run-k">機器</span><span>沒有在跑的工作</span>' in html
+        assert 'data-open-dialog="export-full-dialog">用 Resolve 輸出完整版</button>' in html
+        assert '<dialog class="pjd-dlg" id="export-full-dialog"' in html
+        assert f'action="/bridge/projects/{quote(name)}/export-full"' in html
+        # MP3 沒有發布 API，修修傳完在這一列按「傳好了」
+        assert "傳好了" in html or 'value="spotify"' not in html
+
+    def test_export_full_starts_one_background_export(self, client, tmp_path, monkeypatch):
+        from thousand_sunny.routers import highlight_review
+
+        root = self._root(monkeypatch, tmp_path)
+        name = self._podcast(tmp_path, episode=True)
+        started: list[tuple] = []
+        monkeypatch.setattr(
+            highlight_review,
+            "start_export_batch",
+            lambda episode_dir, kind, cut_ids: started.append((episode_dir, kind, cut_ids)),
+        )
+        r = client.post(f"/bridge/projects/{name}/export-full", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].endswith("#dl-full-youtube")
+        assert started == [(root / self.EP, "full", ["full"])]
+
+    def test_export_full_needs_a_sealed_master(self, client, tmp_path, monkeypatch):
+        from thousand_sunny.routers import highlight_review
+
+        root = self._root(monkeypatch, tmp_path)
+        (root / self.EP / "editorial-master" / "v1" / "EDITORIAL-MASTER.json").unlink()
+        name = self._podcast(tmp_path, episode=True)
+        monkeypatch.setattr(
+            highlight_review,
+            "start_export_batch",
+            lambda *a: (_ for _ in ()).throw(AssertionError("還沒定稿不該輸出")),
+        )
+        r = client.post(f"/bridge/projects/{name}/export-full", follow_redirects=False)
+        assert r.status_code == 409
+
+    def test_export_full_is_refused_on_the_acceptance_site(self, client, tmp_path, monkeypatch):
+        self._root(monkeypatch, tmp_path)
+        name = self._podcast(tmp_path, episode=True)
+        monkeypatch.setenv("NAKAMA_ACCEPTANCE", "1")
+        r = client.post(f"/bridge/projects/{name}/export-full", follow_redirects=False)
+        assert r.status_code == 409 and "驗收站" in r.text
 
     def test_without_episode_root_the_page_still_renders(self, client, tmp_path, monkeypatch):
         """VPS：沒有 G 槽。產出區照實說讀不到，任務區照常。"""

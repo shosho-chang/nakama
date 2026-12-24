@@ -11,116 +11,73 @@
 </head>
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
-{{ chassis_nav(nav_active='packaging') }}
+{{ chassis_nav(nav_active='projects') }}
+{% from "_episode_bar.html" import episode_bar %}
 
-{% from "_breadcrumb.html" import breadcrumb %}
-{{ breadcrumb([
-  {"label": "PACKAGING · GATE", "href": "/bridge/packaging", "is_current": false},
-  {"label": pkg.episode | upper, "href": none, "is_current": true},
-]) }}
-
-<section class="page-header page-header--split">
-  <div>
-    <div class="nk-caps">封面與標題裁決</div>
-    <h1 class="page-title">{{ pkg.episode }} <span class="zh">{{ (cut_tabs | length) if cut_tabs else (cuts | length) }} cuts</span></h1>
+{#-- 2026-12-21 新版：這頁只記錄修修挑的標題與封面，打開它、按下去都不會輸出影片
+     （理由見 packaging.py 的 packaging_board）。頂端亮 PROJECTS：這是某一集的其中
+     一關，回這一集在左上角。 --#}
+{#-- 影片已經在 YouTube 上：修修換了標題或封面，「用這組標題和封面」只記下來；要換到
+     YouTube 上那支影片是這一顆，按了先確認。描述、公開設定不動。 --#}
+{% macro yt_sync(view, cut) %}
+  {% set yt = view.youtube %}
+  {% if yt and (yt.new_title or yt.new_cover) %}
+  {% set what = '標題和封面' if (yt.new_title and yt.new_cover) else ('標題' if yt.new_title else '封面') %}
+  <div class="pkg-dock pkg-yt-sync">
+    <span class="pkg-yt-stale" role="status">YouTube 上還是原本的{{ what }}</span>
+    <button class="sho-btn" type="button" data-open-dialog="yt-push-{{ cut.cut_id }}">把新{{ what }}換到 YouTube</button>
   </div>
-  {#-- ISO 微秒時間戳是機器格式。人要知道的是「哪天做的」，精確到分就夠；
-       原文留在 title 裡，追查時仍然拿得到。 --#}
-  <div class="header-meta sho-mono" title="{{ pkg.generated_at }}">產生於 {{ pkg.generated_at[:16] | replace('T', ' ') }}</div>
-</section>
+  <dialog class="pkg-dlg" id="yt-push-{{ cut.cut_id }}" aria-labelledby="yt-push-h-{{ cut.cut_id }}">
+    <form method="post" action="/bridge/packaging/{{ episode_slug }}/youtube">
+      <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
+      <h2 id="yt-push-h-{{ cut.cut_id }}">換掉 YouTube 上的{{ what }}？</h2>
+      {% if yt.new_title %}<p class="pkg-dlg-title">{{ yt.new_title }}</p>{% endif %}
+      <p>這支影片{{ '已經公開，觀眾會馬上看到新的' ~ what if yt.public else '還沒公開' }}。描述和公開設定不會動。</p>
+      <div class="pkg-dlg-acts">
+        <button class="sho-btn sho-btn--ghost" type="button" data-close-dialog>取消</button>
+        <button class="sho-btn" type="submit">換到 YouTube</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
+{% endmacro %}
 
-<main class="page-main page-main--stack">
+<main class="page-main page-main--stack pkg-page">
+  {{ episode_bar(ebar) }}
+  <h1 class="pkg-h1">標題與封面</h1>
   {% if cut_tabs %}
-  <nav class="pkg-tabs" role="tablist" aria-label="本集 Packaging 版本">
+  <nav class="pkg-tabs" aria-label="這一集的影片">
     {% for tab in cut_tabs %}
-    <div class="pkg-tab-item pkg-tab-item--{{ tab.status }}">
-      <a class="pkg-tab" role="tab"
-         aria-selected="{{ 'true' if tab.cut_id == focused_cut else 'false' }}"
-         aria-controls="packaging-panel"
-         tabindex="0"
-         title="{{ tab.title }}"
-         href="/bridge/packaging/{{ episode_slug }}?cut={{ tab.cut_id | urlencode }}">{{ tab.label }}</a>
-      <span class="sho-mono-up pkg-tab-status">{{ tab.status | upper }}</span>
-    </div>
+    <a class="pkg-tab" href="/bridge/packaging/{{ episode_slug }}?cut={{ tab.cut_id | urlencode }}"
+       title="{{ tab.title }}"{% if tab.cut_id == focused_cut %} aria-current="page"{% endif %}>{{ tab.name }}{% if tab.chosen %}<i class="pkg-tab-chosen">已選</i>{% endif %}</a>
     {% endfor %}
   </nav>
-  {% elif focused_cut %}
-  <p class="sho-mono pkg-focus"><a href="/bridge/packaging/{{ episode_slug }}">← 查看本集全部 cuts</a> · 目前只審 {{ focused_cut }}</p>
-  {% endif %}
-  {% if release_pending %}
-  <div class="pkg-release-pending" role="status" aria-live="polite">
-    <strong>Packaging 已核准；正在由 Resolve 匯出全解析成品。</strong>
-    <span>完成後會自動進入 Publish review，這裡不會拿 review preview 代替正式檔。</span>
-  </div>
-  {% endif %}
-  {% if release_failed %}
-  {#- 匯出掛掉的時候要說掛了。原本只有「正在匯出」一種說法，失敗之後它會一直掛著
-      並每 5 秒 poll 一次——畫面上看起來跟還在跑一模一樣（修修 2026-09-18 實際踩到）。 -#}
-  <div class="pkg-release-pending pkg-release-failed" role="alert">
-    <strong>Resolve 匯出失敗，沒有在跑。</strong>
-    <span>{{ release_failed }}</span>
-    <span>核准已經存好了，修掉原因之後再按一次 Approve 就會重跑，不用重挑封面。</span>
-  </div>
-  {% endif %}
-  {% if description_pending and description_state == 'generating' %}
-  <div class="pkg-release-pending" role="status" aria-live="polite">
-    <strong>正在產生 Description 草稿</strong>
-    <span>使用 subscription LLM；完成後會進入可手動修改的 Publish review，不會自動核准或上傳。</span>
-    {%- if description_started_at and description_limit_sec %}
-    {#- 等待要有刻度：這行字不動的話，正常跑兩分鐘跟真的掛掉長得一模一樣。 -#}
-    <span class="pkg-description-elapsed"
-          id="description-elapsed"
-          data-started-at="{{ description_started_at }}"
-          data-limit-sec="{{ description_limit_sec }}">已經跑了 －－ 秒</span>
-    {%- endif %}
-  </div>
-  {% elif description_pending and description_state == 'interrupted' %}
-  <div class="pkg-description-interrupted" role="alert">
-    <strong>DESCRIPTION INTERRUPTED</strong>
-    <span>{{ description_error }}</span>
-    <form method="post" action="/bridge/packaging/{{ episode_slug }}/description/retry">
-      <input type="hidden" name="cut_id" value="{{ focused_cut }}">
-      <button class="sho-btn sho-btn--ghost" type="submit">重試產生 Description</button>
-    </form>
-  </div>
   {% endif %}
   {% if pending_cut %}
-  <section class="pkg-work-pending" id="packaging-panel" role="tabpanel" aria-live="polite">
-    <div>
-      <span class="sho-mono-up">{{ pending_cut.label }} · {{ pending_cut.status | upper }}</span>
-      <h2>Packaging 製作中</h2>
-      <p>{{ pending_cut.title }}</p>
-    </div>
-    <dl class="pkg-work-branches">
-      <div><dt>VIDEO PREVIEW</dt><dd>{{ pending_cut.video_status | default('queued', true) | upper }}</dd></div>
-      <div><dt>PACKAGING</dt><dd>{{ pending_cut.status | upper }}</dd></div>
-    </dl>
-  </section>
+  <p class="pkg-wait" id="packaging-panel">{{ pending_cut.name }}的標題與封面還在做。</p>
   {% endif %}
 
   {% for view in cuts %}
   {% set cut = view.cut %}
   {% set approval = view.approval %}
-  <article class="section pkg-cut"{% if cut_tabs %} id="packaging-panel" role="tabpanel"{% endif %} aria-labelledby="cut-{{ cut.cut_id }}">
-    <header class="section-head">
-      <div>
-
-        <h2 class="section-title" id="cut-{{ cut.cut_id }}">{{ cut.cut_id }}
-          <span class="zh">{{ cut.visual_recipe }} · {{ cut.aspect }}</span>
-        </h2>
-      </div>
-      {#-- Reject 於 2026-09-15 移除（修修裁決），所以這裡只剩兩態：核准了，或還沒。
-           舊集數的 approval.json 仍可能帶 decision='reject' 與 revision_job——欄位留在
-           schema 讀得動，但不再是畫面上的一種狀態，那些支一律顯示為還沒裁決。
-           順帶修掉一個舊誤標：原本「沒 decision 又沒挑過變體／大字／配方」會被歸進
-           REJECTED，於是一支全新、根本沒人碰過的 cut 在畫面上寫著「被否決」。 --#}
-      {% if approval and approval.approved %}
-      <span class="sho-tag sho-tag--accent">APPROVED</span>
-      {% else %}
-      <span class="section-status idle">PENDING</span>
+  <article class="pkg-cut"{% if cut_tabs %} id="packaging-panel"{% endif %} aria-label="{{ cut.cut_id }}">
+    <div class="pkg-cut-body">
+      {% set ex = view.export %}
+      <p class="pkg-export pkg-export--{{ ex.state }}" role="status">
+        <span class="pkg-export-key">成品</span>
+        {%- if ex.state == 'ready' %}<b>{% if ex.at %}{{ ex.at }} {% endif %}輸出好了</b>{% if ex.minutes %}・{{ ex.minutes }} 分鐘{% endif %}
+        {%- elif ex.state == 'rendering' %}<b>正在用 Resolve 輸出</b>{% if ex.at %}・{{ ex.at }} 開始{% endif %}
+        {%- elif ex.state == 'failed' %}<b>上次輸出失敗</b>・{{ ex.error }}
+        {%- else %}<b>還沒輸出</b>{% endif %}
+      </p>
+      {% set yt = view.youtube %}
+      {% if yt %}
+      <p class="pkg-export pkg-yt" role="status">
+        <span class="pkg-export-key">YouTube</span>
+        {%- if yt.public %}<b class="pkg-yt-ok">已公開</b>{% else %}<b>已上傳・{{ yt.privacy }}</b>{% endif %}
+        <a class="pkg-yt-studio" href="{{ yt.studio_url }}" target="_blank" rel="noopener noreferrer">在 YouTube Studio 打開</a>
+      </p>
       {% endif %}
-    </header>
-    <div class="section-body">
 
       {% if cut.brand_flags %}
       <div class="pkg-brand-flags" role="alert">
@@ -165,34 +122,62 @@
       {% endif %}
 
       {% if cut.format == 'long' %}
-      {# YouTube 上架標題是 metadata，不是縮圖上的封面大字。必須常駐可見，否則使用者
-         選完 package 後會以為卡片上的文字不能改。每條仍用獨立 form，避免與 approve
-         submit 混在一起。#}
-      <section class="pkg-title-edit" id="title-edit-{{ cut.cut_id }}">
-        <div class="pkg-title-edit-head">
-          {#-- 原本是「YouTube 上架標題（不會改封面大字）」＋一句操作順序。括號在防一個
-               誤會，卻用否定句講；順序那句則把「Package」當成他認得的詞。改成直接指路。 --#}
-          <h3 class="sho-mono-up">YouTube 影片標題</h3>
-          <p>上架用的標題。封面上的大字在下面〈組封面〉改。</p>
-        </div>
-        {% for t in cut.titles|sort(attribute='rank') %}
-        <form method="post" action="/bridge/packaging/{{ episode_slug }}/title" class="pkg-title-form">
-          <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
-          <input type="hidden" name="rank" value="{{ t.rank }}">
-          <label class="field-label" for="t-{{ cut.cut_id }}-{{ t.rank }}">
-            標題 #{{ t.rank }}{% if t.original_text %} · 已手改{% endif %}
-          </label>
-          <div class="pkg-title-row">
-            <input class="sho-input" id="t-{{ cut.cut_id }}-{{ t.rank }}" name="title_text"
-                   maxlength="200" value="{{ t.text }}">
-            <button class="sho-btn sho-btn--ghost" type="submit">儲存標題</button>
-          </div>
-          {% if t.original_text %}
-          <p class="sho-mono pkg-title-orig">原句：{{ t.original_text }}</p>
-          {% endif %}
-        </form>
-        {% endfor %}
+      {#-- 「用這組標題和封面」那張表單。欄位散在下面（標題、封面），用 form= 掛回來。 --#}
+      <form method="post" action="/bridge/packaging/{{ episode_slug }}/approve" class="pkg-approve-form"
+            id="pkg-approve-{{ cut.cut_id }}">
+        <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
+      </form>
+
+      {#-- 標題：直接點選，選中的那條可以直接改字（2026-12-21 新版）。YouTube 上架標題
+           是 metadata，不是封面上的大字——大字在〈組封面〉改。改過的字會跟著按鈕一起存，
+           第一次改會把原句留下來（packages.json 的 original_text）。 --#}
+      <section class="pkg-block" id="title-edit-{{ cut.cut_id }}" aria-labelledby="titles-{{ cut.cut_id }}">
+        <h2 class="pkg-label" id="titles-{{ cut.cut_id }}">標題</h2>
+        <ul class="pkg-titles">
+          {% for t in cut.titles|sort(attribute='rank') %}
+          <li class="pkg-title">
+            <input type="radio" name="title_rank" value="{{ t.rank }}" form="pkg-approve-{{ cut.cut_id }}"
+                   id="tr-{{ cut.cut_id }}-{{ t.rank }}" aria-label="用第 {{ t.rank }} 條標題"
+                   {% if t.rank == view.chosen_title_rank %}checked{% endif %}>
+            <input class="pkg-title-text" name="title_text_{{ t.rank }}" form="pkg-approve-{{ cut.cut_id }}"
+                   id="t-{{ cut.cut_id }}-{{ t.rank }}" maxlength="200" value="{{ t.text }}"
+                   aria-label="第 {{ t.rank }} 條標題" data-pick="tr-{{ cut.cut_id }}-{{ t.rank }}">
+            {% if t.original_text %}<span class="pkg-title-orig" title="原句：{{ t.original_text }}">改過</span>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
       </section>
+
+      {#-- 封面：三張裡挑一張。radio 用 form= 掛到上面那張表單（HTML 表單不能巢狀，
+           組封面編輯器有自己的表單）。 --#}
+      <section class="pkg-block" aria-labelledby="covers-{{ cut.cut_id }}">
+        <div class="pkg-label-row">
+          <h2 class="pkg-label" id="covers-{{ cut.cut_id }}">封面</h2>
+          <a class="pkg-compose-link" href="#compose-{{ cut.cut_id }}" data-open-compose="compose-{{ cut.cut_id }}">組封面 →</a>
+        </div>
+        <fieldset class="pkg-covers" aria-labelledby="covers-{{ cut.cut_id }}"
+                  data-composition-required="{{ 'true' if cut.cut_id != 'full' else 'false' }}">
+          {% for item in view.packages %}
+          <label class="pkg-cover"
+                 title="Package #{{ item.pkg.title_rank }} · archetype {{ item.pkg.thumb_archetype_id }} · pairing {{ item.pkg.joint_pairing_id }}"
+                 data-composition-verified="{{ 'true' if cut.cut_id == 'full' or item.composition.verified else 'false' }}">
+            <input type="radio" name="primary_package" value="{{ item.pkg.title_rank }}" form="pkg-approve-{{ cut.cut_id }}"
+                   {% if approval and approval.approved and approval.primary_package == item.pkg.title_rank %}checked{% endif %}
+                   {% if not approval or not approval.approved %}{% if loop.first %}checked{% endif %}{% endif %}>
+            {#-- 網址的 ?v= 跟著圖檔本身走（router 的 _thumbnail_url）——輪詢回來的網址照
+                 配方時間戳編，圖檔還沒同步到時會把舊圖記在新網址底下（2026-12-11）。 --#}
+            <img src="{{ item.thumbnail_url }}"
+                 data-package-thumbnail-rank="{{ item.pkg.title_rank }}"
+                 alt="封面 {{ loop.index }}" loading="lazy">
+            <span class="pkg-cover-no num">{{ loop.index }}</span>
+            {% if cut.cut_id != 'full' and not item.composition.verified %}
+            <span class="pkg-cover-warn" role="status" data-composition-verified="false">版面有疑慮：{{ item.composition.reason }}</span>
+            {% endif %}
+          </label>
+          {% endfor %}
+        </fieldset>
+      </section>
+
 
       {# 組封面配方（修修 2026-08-14 裁決：先選標題／大字／臉，再 render 一次）。
          gate 只寫配方，出圖在桌機端——所以這裡沒有預覽，只有「存配方」。#}
@@ -640,82 +625,44 @@
       </details>
       {% endif %}
 
-      {# composition gate 與 server 對齊：long 且非 full 才需要 receipt（packaging_approve 的豁免） #}
-      {#-- 修修 2026-12-18：封面預覽要在描述上面——先看封面、再看描述。HTML 表單不能巢狀，描述
-           有自己的儲存表單，所以 Approve 表單只包住封面卡；下面的 Approve 鈕用 form= 屬性送這張表單。 --#}
-      <form method="post" action="/bridge/packaging/{{ episode_slug }}/approve" class="pkg-approve-form"
-            id="pkg-approve-{{ cut.cut_id }}"
-            data-composition-required="{{ 'true' if cut.cut_id != 'full' else 'false' }}">
-        <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
-        <fieldset class="pkg-cards" aria-label="選一組封面 Approve">
-          {% for item in view.packages %}
-          <label class="pkg-card{% if approval and approval.approved and approval.primary_package == item.pkg.title_rank %} pkg-card--primary{% endif %}"
-                 title="Package #{{ item.pkg.title_rank }} · archetype {{ item.pkg.thumb_archetype_id }} · pairing {{ item.pkg.joint_pairing_id }}"
-                 data-composition-verified="{{ 'true' if cut.cut_id == 'full' or item.composition.verified else 'false' }}">
-            <input type="radio" name="primary_package" value="{{ item.pkg.title_rank }}"
-                   {% if approval and approval.approved and approval.primary_package == item.pkg.title_rank %}checked{% endif %}
-                   {% if not approval or not approval.approved %}{% if loop.first %}checked{% endif %}{% endif %}>
-            {#-- 網址的 ?v= 跟著圖檔本身走（router 的 _thumbnail_url）。原本這裡沒有版本號，
-                 瀏覽器可以拿舊圖交差；輪詢回來的網址又是照配方時間戳編的，圖檔還沒同步到時
-                 會把舊圖記在新網址底下（修修 2026-12-11：存完配方，下面的縮圖一直沒換）。 --#}
-            <img src="{{ item.thumbnail_url }}"
-                 data-package-thumbnail-rank="{{ item.pkg.title_rank }}"
-                 alt="package {{ item.pkg.title_rank }} 封面：{{ item.title.text if item.title else '' }}" loading="lazy">
-            <div class="pkg-card-title">{{ item.title.text if item.title else '（缺 rank ' ~ item.pkg.title_rank ~ ' 標題）' }}</div>
-            {#-- 原本在標題下面掛一顆「Package #N」。修修 2026-09-15 點名拿掉——他是
-                 看封面挑的，編號只在我們的資料結構裡有意義。選中的那張靠 --primary
-                 邊框標示。溯源資料（archetype／pairing／編號）留在 label 的 title。 --#}
-            {#-- full 集原本印「N1 FULL EPISODE · COMPOSITION GATE NOT APPLICABLE」加一句
-                 解釋。那是在公告「有一項檢查對這一集不適用」——對要挑封面的人，一個不適用
-                 的檢查等於沒有這項檢查，不必出現。長精華的版面結果仍然照常顯示。 --#}
-            {% if cut.cut_id != 'full' %}
-            <div class="sho-mono pkg-composition-status{% if not item.composition.verified %} pkg-composition-status--warning{% endif %}"
-                 role="status" data-composition-verified="{{ 'true' if item.composition.verified else 'false' }}">
-              {% if item.composition.verified %}版面已驗證{% else %}版面有疑慮 · 你的 Approve 仍然說了算{% endif %}
-              <span>{{ item.composition.reason }}</span>
-            </div>
-            {% endif %}
-          </label>
-          {% endfor %}
-        </fieldset>
-      </form>
 
       {#-- 修修 2026-11-27：「我希望你能把 description 放到 packaging 的頁面裡面」；
            同日：「把敘述區放在挑封面的下方」；2026-12-18 再移到封面預覽卡的下方。
            本體存在 release target，跟 /bridge/publish 是同一欄；這裡只是另一個入口。 --#}
       {% set desc = view.description %}
-      <section class="pkg-title-edit" id="desc-edit-{{ cut.cut_id }}">
-        <div class="pkg-title-edit-head">
-          <h3 class="sho-mono-up">YouTube 影片描述</h3>
-          {% if desc.state == 'no_release' %}
-          <p>成品還沒匯出，匯出（publish_prep）之後這裡才有地方存描述。</p>
-          {% elif desc.locked %}
-          <p>影片已上傳，描述鎖定。</p>
-          {% elif desc.state == 'generating' %}
-          <p>草稿產生中，好了重新整理這頁就會出現。</p>
-          {% elif not desc.text %}
-          <p>還沒有草稿：核准這支之後會自動產生，也可以直接在這裡寫。</p>
-          {% else %}
-          <p>上架時會用這份。章節時間戳要留在行首，YouTube 才認得。</p>
+      <section class="pkg-block" id="desc-edit-{{ cut.cut_id }}" aria-labelledby="desc-{{ cut.cut_id }}">
+        <div class="pkg-label-row">
+          <h2 class="pkg-label" id="desc-{{ cut.cut_id }}">描述</h2>
+          {% if desc.state == 'no_release' %}<span class="pkg-desc-state">成品輸出之後才有地方寫描述</span>
+          {% elif desc.locked %}<span class="pkg-desc-state">影片已上傳，描述鎖定</span>
+          {% elif desc.state == 'generating' %}<span class="pkg-desc-state" data-desc-generating>正在寫描述草稿</span>
+          {% elif desc.state == 'interrupted' and not desc.text %}<span class="pkg-desc-state">上次的描述草稿沒有寫完</span>
+          {% elif not desc.text and not (approval and approval.approved) %}<span class="pkg-desc-state">選好標題和封面之後會寫草稿</span>
           {% endif %}
         </div>
         {% if desc.state != 'no_release' %}
         <form method="post" action="/bridge/packaging/{{ episode_slug }}/description" class="pkg-desc-form">
           <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
-          <label class="field-label" for="d-{{ cut.cut_id }}">描述</label>
           <textarea class="sho-input pkg-desc-text" id="d-{{ cut.cut_id }}" name="description"
                     maxlength="5000" data-desc-count="dc-{{ cut.cut_id }}"
                     {% if desc.locked %}disabled{% endif %}>{{ desc.text }}</textarea>
           <div class="pkg-desc-foot">
             <span class="sho-mono pkg-desc-count" id="dc-{{ cut.cut_id }}" aria-live="polite">{{ desc.text|length }} / 5000</span>
             {% if not desc.locked %}
+            {% if not desc.text and desc.state != 'generating' and approval and approval.approved %}
+            <button class="sho-btn sho-btn--ghost" type="submit" form="desc-draft-{{ cut.cut_id }}">寫描述草稿</button>
+            {% endif %}
             <button class="sho-btn sho-btn--ghost" type="submit">儲存描述</button>
             {% endif %}
           </div>
         </form>
         {% endif %}
       </section>
-
+      {% if desc.state != 'no_release' and not desc.locked %}
+      <form id="desc-draft-{{ cut.cut_id }}" method="post" action="/bridge/packaging/{{ episode_slug }}/description/retry" hidden>
+        <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
+      </form>
+      {% endif %}
 
         {#-- 修修 2026-09-15 第二輪：「你在下面的落選標題把 4 到 5 名放進來，根本一點意義
              都沒有，因為 4 到 5 名就已經在上面有出現了。我要的是 5 名以外的，或許有漏網
@@ -762,84 +709,114 @@
         </details>
         {% endif %}
 
-        <div class="pkg-actions">
-          <button class="sho-btn" type="submit" form="pkg-approve-{{ cut.cut_id }}">Approve</button>
+        <div class="pkg-dock">
+          <span class="pkg-decided" role="status">
+            {%- if saved and approval and approval.approved %}存好了
+            {%- elif approval and approval.approved %}已選{% endif -%}
+          </span>
+          <button class="sho-btn" type="submit" form="pkg-approve-{{ cut.cut_id }}">用這組標題和封面</button>
         </div>
+        {{ yt_sync(view, cut) }}
 
       {% else %}{# short cut #}
-      <form method="post" action="/bridge/packaging/{{ episode_slug }}/title" class="pkg-short-form">
-        <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
-        <div class="field">
-          <label class="field-label" for="st-{{ cut.cut_id }}">短片標題（LLM 直出初稿，可改）</label>
-          <input class="sho-input" id="st-{{ cut.cut_id }}" name="title_text" maxlength="200"
-                 value="{{ cut.titles[0].text if cut.titles else '' }}">
-        </div>
-        <div class="pkg-actions">
-          <button class="sho-btn sho-btn--ghost" type="submit">存標題</button>
-        </div>
-      </form>
-      <p class="sho-mono pkg-coverframe-note">cover frame：上傳時選取，不得落在 opener 0–4s 上下分割段（ADR-054 A4 — grid 尺寸兩張小臉零文字是最差縮圖）。frame 預覽待 frame-serving endpoint（Remaining）。</p>
-      <form method="post" action="/bridge/packaging/{{ episode_slug }}/approve" class="pkg-approve-form pkg-approve-form--short">
+      {#-- 短片只有一條標題、沒有封面（修修 2026-09-10 裁定）。 --#}
+      <form method="post" action="/bridge/packaging/{{ episode_slug }}/approve" class="pkg-approve-form pkg-approve-form--short"
+            id="pkg-approve-{{ cut.cut_id }}">
         <input type="hidden" name="cut_id" value="{{ cut.cut_id }}">
         <input type="hidden" name="primary_package" value="1">
-        <div class="pkg-actions">
-          <button class="sho-btn" type="submit">Approve</button>
+        <input type="hidden" name="title_rank" value="1">
+        <section class="pkg-block">
+          <h2 class="pkg-label"><label for="st-{{ cut.cut_id }}">標題</label></h2>
+          <input class="pkg-title-text pkg-title-text--short" id="st-{{ cut.cut_id }}" name="title_text_1" maxlength="200"
+                 value="{{ cut.titles[0].text if cut.titles else '' }}">
+        </section>
+        <div class="pkg-dock">
+          <span class="pkg-decided" role="status">
+            {%- if saved and approval and approval.approved %}存好了
+            {%- elif approval and approval.approved %}已選{% endif -%}
+          </span>
+          <button class="sho-btn" type="submit">用這個標題</button>
         </div>
       </form>
+      {{ yt_sync(view, cut) }}
       {% endif %}
 
-      {% if approval %}
-      <p class="sho-mono pkg-decided" title="{{ approval.decided_at }}">已裁決 {{ approval.decided_at | string | truncate(16, True, '') | replace('T', ' ') }}</p>
-      {% endif %}
     </div>
   </article>
   {% endfor %}
 </main>
 
 <style>
+  /* ── 2026-12-21 新版：髮絲線與排版層級，不包盒子 ───────────────────────── */
+  .pkg-page { max-width: 64rem; }
+  .pkg-h1 { margin: 0; font-size: 26px; line-height: 1.25; color: var(--sho-ink); }
+  .pkg-tabs { display: flex; gap: var(--sho-s-5); border-bottom: 1px solid var(--sho-line);
+    overflow-x: auto; scrollbar-width: none; }
+  .pkg-tabs::-webkit-scrollbar { display: none; }
+  .pkg-tab { flex: none; padding: 6px 0 9px; margin-bottom: -1px; border-bottom: 2px solid transparent;
+    color: var(--sho-muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
+  .pkg-tab:hover { color: var(--sho-text); }
+  .pkg-tab[aria-current="page"] { color: var(--sho-ink); font-weight: 700; border-bottom-color: var(--sho-accent); }
+  .pkg-tab-chosen { font-style: normal; font-weight: 400; font-size: 12px; color: var(--sho-success); margin-left: 6px; }
+  .pkg-wait { margin: 0; color: var(--sho-text-2); }
+  .pkg-cut-body { display: grid; gap: var(--sho-s-5); }
+  .pkg-export { margin: 0; padding: var(--sho-s-2) 0; border-block: 1px solid var(--sho-line);
+    font-size: 14px; color: var(--sho-text-2); }
+  .pkg-export b { color: var(--sho-ink); }
+  .pkg-export--failed b { color: var(--sho-error); }
+  .pkg-export-key { color: var(--sho-muted); margin-right: var(--sho-s-2); }
+  .pkg-block { display: grid; gap: var(--sho-s-2); }
+  .pkg-label { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--sho-muted); }
+  .pkg-label-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sho-s-3); }
+  .pkg-compose-link, .pkg-desc-state { font-size: 13px; color: var(--sho-text-2); }
+  .pkg-compose-link { text-decoration: underline; text-decoration-color: var(--sho-line-2); text-underline-offset: 3px; }
+  .pkg-compose-link:hover { color: var(--sho-accent); }
+  .pkg-titles { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--sho-line); }
+  .pkg-title { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: var(--sho-s-3);
+    align-items: center; padding: 6px 0; border-bottom: 1px solid var(--sho-line); }
+  .pkg-title input[type="radio"] { margin: 0; width: 15px; height: 15px; accent-color: var(--sho-ink); }
+  .pkg-title-text { width: 100%; min-width: 0; font: inherit; font-size: 14.5px; line-height: 1.5;
+    color: var(--sho-text-2); background: transparent; border: 0; border-bottom: 1px solid transparent;
+    padding: 4px 0; border-radius: 0; }
+  .pkg-title:has(input[type="radio"]:checked) .pkg-title-text { color: var(--sho-ink); font-weight: 700; }
+  .pkg-title-text:hover, .pkg-title-text:focus { border-bottom-color: var(--sho-line-2); outline: none; }
+  .pkg-title-text:focus-visible { border-bottom-color: var(--sho-accent); }
+  .pkg-title-text--short { border-bottom-color: var(--sho-line-2); color: var(--sho-ink); }
+  .pkg-title-orig { font-size: 12px; color: var(--sho-muted); cursor: help; }
+  .pkg-covers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sho-s-3);
+    border: 0; margin: 0; padding: 0; min-width: 0; }
+  .pkg-cover { position: relative; display: block; cursor: pointer; }
+  .pkg-cover input { position: absolute; opacity: 0; pointer-events: none; }
+  .pkg-cover img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--sho-bg-3);
+    border-radius: var(--sho-r-1); outline: 2px solid transparent; outline-offset: 2px; }
+  .pkg-cover:has(input:checked) img { outline-color: var(--sho-ink); }
+  .pkg-cover:has(input:focus-visible) img { outline-color: var(--sho-accent); }
+  .pkg-cover-no { position: absolute; left: 8px; bottom: 6px; font-size: 12px; color: oklch(1 0 0 / .9);
+    text-shadow: 0 1px 2px oklch(0 0 0 / .6); }
+  .pkg-cover-warn { display: block; margin-top: 4px; font-size: 12px; color: var(--sho-warning); }
+  .pkg-dock { display: flex; justify-content: flex-end; align-items: center; gap: var(--sho-s-4);
+    padding-top: var(--sho-s-3); border-top: 1px solid var(--sho-line); }
+  .pkg-decided { font-size: 13px; color: var(--sho-success); }
+  .pkg-yt { border-top: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sho-s-3); }
+  .pkg-yt .pkg-export-key { margin-right: 0; }
+  b.pkg-yt-ok { color: var(--sho-success); }
+  .pkg-yt-studio { font-size: 13px; color: var(--sho-text-2); text-decoration: underline;
+    text-decoration-color: var(--sho-line-2); text-underline-offset: 3px; }
+  .pkg-yt-studio:hover { color: var(--sho-accent); text-decoration-color: var(--sho-accent); }
+  .pkg-yt-stale { font-size: 13px; color: var(--sho-warning); }
+  .pkg-dlg { max-width: 440px; width: calc(100% - 32px); border: 1px solid var(--sho-line-2);
+    border-radius: var(--sho-r-2); background: var(--sho-bg); color: var(--sho-text); padding: 24px; }
+  .pkg-dlg::backdrop { background: oklch(0 0 0 / 0.4); }
+  .pkg-dlg h2 { margin: 0; font-size: 17px; color: var(--sho-ink); }
+  .pkg-dlg p { margin: 10px 0 0; font-size: 14px; line-height: 1.7; color: var(--sho-text-2); }
+  .pkg-dlg p.pkg-dlg-title { font-weight: 700; color: var(--sho-ink); }
+  .pkg-dlg-acts { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+  @media (max-width: 640px) {
+    .pkg-covers { grid-template-columns: minmax(0, 1fr); }
+    .pkg-h1 { font-size: 22px; }
+  }
   .pkg-focus { margin: 0; }
   .pkg-focus a { color: var(--sho-text-2); }
-  .pkg-tabs {
-    display: flex; gap: var(--sho-s-2); overflow-x: auto;
-    border-bottom: 1px solid var(--sho-line); padding-bottom: var(--sho-s-2);
-  }
-  .pkg-tab-item {
-    display: flex; align-items: center; gap: var(--sho-s-2); flex: 0 0 auto;
-    border: 1px solid var(--sho-line-2); border-radius: var(--sho-r-1);
-    padding: var(--sho-s-2) var(--sho-s-3); background: var(--sho-bg-2);
-  }
-  .pkg-tab-item:has(.pkg-tab[aria-selected="true"]) {
-    border-color: var(--sho-accent); background: var(--sho-accent-soft);
-  }
-  .pkg-tab { color: var(--sho-text); font-weight: 600; text-decoration: none; }
-  .pkg-tab:focus-visible { outline: none; box-shadow: var(--sho-focus); }
-  .pkg-tab-status { color: var(--sho-muted); font-size: 11px; }
-  .pkg-tab-item--ready .pkg-tab-status { color: var(--sho-success); }
-  .pkg-tab-item--failed .pkg-tab-status { color: var(--sho-error); }
-  .pkg-work-pending {
-    display: flex; justify-content: space-between; align-items: start; gap: var(--sho-s-5);
-    border-left: 3px solid var(--sho-accent); background: var(--sho-bg-2);
-    padding: var(--sho-s-4); border-radius: var(--sho-r-1);
-  }
-  .pkg-work-pending h2 { margin: var(--sho-s-1) 0; }
-  .pkg-work-pending p { margin: 0; color: var(--sho-text-2); }
-  .pkg-work-branches { display: flex; gap: var(--sho-s-5); margin: 0; }
-  .pkg-work-branches div { display: grid; gap: var(--sho-s-1); }
-  .pkg-work-branches dt { color: var(--sho-muted); font-size: 11px; }
-  .pkg-work-branches dd { margin: 0; font-weight: 600; }
-  @media (max-width: 720px) {
-    .pkg-work-pending { display: grid; }
-  }
-  .pkg-release-pending { display: grid; gap: var(--sho-s-1); border-left: 3px solid var(--sho-accent); background: var(--sho-accent-soft); padding: var(--sho-s-3) var(--sho-s-4); }
-  .pkg-release-pending span { color: var(--sho-text-2); }
-  /* 失敗沿用 description 那條已經在用的語彙（error 左邊條＋中性底），不要用 accent
-     ——accent 在這一頁是「進行中」的意思，失敗借用它就分不出來了。 */
-  .pkg-release-failed { border-left-color: var(--sho-error); background: var(--sho-bg-2); }
-  .pkg-release-failed strong { color: var(--sho-error); }
-  /* 每秒重寫的數字用等寬字面，否則 1 跟 8 不等寬，整行會左右抖。 */
-  .pkg-description-elapsed { font-variant-numeric: tabular-nums; }
-  .pkg-description-interrupted { display: grid; gap: var(--sho-s-2); border-left: 3px solid var(--sho-error); background: var(--sho-bg-2); padding: var(--sho-s-3) var(--sho-s-4); }
-  .pkg-description-interrupted span, .pkg-approve-error { color: var(--sho-error); }
   .pkg-hint { margin: 0 0 var(--sho-s-4); }
   .pkg-hint code { font-size: 12px; }
   .pkg-composition-status { display: grid; gap: var(--sho-s-1); color: var(--sho-success); }
@@ -970,18 +947,6 @@
   .pkg-cutout-missing { color: var(--sho-muted); margin: 0 0 var(--sho-s-4); }
 
   /* 標題手改字 */
-  .pkg-title-edit {
-    margin-bottom: var(--sho-s-4); padding: var(--sho-s-3) var(--sho-s-4);
-    border-left: 3px solid var(--sho-accent); background: var(--sho-bg-2);
-  }
-  .pkg-title-edit-head { margin-bottom: var(--sho-s-3); }
-  .pkg-title-edit-head h3 { margin: 0; color: var(--sho-text); }
-  .pkg-title-edit-head p { margin: var(--sho-s-1) 0 0; color: var(--sho-text-2); line-height: 1.6; }
-  .pkg-title-form + .pkg-title-form { margin-top: var(--sho-s-3); }
-  .pkg-title-row { display: flex; gap: var(--sho-s-2); align-items: center; }
-  .pkg-title-row .sho-input { flex: 1 1 auto; min-width: 0; }
-  .pkg-title-row .sho-btn { flex: 0 0 auto; }
-  .pkg-title-orig { margin: var(--sho-s-1) 0 0; color: var(--sho-muted); }
   /* 描述（同 /bridge/publish 那一欄）。尺寸照 publish 頁的 .pub-desc。 */
   .pkg-desc-text {
     display: block; width: 100%; box-sizing: border-box;
@@ -1274,6 +1239,20 @@
     .pkg-render-progress-track::after { animation: none !important; left: 31%; }
   }
 </style>
+<script>
+  document.querySelectorAll('[data-open-dialog]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var d = document.getElementById(b.getAttribute('data-open-dialog'));
+      if (d && d.showModal) d.showModal();
+    });
+  });
+  document.querySelectorAll('[data-close-dialog]').forEach(function (b) {
+    b.addEventListener('click', function () { b.closest('dialog').close(); });
+  });
+  document.querySelectorAll('dialog.pkg-dlg').forEach(function (d) {
+    d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
+  });
+</script>
 <script>
   document.addEventListener("click", (e) => {
     const btn = e.target.closest(".pkg-fill");
@@ -2012,27 +1991,6 @@
   });
 
 </script>
-{% if release_pending %}
-<script>
-  const pollRelease = async () => {
-    try {
-      const response = await fetch(window.location.href, {
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-      if (response.redirected && response.url !== window.location.href) {
-        window.location.assign(response.url);
-        return;
-      }
-    } catch (_) {
-      // Resolve may still be working while the local app briefly reconnects.
-    }
-    window.setTimeout(pollRelease, 5000);
-  };
-  window.setTimeout(pollRelease, 5000);
-
-</script>
-{% endif %}
 <script>
   // 描述字數：YouTube 上限 5000，剩 300 字以內轉琥珀色提醒。
   for (const area of document.querySelectorAll("textarea[data-desc-count]")) {
@@ -2046,54 +2004,25 @@
     sync();
   }
 </script>
-{% if description_pending and description_state == 'generating' %}
 <script>
-  const pollDescription = async () => {
-    try {
-      const response = await fetch(window.location.href, {
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-      if (response.redirected && response.url !== window.location.href) {
-        window.location.assign(response.url);
-        return;
-      }
-      const body = await response.text();
-      if (body.includes("DESCRIPTION INTERRUPTED")) {
-        window.location.reload();
-        return;
-      }
-    } catch (_) {
-      // The local worker may still be finishing while Bridge reconnects.
-    }
-    window.setTimeout(pollDescription, 3000);
-  };
-  window.setTimeout(pollDescription, 3000);
-
-  // 秒數要自己走。頁面每 3 秒 poll 一次，但**只在完成時才重載**——沒有這段的話那行字
-  // 從頭到尾不動，修修看到的就是一個沒有刻度的等待。
-  const elapsedEl = document.getElementById("description-elapsed");
-  if (elapsedEl) {
-    const startedAt = Date.parse(elapsedEl.dataset.startedAt);
-    const limitSec = Number(elapsedEl.dataset.limitSec);
-    if (Number.isFinite(startedAt) && Number.isFinite(limitSec) && limitSec > 0) {
-      const limitLabel =
-        limitSec % 60 === 0 ? `${limitSec / 60} 分鐘` : `${limitSec} 秒`;
-      const tick = () => {
-        const elapsed = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
-        const shown =
-          elapsed < 60
-            ? `${elapsed} 秒`
-            : `${Math.floor(elapsed / 60)} 分 ${String(elapsed % 60).padStart(2, "0")} 秒`;
-        // limitLabel 後面不留空格：中文的「分鐘」和「會」之間插空格是排版錯誤。
-        elapsedEl.textContent =
-          `已經跑了 ${shown} · 超過 ${limitLabel}會自動停下來，讓你重試`;
-      };
-      tick();
-      window.setInterval(tick, 1000);
-    }
+  // 在某一條標題上改字，就是要用那一條。
+  for (const input of document.querySelectorAll(".pkg-title-text[data-pick]")) {
+    input.addEventListener("focus", () => {
+      const radio = document.getElementById(input.dataset.pick);
+      if (radio) radio.checked = true;
+    });
+  }
+  // 「組封面 →」打開下面的組封面編輯器並捲過去。
+  for (const link of document.querySelectorAll("[data-open-compose]")) {
+    link.addEventListener("click", () => {
+      const panel = document.getElementById(link.dataset.openCompose);
+      if (panel) panel.open = true;
+    });
+  }
+  // 描述草稿在寫的時候，5 秒重新讀一次這頁（這頁只讀，重讀不會觸發任何事）。
+  if (document.querySelector("[data-desc-generating]")) {
+    window.setTimeout(() => window.location.reload(), 5000);
   }
 </script>
-{% endif %}
 </body>
 </html>

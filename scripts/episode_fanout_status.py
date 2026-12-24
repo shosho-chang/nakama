@@ -23,6 +23,8 @@ sys.stdout.reconfigure(encoding="utf-8")
 from shared.config import get_db_path  # noqa: E402
 from shared.export_paths import FULL_CUT_ID, export_media_path, is_exported  # noqa: E402
 from shared.highlight_shortlist import winners_path  # noqa: E402
+from thousand_sunny import social_post_review as spr  # noqa: E402
+from thousand_sunny.episode_deliverables import post_final  # noqa: E402
 
 OK, PENDING, BAD = "✅", "⬜", "❌"
 
@@ -99,6 +101,88 @@ def _full_export_hint(episode_dir: Path) -> str:
     )
 
 
+FB_POST_DISPATCH = (
+    "【平行】FB 宣傳貼文（social-post；方向從他定的標題與片頭講稿取，不問他，做到審核頁）"
+)
+
+
+def _fb_post(episode_dir: Path) -> str | None:
+    """可以派、而且草稿還沒寫出來，才回要派的那一行。
+
+    貼文的方向與第一行都是他定的節目標題，所以等 ``final/title-full.txt`` 出現再派；跟
+    miners 沒有先後關係，全程不需要他（修修 2026-12-19）。只看草稿在不在，不看他定稿、
+    發布了沒有——那是他在審核頁上的事。
+    """
+    if (episode_dir / "repurpose" / "fb.md").is_file() or not _has_title(episode_dir):
+        return None
+    return FB_POST_DISPATCH
+
+
+def _has_title(episode_dir: Path) -> bool:
+    return (episode_dir / "final" / "title-full.txt").is_file()
+
+
+CAROUSEL_DISPATCH = (
+    "【平行】carousel 文案（skills/ig-cards：從定稿的 FB 貼文 repurpose/.final/fb.md 做，"
+    "派一位只查出處）"
+)
+
+
+def _carousel(episode_dir: Path) -> tuple[str, str | None]:
+    """（狀態那一行, 要派的那一行或 None）。
+
+    Carousel 從他定稿的 FB 貼文做（修修 2026-12-20：「Carousel 就等我看過貼文再做」），
+    所以貼文沒定稿就不派——派了會建在他還沒看過的文字上，他一改就整套重來。
+
+    他在 Bridge 按定稿時，Bridge 自己就在背景開工（修修 2026-12-22：「定稿鈕直接開工」，
+    ``thousand_sunny/ig_cards_autostart.py``）。那邊正在做就不再派，免得兩邊各做一版；
+    只有那邊沒做成、或根本沒開工（例如定稿早於這個功能）時才由 session 接手。
+    """
+    from thousand_sunny import ig_cards_autostart
+
+    carousel = _load(episode_dir / "ig-carousel" / "current.json")
+    job = ig_cards_autostart.state(episode_dir) or {}
+    if job.get("status") == "running":
+        return f"{PENDING} carousel　Bridge 正在背景做（{job.get('step') or '開工'}）", None
+    if carousel:
+        return f"{OK} carousel　{carousel.get('revision')}", None
+    if post_final(episode_dir):
+        if job.get("status") == "failed":
+            reason = job.get("error") or "沒寫原因"
+            return f"{PENDING} carousel　Bridge 沒做成：{reason}", CAROUSEL_DISPATCH
+        return f"{PENDING} carousel　還沒做（貼文已定稿）", CAROUSEL_DISPATCH
+    return f"{PENDING} carousel　等貼文定稿（他在審核頁按定稿之後才做）", None
+
+
+def _fb_post_status(episode_dir: Path) -> str:
+    if not (episode_dir / "repurpose" / "fb.md").is_file():
+        if not _has_title(episode_dir):
+            return f"{PENDING} FB 貼文　等他定完整節目的標題"
+        return f"{PENDING} FB 貼文　還沒寫"
+    if post_final(episode_dir):
+        return f"{OK} FB 貼文　已定稿"
+    if spr.final_state(episode_dir) == spr.CHANGED:
+        return f"{PENDING} FB 貼文　定稿後改過，等他再按一次定稿"
+    return f"{PENDING} FB 貼文　草稿在審核頁，等他定稿"
+
+
+_WATCH_TEXT = {
+    "pending": "看成片 ⏳（等他看）",
+    "needs_changes": "看成片 ✏️（要改）",
+    "approved": "看成片 ✅（可以，等他按輸出）",
+}
+
+
+def _watched(episode_dir: Path) -> dict[str, dict[str, str]]:
+    """Bridge 看成片頁存的每一支狀態（long／short → cut_id → pending／needs_changes／approved）。"""
+    try:
+        from thousand_sunny.episode_deliverables import _default_finished
+
+        return _default_finished(episode_dir) or {}
+    except Exception:  # 讀不到就當還沒看——只少一行狀態，不擋派工清單
+        return {}
+
+
 def report(episode_dir: Path) -> int:
     hl = episode_dir / "highlights"
     episode_id = episode_dir.name
@@ -121,6 +205,7 @@ def report(episode_dir: Path) -> int:
         if not is_exported(episode_dir, FULL_CUT_ID):
             print(_full_export_hint(episode_dir))
         print("【平行】完整版 packaging：title-brainstorm → thumbnail-brainstorm")
+        print(_fb_post(episode_dir) or _fb_post_status(episode_dir))
         return 0
     print(f"{OK} 候選開採　" + "、".join(f"{k} {v} 支" for k, v in sorted(counts.items())))
 
@@ -166,6 +251,7 @@ def report(episode_dir: Path) -> int:
     all_winners = [(FULL_CUT_ID, "long")]
     all_winners += [(c, "long") for c in _winners(hl, "long")]
     all_winners += [(c, "short") for c in _winners(hl, "short")]
+    watched = _watched(episode_dir) if len(all_winners) > 1 else {}
     if all_winners:
         print("\n## 每一支")
         for cut_id, fmt in all_winners:
@@ -181,18 +267,26 @@ def report(episode_dir: Path) -> int:
             cover = "封面 —"
             if need_cover:
                 cover = "封面 ✅" if packages == 3 else f"封面 {packages}/3"
+            # 精華（2026-12-21）：他在 Bridge 看成片頁說「可以」之後才做標題封面；
+            # 輸出是那一頁的「用 Resolve 輸出 N 支成品」——agent 不自己跑 publish_prep。
+            watch = None if cut_id == FULL_CUT_ID else watched.get(fmt, {}).get(cut_id)
             bits = [
                 "標題 ✅" if titles == want_titles else f"標題 {titles}/{want_titles}",
                 cover,
                 "匯出 ✅" if exported else "匯出 ⬜",
                 ("／".join(targets) if targets else "未登錄"),
             ]
+            if cut_id != FULL_CUT_ID and not exported:
+                bits.insert(0, _WATCH_TEXT.get(watch, "看成片 ⬜（還沒剪好）"))
             print(f"  {cut_id:14s} {'  '.join(bits)}")
             if not exported and cut_id == FULL_CUT_ID:
                 # 封存後第一件事，排在所有派工最前面（不等選段、不等 packaging）。
                 dispatch.insert(0, _full_export_hint(episode_dir))
             elif not exported:
-                dispatch.append(f"[序列] publish_prep.py <ep> --cut {cut_id}（Resolve，單執行緒）")
+                if watch == "needs_changes":
+                    dispatch.append(f"照他在看成片頁寫的意見改 {cut_id}")
+                if watch != "approved" and not titles:
+                    continue  # 還沒說「可以」：成片可能還會改，標題封面先不做
             if titles < want_titles:
                 dispatch.append(
                     f"【平行】title-brainstorm {cut_id}"
@@ -201,12 +295,14 @@ def report(episode_dir: Path) -> int:
             if need_cover and titles == want_titles and packages < 3:
                 dispatch.append(f"[序列] thumbnail-brainstorm {cut_id}（封面 3 個包）")
 
-    carousel = _load(episode_dir / "ig-carousel" / "current.json")
+    status, carousel = _carousel(episode_dir)
+    print(f"\n{status}")
     if carousel:
-        print(f"\n{OK} carousel　{carousel.get('revision')}")
-    else:
-        print(f"\n{PENDING} carousel　還沒做")
-        dispatch.append("【平行】carousel 文案（skills/ig-cards，三個盲審 lens 到收斂）")
+        dispatch.append(carousel)
+
+    print(_fb_post_status(episode_dir))
+    if fb_post := _fb_post(episode_dir):
+        dispatch.append(fb_post)
 
     print("\n## 下一步")
     if dispatch:

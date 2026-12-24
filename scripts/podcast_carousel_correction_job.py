@@ -30,7 +30,7 @@ from agents.brook.podcast_carousel_render import (  # noqa: E402
     _write_render_input,
 )
 from shared.schemas.podcast_carousel import (  # noqa: E402
-    CAROUSEL_REQUIRED_REVIEWS,
+    CAROUSEL_REVIEW_SETS,
     ArtifactReceipt,
     CarouselCopyEdit,
     CarouselCorrectionClaim,
@@ -597,7 +597,7 @@ def _assert_structured_edits_applied(
 ) -> None:
     # 這個守衛漏掉 `quote_layout_overrides` 兩個月都沒被發現：只調金句幾何的單
     # 會整個跳過 exact diff，於是結果 spec 可以夾帶任何一張卡的文案改動而完成
-    # （2026-09-03 review 抓到）。exact diff 是「沿用 panel、不重跑三個 lens」的
+    # （2026-09-03 review 抓到）。exact diff 是「沿用 panel、不重跑審稿」的
     # 唯一授權依據——只要有任何結構化編輯，它就必須跑。
     if not (
         job.copy_edits
@@ -665,11 +665,12 @@ def _verify_inherited_panel_completion(
     manifest: CarouselReviewManifestV1,
     manifest_receipt: ArtifactReceipt,
 ) -> tuple[str, CarouselCorrectionCompletionEvidence]:
-    """人類專屬修改的收尾：沿用來源版本已收斂的 panel 與它的三份審查收據。
+    """人類專屬修改的收尾：沿用來源版本已收斂的 panel 與它的審查收據。
 
-    這裡**不放寬任何檢查**——來源那份 panel 仍然必須是 converged、仍然必須三個 lens
-    齊備，而且必須真的能治理這一版（`assert_panel_renderable` 會比對繼承宣告）。
-    省下來的只有「再跑一次會得到同樣結果的那三個 agent」。
+    這裡**不放寬任何檢查**——來源那份 panel 仍然必須是 converged、仍然必須 lens 齊備
+    （舊的來源有兩位或三位，照來源那份），而且必須真的能治理這一版
+    （`assert_panel_renderable` 會比對繼承宣告）。省下來的只有「再跑一次會得到同樣結果
+    的那幾個 agent」。
     """
     panel_path = package_root / "editorial" / source_revision / "panel_result.v1.json"
     if not panel_path.is_file():
@@ -691,7 +692,7 @@ def _verify_inherited_panel_completion(
             reviewer_id=f"inherited:{source_revision}:{lens}",
             review=panel_receipt,
         )
-        for lens in CAROUSEL_REQUIRED_REVIEWS
+        for lens in panel.reviews
     )
     evidence = CarouselCorrectionCompletionEvidence(
         result_manifest=manifest_receipt,
@@ -738,13 +739,13 @@ def _verify_completion_evidence(
 
     # 修修 2026-09-02：「Agent review 審的是 AI 的生成內容，人類 review 之後的成果
     # 根本不應該再觸發這個 review。」上面的 exact-diff 已經證明結果 = 來源 + 他明確
-    # 要求的欄位，AI 那半邊一個位元組都沒動；既然如此，重跑三個 lens 只會得到同一個
+    # 要求的欄位，AI 那半邊一個位元組都沒動；既然如此，重跑審稿只會得到同一個
     # 答案。這種單子沿用來源版本的 panel，不需要新的審查產物。
     inherits_panel = spec.panel_inherited_from is not None
     if inherits_panel:
         # 沿用 panel 的授權來自上面那道 exact diff——它證明 AI 生成的那半邊
         # 一個位元組都沒動。**自由文字的修改意見沒有這個保證**：agent 是照著
-        # 意圖重寫文案，那正是三個 lens 存在的理由。含 feedback 的單如果也能
+        # 意圖重寫文案，那正是審稿存在的理由。含 feedback 的單如果也能
         # 宣告沿用，就等於自己簽自己的審查（2026-09-03 review 抓到）。
         if job.feedback_items:
             raise CorrectionJobTransitionError(
@@ -767,7 +768,7 @@ def _verify_completion_evidence(
         )
 
     supplied_lenses = [lens for lens, _, _ in reviewer_artifacts]
-    if set(supplied_lenses) != set(CAROUSEL_REQUIRED_REVIEWS) or len(supplied_lenses) != len(
+    if set(supplied_lenses) not in CAROUSEL_REVIEW_SETS or len(supplied_lenses) != len(
         set(supplied_lenses)
     ):
         raise CorrectionJobTransitionError(
@@ -810,14 +811,16 @@ def _verify_completion_evidence(
         assert_panel_renderable(panel, spec=spec)
     except (OSError, UnicodeDecodeError, ValidationError, ValueError, RuntimeError) as error:
         raise CorrectionJobTransitionError("carousel panel has not validly converged") from error
-    for lens in CAROUSEL_REQUIRED_REVIEWS:
-        if panel.reviews[lens] != parsed_reviews[lens]:
+    if set(panel.reviews) != set(parsed_reviews):
+        raise CorrectionJobTransitionError("panel and receipts do not cover the same lenses")
+    for lens, review in panel.reviews.items():
+        if review != parsed_reviews[lens]:
             raise CorrectionJobTransitionError(f"panel review does not match receipt: {lens}")
 
     evidence = CarouselCorrectionCompletionEvidence(
         result_manifest=manifest_receipt,
         panel_result=panel_receipt,
-        reviewers=tuple(reviewer_receipts[lens] for lens in CAROUSEL_REQUIRED_REVIEWS),
+        reviewers=tuple(reviewer_receipts[lens] for lens in panel.reviews),
     )
     return manifest.revision, evidence
 
