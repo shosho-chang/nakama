@@ -1,0 +1,32 @@
+{#-- 「發布時間」（修修 2026-12-24）：FB 貼文、IG 圖卡、長短影片的發布頁共用這一塊。
+     pick      還沒排：選時間，按「排定發布」或「現在發布」（按鈕由各頁給，因為按下去要做的事不同）
+     scheduled 已排定：時間、改時間、取消排定
+     樣式在 publish-time.css。排程頁（/bridge/publish）改的是同一個時間。 --#}
+{% macro pick(at='', form='') -%}
+<div class="pt">
+  <label class="pt-l" for="pt-at">發布時間</label>
+  <input class="sho-input pt-at" id="pt-at" type="datetime-local" name="at" value="{{ at }}" required{% if form %} form="{{ form }}"{% endif %}>
+  <div class="pt-f">{{ caller() }}</div>
+</div>
+{%- endmacro %}
+
+{% macro scheduled(when, at, action, hidden={}, note='', editable=true) -%}
+<div class="pt">
+  <span class="pt-l">發布時間</span>
+  <p class="pt-when">{{ when }}<em>已排定</em></p>
+  {% if note %}<p class="pt-note">{{ note }}</p>{% endif %}
+  {% if editable %}
+  <form class="pt-f" method="post" action="{{ action }}">
+    {% for name, value in hidden.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <details class="pt-edit">
+      <summary class="sho-btn sho-btn--ghost">改時間</summary>
+      <div class="pt-row">
+        <input class="sho-input pt-at" type="datetime-local" name="at" value="{{ at }}" required aria-label="新的發布時間（台北時間）">
+        <button class="sho-btn" type="submit" name="op" value="set">儲存</button>
+      </div>
+    </details>
+    <button class="sho-btn sho-btn--ghost" type="submit" name="op" value="clear" formnovalidate>取消排定</button>
+  </form>
+  {% endif %}
+</div>
+{%- endmacro %}

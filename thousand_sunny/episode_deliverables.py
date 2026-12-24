@@ -974,8 +974,12 @@ def _fb_post_job(episode_dir: Path) -> tuple[str, str, str]:
 
     job = fbp.state(episode_dir) or {}
     status = job.get("status")
+    at = fbp.scheduled_at(job)
     if status == fbp.RUNNING:
-        return ME, "發到粉專", str(job.get("step") or "")
+        return ME, "排定發布" if at else "發到粉專", str(job.get("step") or "")
+    if status == fbp.SCHEDULED and at:
+        late = at <= datetime.now(UTC)
+        return WAIT, f"{_stamp(at.astimezone(TAIPEI))} 發布", "正在跟 FB 確認" if late else ""
     if status == fbp.FAILED:
         return STUCK, "沒有發出去", str(job.get("error") or "")
     if status == fbp.UNKNOWN:

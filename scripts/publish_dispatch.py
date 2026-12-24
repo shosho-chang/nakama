@@ -61,11 +61,12 @@ class UrllibMetaTransport:
         params: Mapping[str, Any] | None = None,
         data: Mapping[str, Any] | None = None,
     ) -> Mapping[str, Any]:
-        values = dict(params if method.upper() == "GET" else data or {})
+        in_url = method.upper() in {"GET", "DELETE"}
+        values = dict((params if in_url else data) or {})
         values["access_token"] = self.access_token
         encoded = urllib.parse.urlencode(values).encode("utf-8")
         url = f"{self.base_url}/{path.lstrip('/')}"
-        if method.upper() == "GET":
+        if in_url:
             url = f"{url}?{encoded.decode('ascii')}"
             body = None
         else:

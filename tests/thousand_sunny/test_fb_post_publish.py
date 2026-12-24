@@ -17,9 +17,9 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from agents.usopp.meta_graph import MetaGraphClient, MetaGraphConfig
+from agents.usopp.meta_graph import MetaGraphClient, MetaGraphConfig, MetaGraphRejectedError
 from scripts import run_fb_post
-from thousand_sunny import acceptance
+from thousand_sunny import acceptance, publish_time
 from thousand_sunny import episode_deliverables as ed
 from thousand_sunny import fb_post_publish as fbp
 from thousand_sunny import social_post_images as spi
@@ -283,6 +283,126 @@ class TestRun:
         assert _run(episode, meta) == 1 and meta.calls == []
 
 
+# ── 排時間：交給 FB 排程 ──────────────────────────────────────────────────────
+
+
+def _soon(hours: float = 5) -> datetime:
+    return (datetime.now(UTC) + timedelta(hours=hours)).replace(second=0, microsecond=0)
+
+
+class Page:
+    """FB 上那一則排程貼文的假件：記下被改時間、被刪；``live`` 是到點公開了。"""
+
+    def __init__(self, live=False, gone=False, listed="") -> None:
+        self.live, self.gone, self.listed = live, gone, listed
+        self.done: list[tuple] = []
+
+    def facebook_post(self, post_id):
+        if self.gone:
+            raise MetaGraphRejectedError("no such post", is_transient=False)
+        return {"is_published": self.live, "permalink_url": "https://www.facebook.com/p/9"}
+
+    def reschedule_facebook_post(self, post_id, at):
+        self.done.append(("move", post_id, at))
+
+    def delete_facebook_post(self, post_id):
+        self.done.append(("delete", post_id))
+
+    def find_scheduled_facebook_post(self, *, message, scheduled_at):
+        return self.listed or None
+
+
+def _scheduled(episode: Path, at: datetime | None = None) -> datetime:
+    at = at or _soon()
+    _start(episode, at=at)
+    assert _run(episode, FakeMeta()) == 0
+    return at
+
+
+class TestSchedule:
+    def test_facebook_is_given_the_time_and_nothing_is_marked_yet(self, episode):
+        at = _soon()
+        _start(episode, at=at)
+        meta = FakeMeta()
+        assert _run(episode, meta) == 0
+        photos = [d for _m, p, d in meta.calls if p == "PAGE/photos"]
+        assert [d["temporary"] for d in photos] == ["true", "true"]
+        feed = meta.calls[2][2]
+        assert feed["published"] == "false" and feed["unpublished_content_type"] == "SCHEDULED"
+        assert feed["scheduled_publish_time"] == int(at.timestamp())
+        assert meta.paths()[-1] == "PAGE/feed"  # 還沒公開，沒有網址可讀
+        job = fbp.state(episode)
+        assert job["status"] == fbp.SCHEDULED and job["post_id"] == "PAGE_1"
+        assert ed.read_marks(episode) == {}
+        row = ed.fb_post(episode)
+        assert row.who == ed.WAIT and row.action.endswith("發布")
+
+    @pytest.mark.parametrize("hours", [-1, 0.1, 24 * 40])
+    def test_times_facebook_would_refuse_are_said_up_front(self, episode, hours):
+        with pytest.raises(fbp.NotReady, match="FB 最"):
+            _start(episode, at=_soon(hours))
+        assert fbp.state(episode) is None
+
+    def test_a_scheduled_post_cannot_be_sent_again(self, episode):
+        _scheduled(episode)
+        with pytest.raises(fbp.NotReady, match="已經排定"):
+            _start(episode)
+
+    def test_moving_and_cancelling_change_the_one_on_facebook(self, episode):
+        at, later, page = _scheduled(episode), _soon(30), Page()
+        fbp.reschedule(episode, later, client=page)
+        assert fbp.scheduled_at(fbp.state(episode)) == later
+        assert fbp.cancel(episode, client=page) == later != at
+        assert page.done == [("move", "PAGE_1", later), ("delete", "PAGE_1")]
+        assert fbp.state(episode)["status"] == fbp.CANCELLED
+        _start(episode)  # 取消之後可以再發
+
+    def test_a_refused_change_leaves_the_schedule_as_it_was(self, episode):
+        at, page = _scheduled(episode), Page()
+        page.reschedule_facebook_post = lambda *_: (_ for _ in ()).throw(RuntimeError("no"))
+        with pytest.raises(RuntimeError):
+            fbp.reschedule(episode, _soon(30), client=page)
+        assert fbp.scheduled_at(fbp.state(episode)) == at
+
+    def test_cancelling_never_deletes_a_post_that_is_already_out(self, episode):
+        at, page = _scheduled(episode), Page(live=True)
+        with pytest.raises(fbp.NotReady, match="已經發出去"):
+            fbp.cancel(episode, client=page)
+        assert page.done == [] and fbp.state(episode)["status"] == fbp.DONE
+        assert ed.read_marks(episode)["fb_post"] == at.isoformat().replace("+00:00", "Z")
+
+    def test_marked_published_only_once_facebook_says_so(self, episode):
+        at = _scheduled(episode)
+        assert fbp.recheck(episode, client=None) == fbp.SCHEDULED  # 還沒到點：不問
+        due = at + timedelta(minutes=1)
+        assert fbp.recheck(episode, client=Page(), now=due) == fbp.SCHEDULED
+        assert fbp.recheck(episode, client=Page(live=True), now=due) == fbp.DONE
+        assert ed.read_mark_links(episode) == {"fb_post": "https://www.facebook.com/p/9"}
+
+    @pytest.mark.parametrize(
+        ("page", "after"), [(Page(gone=True), 1), (Page(), 45)], ids=["gone", "still-hidden"]
+    )
+    def test_he_is_told_when_facebook_did_not_put_it_out(self, episode, page, after):
+        at = _scheduled(episode)
+        assert fbp.recheck(episode, client=page, now=at + timedelta(minutes=after)) == fbp.UNKNOWN
+        assert ed.read_marks(episode) == {}
+
+    @pytest.mark.parametrize(
+        ("listed", "status"), [("PAGE_7", fbp.SCHEDULED), ("", fbp.FAILED)], ids=["there", "not"]
+    )
+    def test_a_dropped_line_while_scheduling_is_settled_by_asking(self, episode, listed, status):
+        _start(episode, at=_soon())
+        assert _run(episode, FakeMeta(feed=TimeoutError("timed out"))) == 1
+        assert fbp.state(episode)["error"] == fbp.UNSURE_SCHEDULED
+        assert fbp.recheck(episode, client=Page(listed=listed)) == status
+
+    def test_sending_again_first_removes_the_one_left_on_facebook(self, episode):
+        at, page = _scheduled(episode), Page()
+        fbp.recheck(episode, client=page, now=at + timedelta(minutes=45))
+        _start(episode, again=True, client=page)
+        assert page.done == [("delete", "PAGE_1")]
+
+
 # ── 頁面 ─────────────────────────────────────────────────────────────────────
 
 
@@ -324,7 +444,8 @@ def _form(**over) -> dict:
 
 class TestPage:
     def test_preview_shows_what_will_go_out_and_confirming_starts_it(self, page):
-        assert "data-spr-post>發到粉專" in page.client.get(_url()).text
+        html = page.client.get(_url()).text
+        assert ">排定發布</button>" in html and ">現在發布</button>" in html
         seen = page.client.get(_url("/publish/preview")).json()
         assert seen["reason"] == "" and seen["page"]["name"] == "測試粉專"
         assert [i["id"] for i in seen["images"]] == IDS and seen["sha"] == spr.sha(TEXT)
@@ -338,10 +459,35 @@ class TestPage:
         spr.finalize(episode)
         assert page.client.get(_url("/publish/preview")).json()["keyword"] == "第二曲線"
 
+    def test_picking_a_time_schedules_it_and_the_page_shows_when(self, page, episode, monkeypatch):
+        r = page.client.post(_url("/publish"), data=_form(op="schedule", at=""))
+        assert r.status_code == 409 and "還沒選時間" in r.text and page.spawn.calls == []
+        at = _soon(30)
+        data = _form(op="schedule", at=publish_time.to_input(at))
+        assert page.client.post(_url("/publish"), data=data).status_code == 303
+        assert _run(episode, FakeMeta()) == 0
+        html = page.client.get(_url()).text
+        assert publish_time.stamp(at) in html and "取消排定" in html
+        assert ">現在發布</button>" not in html and "data-spr-publish>" not in html
+        for tail in ("/save", "/finalize", "/mark"):
+            r = page.client.post(_url(tail), data={"content": "x", "base_sha": spr.sha(TEXT)})
+            assert r.headers["location"].endswith("?err=scheduled")
+        assert page.client.post(_url("/images/select"), json={"selected": []}).status_code == 409
+
+        fb = Page()
+        monkeypatch.setattr(fbp, "_client", lambda: fb)
+        moved = _soon(50)
+        change = {"op": "set", "at": publish_time.to_input(moved)}
+        assert page.client.post(_url("/publish/time"), data=change).status_code == 303
+        assert page.client.post(_url("/publish/time"), data={"op": "clear"}).status_code == 303
+        assert [d[0] for d in fb.done] == ["move", "delete"]
+        # 取消之後時間還在格子裡，不用重選
+        assert f'value="{publish_time.to_input(moved)}"' in page.client.get(_url()).text
+
     def test_nothing_can_change_while_it_is_going_out(self, page, episode):
         page.client.post(_url("/publish"), data=_form())
         html = page.client.get(_url()).text
-        assert "data-spr-step" in html and ">發到粉專</button>" not in html
+        assert "data-spr-step" in html and ">現在發布</button>" not in html
         for tail, data in (
             ("/save", {"content": "x", "base_sha": spr.sha(TEXT)}),
             ("/finalize", {"base_sha": spr.sha(TEXT)}),
