@@ -10,6 +10,9 @@
     # 單支重試（已有 video_id 永不重傳）
     python scripts/publish_upload.py --run --cut punch-L5 --episode "..."
 
+    # 補做播放清單（影片已上傳；已在清單裡的跳過）
+    python scripts/publish_upload.py --playlists-only full --episode "..."
+
     # 同步已上傳影片的 processing / privacy 狀態（不建立新影片）
     python scripts/publish_upload.py --reconcile --cut punch-S1 --episode "..."
 
@@ -20,7 +23,9 @@
 
 上傳內容：檔案（releases.file_path）+ 標題/描述（Slice 2 回填）+ 縮圖
 （vault-relative → 絕對路徑，thumbnails.set）+ 長片 CC 字幕（tight SRT，
-captions.insert，zh-TW）；Short 的字幕已燒入畫面，不另傳 CC。publishAt
+captions.insert，zh-TW）；Short 的字幕已燒入畫面，不另傳 CC。最後依
+`config/youtube_playlists.yaml` 加進播放清單（完整節目：Podcast＋完整訪談；
+長精華：精華段落；短片：不加）。publishAt
 有值就排程（upload 與 publish 時間解耦——Q2 凍結）。
 
 OAuth：`data/youtube_token.json`（scripts/youtube_auth.py 一次性 consent；
@@ -51,6 +56,7 @@ from shared.config import get_runtime_data_dir  # noqa: E402
 from shared.export_paths import episode_dir_of_export  # noqa: E402
 
 logger = logging.getLogger("publish_upload")
+PLAYLISTS_CONFIG = Path(__file__).resolve().parent.parent / "config" / "youtube_playlists.yaml"
 
 _DATA_DIR = get_runtime_data_dir()
 TOKEN_PATH = _DATA_DIR / "youtube_token.json"
@@ -524,9 +530,37 @@ def build_insert_body(target: dict, release: dict) -> dict:
             "selfDeclaredMadeForKids": False,
         },
     }
-    if target.get("publish_at"):
+    # 時間已經到了（「現在發布」）就不帶：YouTube 收到過去的 publishAt 會立刻公開，那時封面、
+    # 字幕都還沒上。等它們好了再由 _go_public 公開。
+    if target.get("publish_at") and not publish_time_reached(target):
         body["status"]["publishAt"] = to_utc_iso(target["publish_at"])
     return body
+
+
+def publish_time_reached(target: dict, now: datetime | None = None) -> bool:
+    if not target.get("publish_at"):
+        return False
+    at = datetime.fromisoformat(to_utc_iso(target["publish_at"]).replace("Z", "+00:00"))
+    return at <= (now or datetime.now(timezone.utc))
+
+
+def _go_public(yt, release: dict, target: dict) -> str | None:
+    """「現在發布」的影片：封面、字幕都處理完才公開。沒成功就回一句話，影片留在私人。"""
+    if not publish_time_reached(target):
+        return None
+    try:
+        yt.videos().update(
+            part="status",
+            body={
+                "id": target["video_id"],
+                "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False},
+            },
+        ).execute()
+    except Exception as exc:  # noqa: BLE001 - 影片已經在 YouTube 上，不能當成上傳失敗
+        logger.error("%s: 沒有設成公開: %s", release["cut_id"], exc)
+        return f"影片傳好了，但沒有設成公開: {str(exc)[:300]}"
+    logger.info("%s: 已公開", release["cut_id"])
+    return None
 
 
 def upload_captions(yt, video_id: str, episode_dir: Path, cid: str) -> dict | None:
@@ -619,6 +653,60 @@ def _ensure_zh_tw_caption(yt, release: dict, target: dict) -> None:
     target.update(caption_id=response["id"], caption_status="processing")
 
 
+def playlists_for(release: dict, config_path: Path | None = None) -> list[dict]:
+    """這支 cut 要加進哪些播放清單（config/youtube_playlists.yaml：完整節目／長精華／短片）。"""
+
+    import yaml
+
+    path = config_path or PLAYLISTS_CONFIG
+    if not path.exists():
+        return []
+    config = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if release.get("cut_id") == "full":
+        group = "full"
+    elif release.get("format") == "short":
+        group = "short"
+    else:
+        group = "long"
+    entries = config.get(group) or []
+    return [e for e in entries if isinstance(e, dict) and e.get("id")]
+
+
+def _ensure_playlists(yt, release: dict, target: dict) -> list[str]:
+    """把影片加進該加的播放清單；已經在清單裡的跳過。回傳失敗訊息（空＝全部成功）。
+
+    沒有存進 DB：每次都先用 playlistItems.list(videoId=…) 問平台，所以重跑不會重複加。
+    """
+
+    errors: list[str] = []
+    video_id = target["video_id"]
+    for entry in playlists_for(release):
+        pid, title = entry["id"], entry.get("title") or entry["id"]
+        try:
+            existing = (
+                yt.playlistItems()
+                .list(part="id", playlistId=pid, videoId=video_id, maxResults=1)
+                .execute()
+            )
+            if existing.get("items"):
+                logger.info("%s: 已在播放清單「%s」", release["cut_id"], title)
+                continue
+            yt.playlistItems().insert(
+                part="snippet",
+                body={
+                    "snippet": {
+                        "playlistId": pid,
+                        "resourceId": {"kind": "youtube#video", "videoId": video_id},
+                    }
+                },
+            ).execute()
+            logger.info("%s: 已加進播放清單「%s」", release["cut_id"], title)
+        except Exception as exc:  # noqa: BLE001 - video exists; expose playlist-only recovery
+            errors.append(f"「{title}」: {str(exc)[:200]}")
+            logger.error("%s: 加進播放清單「%s」失敗 — %s", release["cut_id"], title, exc)
+    return errors
+
+
 def _finish_ancillary_steps(yt, release: dict, target: dict, vault: Path) -> dict:
     """Finish thumbnail/CC for an existing video without creating another video."""
 
@@ -658,10 +746,20 @@ def _finish_ancillary_steps(yt, release: dict, target: dict, vault: Path) -> dic
     else:
         logger.info("%s: Short 字幕已燒入畫面——不另上 CC", release["cut_id"])
 
+    playlist_errors = _ensure_playlists(yt, release, target)
+    errors = [cc_error] if cc_error else []
+    if playlist_errors:
+        errors.append(
+            "播放清單加入失敗（影片本體 OK，可 --playlists-only 補做）: "
+            + "；".join(playlist_errors)
+        )
+    if public_error := _go_public(yt, release, target):
+        errors.append(public_error)
+
     update_target(
         target_id,
         status="uploaded",
-        error=cc_error,
+        error="\n".join(errors) or None,
         upload_session_uri=None,
     )
     _reconcile_best_effort(yt, target)
@@ -807,6 +905,28 @@ def cmd_approve(args) -> int:
     return 0
 
 
+def cmd_playlists_only(args) -> int:
+    """補做播放清單（影片已上傳，當時加清單失敗，或上傳時還沒有這個功能）。"""
+    from shared.release_store import get_release, update_target
+
+    rel = get_release(args.episode, args.playlists_only)
+    if rel is None:
+        raise SystemExit(f"{args.playlists_only} 未登錄")
+    t = next((x for x in rel["targets"] if x["platform"] == "youtube"), None)
+    if t is None or not t.get("video_id"):
+        raise SystemExit("沒有 video_id——影片還沒上傳，走正常 --run")
+    if not playlists_for(rel):
+        print(f"{rel['cut_id']}: 這種影片不加任何播放清單")
+        return 0
+    yt = _load_yt()
+    errors = _ensure_playlists(yt, rel, t)
+    if errors:
+        update_target(t["id"], error="播放清單加入失敗: " + "；".join(errors))
+        raise SystemExit("；".join(errors))
+    print(f"[OK] {rel['cut_id']} 播放清單已補齊（video {t['video_id']}）")
+    return 0
+
+
 def cmd_run(args) -> int:
     from shared.config import get_vault_path
     from shared.release_store import update_target
@@ -883,6 +1003,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--approve", metavar="CUT", help="核准這支（CLI 替代審核 board）")
     parser.add_argument("--cc-only", metavar="CUT", help="只補傳 CC 字幕（影片已上傳）")
     parser.add_argument(
+        "--playlists-only", metavar="CUT", help="只補做播放清單（影片已上傳；已在清單的跳過）"
+    )
+    parser.add_argument(
         "--schedule", help="publishAt（ISO8601 含時區，如 2026-08-10T20:00:00+08:00）"
     )
     parser.add_argument("--run", action="store_true", help="上傳全部 approved targets")
@@ -905,6 +1028,10 @@ def main(argv: list[str] | None = None) -> int:
         if not args.episode:
             raise SystemExit("--cc-only 需要 --episode")
         return cmd_cc_only(args)
+    if args.playlists_only:
+        if not args.episode:
+            raise SystemExit("--playlists-only 需要 --episode")
+        return cmd_playlists_only(args)
     if args.reconcile:
         if not args.episode or not args.cut:
             raise SystemExit("--reconcile 需要 --episode 與 --cut")

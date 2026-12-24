@@ -3,8 +3,10 @@
 
 Coverage:
 - 列表：空 vault 空清單、正常集數統計、sync-conflict fail loud（列 error 不吞）
-- board：正常渲染（package 卡 / 落選 rank4-5 / brand_flags）、conflict 409、壞 JSON 422
-- approve：寫 approval.json（ApprovalFileV1 upsert）、reject 帶 note、重整後狀態正確
+- board：正常渲染（封面 / 標題列表 / brand_flags）、conflict 409、壞 JSON 422；
+  2026-12-21 起打開這頁只讀——不登錄 release、不寫描述、不輸出影片
+- approve：寫 approval.json（ApprovalFileV1 upsert，含 title_rank）、順手存改過的標題、
+  **永遠不開 Resolve 輸出**；成品已登錄才把標題封面填進上傳資料並開始寫描述
 - title 改字（長短片皆可，修修 2026-07-30）：落 packages.json 且整檔重驗、
   長片記 original_text/edited_at、重複改字保留最初原句、空字串 400
 - 內容速覽 brief：有就渲染、缺就顯示提示、壞檔不擋 board
@@ -16,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -84,32 +87,6 @@ def _packages_data() -> dict:
             },
         ],
     }
-
-
-def _seal_editorial_master(episode_root: Path) -> None:
-    """一份最小的 ADR-064 封存 receipt——完整版要靠它回答「render 哪一條 timeline」。
-
-    刻意不建 master.mp4：讀 timeline 只開這份 2 KB 的 JSON，不碰 8–10 GB 的成品。
-    """
-    version = episode_root / "editorial-master" / "v1"
-    version.mkdir(parents=True, exist_ok=True)
-    (version / "EDITORIAL-MASTER.json").write_text(
-        json.dumps(
-            {
-                "contract": "podcast-editorial-master-v1",
-                "episode_id": episode_root.name,
-                "project": {"name": episode_root.name},
-                "timeline": {
-                    "name": episode_root.name,
-                    "uid": "2fc28739-8e32-443d-a910-f8f087876650",
-                    "duration_sec": 3796.0,
-                },
-                "approval": {"human_approved": True, "approved_by": "shosho"},
-            },
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
 
 
 def _write_composition_receipt(
@@ -198,6 +175,16 @@ def vault(tmp_path):
     return tmp_path
 
 
+def _never_export(episode, cut_id):
+    """標題封面頁的任何一條路都不准開 Resolve 輸出（2026-12-21）。
+
+    那天驗收站拿舊資料庫，以為完整版還沒輸出，按下 Approve 就把 G 槽上的完整版
+    蓋掉了。輸出改由「看成片」頁的「用 Resolve 輸出」另外按——這頁只記錄決定。
+    兩個 client fixture 都裝這支，所以每一條打到 approve 的測試都順手守住這件事。
+    """
+    raise AssertionError(f"標題封面頁不該開 Resolve 輸出：{episode}/{cut_id}")
+
+
 @pytest.fixture
 def client(monkeypatch, vault):
     monkeypatch.delenv("WEB_PASSWORD", raising=False)
@@ -211,7 +198,7 @@ def client(monkeypatch, vault):
 
     importlib.reload(auth_module)
     importlib.reload(pkg_module)
-    monkeypatch.setattr(pkg_module, "_ensure_publish_prep", lambda episode, cut_id: None)
+    monkeypatch.setattr(pkg_module, "_ensure_publish_prep", _never_export)
     importlib.reload(app_module)
     return TestClient(app_module.app)
 
@@ -227,18 +214,52 @@ def router_client(monkeypatch, vault):
 
     importlib.reload(auth_module)
     importlib.reload(pkg_module)
-    monkeypatch.setattr(pkg_module, "_ensure_publish_prep", lambda episode, cut_id: None)
+    monkeypatch.setattr(pkg_module, "_ensure_publish_prep", _never_export)
     app = FastAPI()
     app.include_router(pkg_module.page_router)
     return TestClient(app)
 
 
 def _stub_publish_prep(monkeypatch) -> None:
-    """approve 成功後會啟動桌機側 publish_prep 匯出；測試環境以 no-op 取代。"""
-    import thousand_sunny.routers.packaging as pkg_module
+    """讓 approve 不碰真實硬碟。
 
+    approve 已經不會輸出影片（fixture 的 `_never_export` 守著），但它仍會問
+    `_release_from_receipt` 成品登錄了沒——那支讀 `PODCAST_EPISODES_ROOT`，而 `.env`
+    的值會讓測試讀到 G 槽。拔掉它，「還沒輸出」就是唯一的答案。
+    """
     monkeypatch.delenv("PODCAST_EPISODES_ROOT", raising=False)
-    monkeypatch.setattr(pkg_module, "_ensure_publish_prep", lambda episode, cut_id: None)
+
+
+_APPROVE_BUTTON = (
+    '<button class="sho-btn" type="submit" form="pkg-approve-punch-L1">用這組標題和封面</button>'
+)
+
+
+def _checked_radios(body: str, name: str) -> list[str]:
+    """頁面上 name=<name> 的 radio 裡，預設勾著的那幾個 value。"""
+    tags = re.findall(rf'<input type="radio" name="{re.escape(name)}"[^>]*>', body)
+    return [
+        re.search(r'value="([^"]*)"', tag).group(1)
+        for tag in tags
+        if re.search(r"\schecked\b", tag)
+    ]
+
+
+def _cover_labels(body: str) -> dict[str, str]:
+    """封面 radio 的 value → 那張 `label.pkg-cover` 的整段 HTML。"""
+    labels = {}
+    for chunk in body.split('<label class="pkg-cover"')[1:]:
+        label = chunk.split("</label>", 1)[0]
+        value = re.search(r'name="primary_package" value="(\d+)"', label).group(1)
+        labels[value] = label
+    return labels
+
+
+def _decided_status(body: str) -> str:
+    """「用這組標題和封面」旁邊那格狀態的字（沒選過就是空字串）。"""
+    match = re.search(r'<span class="pkg-decided" role="status">(.*?)</span>', body, re.S)
+    assert match, "找不到 pkg-decided 狀態格"
+    return match.group(1).strip()
 
 
 # ---------------------------------------------------------------------------
@@ -273,10 +294,20 @@ def test_list_sync_conflict_fails_loud(client, vault):
 
 
 def test_board_shows_live_composition_verification(client):
+    """三張封面的版面都驗過：每張都標 verified，而且畫面上一個字都不多說。
+
+    2026-12-21 新版：驗過的封面不印「版面已驗證」——那是正常狀態，只有出問題才說話。
+    驗證結果仍掛在 `data-composition-verified` 上，所以「驗過」這件事還是看得到、測得到。
+    """
     response = client.get("/bridge/packaging/20260723-xieboran")
 
     assert response.status_code == 200
-    assert response.text.count("版面已驗證") == 3
+    covers = _cover_labels(response.text)
+    assert sorted(covers) == ["1", "2", "3"]
+    for label in covers.values():
+        assert 'data-composition-verified="true"' in label
+        assert "版面有疑慮" not in label
+    assert "版面已驗證" not in response.text
 
 
 def test_board_accepts_people_bleeding_past_canvas_edges(client, vault):
@@ -289,7 +320,10 @@ def test_board_accepts_people_bleeding_past_canvas_edges(client, vault):
     response = client.get("/bridge/packaging/20260723-xieboran")
 
     assert response.status_code == 200
-    assert response.text.count("版面已驗證") == 3
+    covers = _cover_labels(response.text)
+    assert all('data-composition-verified="true"' in label for label in covers.values())
+    assert len(covers) == 3
+    assert "版面有疑慮" not in response.text
 
 
 def test_board_serves_cutouts_from_its_own_mounted_route(client, vault_with_cutouts):
@@ -320,8 +354,14 @@ def test_board_shows_blocked_composition_reason(client, vault):
     response = client.get("/bridge/packaging/20260723-xieboran")
 
     assert response.status_code == 200
-    assert "版面有疑慮 · 你的 Approve 仍然說了算" in response.text
-    assert "composition receipt" in response.text
+    covers = _cover_labels(response.text)
+    # 疑慮講在出問題的那一張底下，原因照實印出來
+    assert 'data-composition-verified="false"' in covers["1"]
+    assert "版面有疑慮：composition receipt 缺失" in covers["1"]
+    assert "版面有疑慮" not in covers["2"] and "版面有疑慮" not in covers["3"]
+    # 但它只是提醒，不是否決：這張照樣選得到，按鈕照樣在（修修的決定說了算）
+    assert "disabled" not in covers["1"]
+    assert _APPROVE_BUTTON in response.text
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +383,13 @@ def test_board_renders_packages_runners_and_flags(client):
     # 沒有消失，只是換了位置——這條測試就是用來守住「換位置 ≠ 拿掉」。
     short_board = client.get("/bridge/packaging/20260723-xieboran?cut=punch-S1")
     assert short_board.status_code == 200
-    assert "短片標題" in short_board.text
+    assert '<label for="st-punch-S1">標題</label>' in short_board.text
+    assert re.search(
+        r'<input class="pkg-title-text pkg-title-text--short" id="st-punch-S1" name="title_text_1"'
+        r'[^>]*value="標題 rank 1"',
+        short_board.text,
+    )
+    assert ">用這個標題</button>" in short_board.text
 
 
 def test_board_conflict_409(client, vault):
@@ -388,15 +434,23 @@ def test_approve_writes_approval_file_and_reload_shows_state(client, vault, monk
     entry = next(a for a in ap.approvals if a.cut_id == "punch-L1")
     assert entry.approved is True
     assert entry.primary_package == 2
+    assert entry.title_rank is None  # 沒挑標題 → 照舊由封面那組決定
 
+    # 存完回到同一支，狀態格說「存好了」；之後再打開就是「已選」
+    assert r.headers["location"] == "/bridge/packaging/20260723-xieboran?cut=punch-L1&saved=1"
+    saved = client.get(r.headers["location"])
+    assert _decided_status(saved.text) == "存好了"
     board = client.get("/bridge/packaging/20260723-xieboran")
-    # 封面卡下的「Package #N」2026-09-15 拿掉（修修：「這種標示也拿掉」），所以
-    # 這裡也不能再引用一個畫面上看不到的編號；選中的那張靠 --primary 邊框標示。
-    assert "APPROVED" in board.text
-    assert "PKG 2" not in board.text
-    assert "pkg-card--primary" in board.text
+    assert _decided_status(board.text) == "已選"
+    assert "APPROVED" not in board.text
+    # 分頁上也標「已選」，不必點進去才知道這支選過了
+    assert re.search(r'>長精華 1<i class="pkg-tab-chosen">已選</i></a>', board.text)
+    # 選中的是封面 2：重整後那張 radio 仍勾著（不是預設的第一張）
+    assert _checked_radios(board.text, "primary_package") == ["2"]
+    # 封面卡下的「Package #N」2026-09-15 拿掉（修修：「這種標示也拿掉」）。
     # 編號只剩 title 屬性（#1266 慣例：內部識別碼收進 title，不是刪掉），
     # 畫面上不再有那顆 chip
+    assert "PKG 2" not in board.text
     assert ">Package #2<" not in board.text
     assert 'title="Package #2 · archetype' in board.text
 
@@ -420,20 +474,6 @@ def test_approve_unknown_cut_404(client):
         follow_redirects=False,
     )
     assert r.status_code == 404
-
-
-def test_approve_long_highlight_is_not_vetoed_by_a_missing_composition_receipt(client):
-    """人的核准是最終判斷；composition receipt 是看板上的診斷，不是否決權。
-
-    （2026-08-29 起：receipt 缺漏只在板上顯示 UNVERIFIED，按下 Approve 仍然成立；
-    真正會擋下來的是結構性缺漏——見 test_approve_requires_primary_package。）
-    """
-    r = client.post(
-        "/bridge/packaging/20260723-xieboran/approve",
-        data={"cut_id": "punch-L1", "decision": "approve", "primary_package": "1"},
-        follow_redirects=False,
-    )
-    assert r.status_code == 303
 
 
 # ---------------------------------------------------------------------------
@@ -570,7 +610,7 @@ def test_board_says_nothing_when_the_brief_is_missing(client):
     body = client.get("/bridge/packaging/20260723-xieboran").text
     assert "這支還沒有內容速覽" not in body
     assert "pkg-brief-missing" not in body
-    assert "Approve" in body  # 速覽缺席不影響裁決
+    assert _APPROVE_BUTTON in body  # 速覽缺席不影響裁決
 
 
 def test_corrupt_brief_does_not_block_board(client, vault):
@@ -579,11 +619,17 @@ def test_corrupt_brief_does_not_block_board(client, vault):
     r = client.get("/bridge/packaging/20260723-xieboran")
     assert r.status_code == 200
     assert "brief 壞檔" in r.text
-    assert "Approve" in r.text
+    assert _APPROVE_BUTTON in r.text
+    assert 'id="pkg-approve-punch-L1"' in r.text
 
 
 def test_title_edit_is_always_visible_and_distinguishes_youtube_title(client):
-    """YouTube title editing must be visible beside packaging, not hidden in details."""
+    """YouTube 上架標題直接在列表上改，不收在 <details> 裡；封面大字另在〈組封面〉改。
+
+    2026-12-21 新版：五條標題各是一格可以直接打字的欄位（`title_text_N`），跟挑
+    哪一條的 radio 並排，都掛在「用這組標題和封面」那張表單上。`/title` 這條舊路
+    仍然可用，改完一樣回到這一支。
+    """
     r = client.post(
         "/bridge/packaging/20260723-xieboran/title",
         data={"cut_id": "punch-L1", "title_text": "改個字看看", "rank": "1"},
@@ -593,13 +639,22 @@ def test_title_edit_is_always_visible_and_distinguishes_youtube_title(client):
     assert "edited=punch-L1" in r.headers["location"]
 
     body = client.get("/bridge/packaging/20260723-xieboran?edited=punch-L1").text
-    assert '<section class="pkg-title-edit" id="title-edit-punch-L1">' in body
-    assert "YouTube 影片標題" in body
-    # 「（不會改封面大字）」用否定句防誤會，改成直接指路（修修 2026-09-15）
-    assert "不會改封面大字" not in body
-    assert "封面上的大字在下面〈組封面〉改" in body
+    section_at = body.index('<section class="pkg-block" id="title-edit-punch-L1"')
+    # 不在任何沒收起來的 <details> 裡——打開頁面就看得到
+    before = body[:section_at]
+    assert before.count("<details") == before.count("</details>")
+    section = body[section_at:].split("</section>", 1)[0]
+    assert '<ul class="pkg-titles">' in section
+    for rank in range(1, 6):
+        assert re.search(
+            rf'name="title_text_{rank}" form="pkg-approve-punch-L1"[^>]*value="', section
+        ), f"第 {rank} 條標題沒有可以直接改的欄位"
+    assert 'value="改個字看看"' in section  # 剛改的字讀得回來
+    assert 'name="title_text"' not in body  # 舊的單格改字表單已經不在頁面上
+    # 封面大字不在這裡改：封面區有「組封面 →」指過去，大字欄位在組封面編輯器裡
+    assert 'href="#compose-punch-L1"' in body
+    assert body.index('id="compose-punch-L1"') < body.index('name="big_text_1"')
     assert "Package #1" in body
-    assert 'name="title_text"' in body
 
 
 # ---------------------------------------------------------------------------
@@ -607,14 +662,25 @@ def test_title_edit_is_always_visible_and_distinguishes_youtube_title(client):
 # ---------------------------------------------------------------------------
 
 
+def _nav_segment(body: str, href: str) -> str:
+    return body.split(f'href="{href}"', 1)[1][:80]
+
+
 def test_packaging_pages_mark_own_nav_active(client):
-    """gate 的兩頁都要把自己標成 active，不是借用 BROOK。"""
-    for path in ("/bridge/packaging", "/bridge/packaging/20260723-xieboran"):
-        body = client.get(path).text
-        assert 'href="/bridge/packaging"' in body, f"{path} 缺 packaging nav 連結"
-        # active 標記落在 packaging 這條，而非 brook
-        seg = body.split('href="/bridge/packaging"')[1][:80]
-        assert 'class="active"' in seg, f"{path} 的 packaging nav 沒標 active：{seg!r}"
+    """列表頁亮 PACKAGING；某一集的標題封面頁亮 PROJECTS（2026-12-21）。
+
+    標題封面是某一集的其中一關，回這一集在左上角的集數列——所以單集頁跟其他
+    單集關卡一樣歸在 PROJECTS 底下。不管哪一頁，都不是借用 BROOK。
+    """
+    listing = client.get("/bridge/packaging").text
+    assert 'href="/bridge/packaging"' in listing, "列表頁缺 packaging nav 連結"
+    assert 'class="active"' in _nav_segment(listing, "/bridge/packaging")
+
+    board = client.get("/bridge/packaging/20260723-xieboran").text
+    assert 'href="/bridge/packaging"' in board, "單集頁也要留著 packaging 入口"
+    assert 'class="active"' in _nav_segment(board, "/bridge/projects")
+    assert 'class="active"' not in _nav_segment(board, "/bridge/packaging")
+    assert 'class="active"' not in _nav_segment(board, "/brook/handoff")
 
 
 # ---------------------------------------------------------------------------
@@ -755,7 +821,9 @@ def test_variant_pick_alone_is_not_a_rejection(client, vault_with_variants):
         follow_redirects=False,
     )
     board = client.get("/bridge/packaging/20260723-xieboran")
-    assert "PENDING" in board.text
+    # 2026-12-21 起只剩「選過／還沒選」：挑變體不算選過，狀態格與分頁都不標「已選」
+    assert _decided_status(board.text) == ""
+    assert '<i class="pkg-tab-chosen">' not in board.text
     assert "REJECTED" not in board.text
 
 
@@ -915,7 +983,9 @@ def test_saved_recipe_is_pending_not_rejected(client, vault_with_cutouts):
     """
     _compose(client)
     board = client.get("/bridge/packaging/20260723-xieboran")
-    assert "PENDING" in board.text
+    # 存配方不算選過：狀態格空白、分頁不標「已選」、也沒有任何退件字樣
+    assert _decided_status(board.text) == ""
+    assert '<i class="pkg-tab-chosen">' not in board.text
     assert "REJECTED" not in board.text
 
 
@@ -1554,8 +1624,9 @@ def test_focused_board_only_shows_selected_cut(router_client):
     response = router_client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1")
 
     assert response.status_code == 200
-    assert 'aria-labelledby="cut-punch-L1"' in response.text
-    assert 'aria-labelledby="cut-punch-S1"' not in response.text
+    assert response.text.count('<article class="pkg-cut"') == 1
+    assert '<article class="pkg-cut" id="packaging-panel" aria-label="punch-L1">' in response.text
+    assert 'aria-label="punch-S1"' not in response.text
     # 短片仍然點得到
     assert "?cut=punch-S1" in response.text
 
@@ -1601,22 +1672,30 @@ def test_manifest_enables_full_and_three_long_tabs_with_pending_panels(router_cl
     board = router_client.get("/bridge/packaging/20260723-xieboran")
 
     assert board.status_code == 200
-    assert 'role="tablist"' in board.text
-    # Full + Long 1-3 + 這個 fixture 的那支短片 = 5。短片在 2026-09-14 之前完全
+    assert '<nav class="pkg-tabs" aria-label="這一集的影片">' in board.text
+    # 完整節目 + 長精華 1-3 + 這個 fixture 的那支短片 = 5。短片在 2026-09-14 之前完全
     # 沒有 tab，而 tab 一開頁面就只渲染選中的那支——等於短片整個點不到。
-    assert board.text.count('class="pkg-tab" role="tab"') == 5
-    assert ">Full<" in board.text
-    assert ">Long 1<" in board.text
-    assert ">Long 2<" in board.text
-    assert ">Long 3<" in board.text
-    assert 'aria-selected="true"' in board.text
+    assert board.text.count('<a class="pkg-tab" ') == 5
+    for name in ("完整節目", "長精華 1", "長精華 2", "長精華 3", "短片 1"):
+        assert f">{name}<" in board.text, name
+    # 沒指定哪一支就停在第一個分頁（完整節目），而且只有它標成目前這頁
+    tabs = board.text.split('<nav class="pkg-tabs"', 1)[1].split("</nav>", 1)[0]
+    assert tabs.count('aria-current="page"') == 1
+    assert re.search(r'\?cut=full"\s+title="[^"]*" aria-current="page">完整節目<', tabs)
     assert "?cut=punch-S1" in board.text
 
     pending = router_client.get("/bridge/packaging/20260723-xieboran?cut=value-L01")
     assert pending.status_code == 200
-    assert "第一支 Long Highlight" in pending.text
-    assert "Packaging 製作中" in pending.text
-    assert "QUEUED" in pending.text
+    # 還沒做好的那支：說一句「還在做」，不畫半套的面板
+    assert (
+        '<p class="pkg-wait" id="packaging-panel">長精華 1的標題與封面還在做。</p>' in pending.text
+    )
+    assert '<article class="pkg-cut"' not in pending.text
+    # 帳本給的工作名留在分頁的 title 上，滑過去看得到
+    assert 'title="第一支 Long Highlight"' in pending.text
+    # 2026-12-21 起分頁與面板都不印機器狀態字
+    for word in ("QUEUED", "RUNNING", "READY", "Packaging 製作中"):
+        assert word not in pending.text
 
 
 @pytest.mark.parametrize(
@@ -1636,9 +1715,35 @@ def test_packaging_manifest_malformed_or_duplicate_fails_closed(router_client, v
     assert "manifest.json" in response.text
 
 
+def test_a_fourth_long_highlight_gets_its_own_tab(router_client, vault):
+    """選段不限三支（2026-12-21：手冊本來就寫「幾支都可以」），第四支不再 422。"""
+    packages_path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "packages.json"
+    packages = json.loads(packages_path.read_text(encoding="utf-8"))
+    packages["cuts"][0]["cut_id"] = "full"
+    packages_path.write_text(json.dumps(packages, ensure_ascii=False), encoding="utf-8")
+    path = _write_parallel_packaging_manifest(vault)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["cuts"]["value-L05"] = {
+        "rank": 4,
+        "title": "第四支 Long Highlight",
+        "packaging": {"status": "queued"},
+    }
+    path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+
+    board = router_client.get("/bridge/packaging/20260723-xieboran")
+
+    assert board.status_code == 200
+    assert ">長精華 4<" in board.text
+    assert "?cut=value-L05" in board.text
+
+
 def test_packaging_approval_hands_selected_title_and_thumbnail_to_publish(
     router_client, monkeypatch
 ):
+    """成品已經登錄的話，按下去就把選的標題與封面填進那一支的上傳資料。
+
+    2026-12-21 起按完不跳去發布頁，留在這一支、狀態格說「存好了」。
+    """
     import thousand_sunny.routers.packaging as pkg_module
 
     updates: list[tuple[int, dict]] = []
@@ -1665,7 +1770,7 @@ def test_packaging_approval_hands_selected_title_and_thumbnail_to_publish(
 
     assert response.status_code == 303
     assert response.headers["location"] == (
-        "/bridge/publish/20260723%20%E8%AC%9D%E4%BC%AF%E8%AE%93/punch-L1"
+        "/bridge/packaging/20260723-xieboran?cut=punch-L1&saved=1"
     )
     assert updates == [
         (
@@ -1678,7 +1783,13 @@ def test_packaging_approval_hands_selected_title_and_thumbnail_to_publish(
     ]
 
 
-def test_packaging_approval_waits_for_full_resolution_release(router_client, monkeypatch):
+def test_packaging_approval_without_a_release_only_records_the_choice(router_client, monkeypatch):
+    """成品還沒輸出時按下去：只記錄，**不**開 Resolve 輸出（2026-12-21 起）。
+
+    舊行為是順手開輸出並帶 `release_pending=1` 回來輪詢。那天驗收站拿舊資料庫，
+    以為完整版還沒輸出，一按就把 G 槽上的完整版蓋掉。輸出完由 `finish_export`
+    把已選的標題封面接上（見 test_finished_export_applies_the_approved_packaging）。
+    """
     import thousand_sunny.routers.packaging as pkg_module
 
     monkeypatch.setattr(pkg_module, "get_release", lambda episode, cut_id: None)
@@ -1687,8 +1798,8 @@ def test_packaging_approval_waits_for_full_resolution_release(router_client, mon
         pkg_module,
         "_ensure_publish_prep",
         lambda episode, cut_id: starts.append((episode, cut_id)),
-        raising=False,
     )
+    monkeypatch.setattr(pkg_module, "_release_from_receipt", lambda episode, cut_id: None)
     response = router_client.post(
         "/bridge/packaging/20260723-xieboran/approve",
         data={"cut_id": "punch-L1", "decision": "approve", "primary_package": "1"},
@@ -1697,51 +1808,147 @@ def test_packaging_approval_waits_for_full_resolution_release(router_client, mon
 
     assert response.status_code == 303
     assert response.headers["location"] == (
-        "/bridge/packaging/20260723-xieboran?cut=punch-L1&release_pending=1"
+        "/bridge/packaging/20260723-xieboran?cut=punch-L1&saved=1"
     )
-    assert starts == [("20260723 謝伯讓", "punch-L1")]
+    assert "release_pending" not in response.headers["location"]
+    assert starts == []
 
 
-def test_pending_board_polls_without_full_page_reload(router_client, monkeypatch):
-    import thousand_sunny.routers.packaging as pkg_module
+def test_old_release_pending_links_no_longer_poll(router_client, monkeypatch):
+    """舊網址帶 `release_pending=1` 打開：沒有橫幅、沒有輪詢，就是一般的頁面。
 
-    monkeypatch.setattr(pkg_module, "get_release", lambda episode, cut_id: None)
-    response = router_client.get(
-        "/bridge/packaging/20260723-xieboran?cut=punch-L1&release_pending=1"
-    )
-
-    assert response.status_code == 200
-    assert "window.location.reload()" not in response.text
-    assert "fetch(window.location.href" in response.text
-
-
-def test_a_failed_export_says_so_instead_of_claiming_it_is_still_running(
-    router_client, monkeypatch
-):
-    """`release_pending` 是網址參數不是狀態，失敗之後橫幅會一直掛著、每 5 秒 poll 一次。
-
-    修修 2026-09-18 實際踩到：child 早就 exit 1 了，畫面還在說「正在由 Resolve
-    匯出全解析成品」。看起來跟還在跑一模一樣。
+    以前這個參數會讓頁面每幾秒 fetch 自己一次等輸出完成。2026-12-21 起打開這頁
+    只讀，唯一的自動重讀是描述草稿正在寫的時候（而且只在那個狀態下才會啟動）。
     """
     import thousand_sunny.routers.packaging as pkg_module
 
     monkeypatch.setattr(pkg_module, "get_release", lambda episode, cut_id: None)
-    monkeypatch.setattr(
-        pkg_module,
-        "_failed_publish_prep",
-        lambda episode, cut_id: "background child exited (1)",
-    )
-
     response = router_client.get(
         "/bridge/packaging/20260723-xieboran?cut=punch-L1&release_pending=1"
     )
 
     assert response.status_code == 200
-    assert "Resolve 匯出失敗，沒有在跑。" in response.text
-    assert "background child exited (1)" in response.text
-    # 說完失敗就不要再輪詢——輪詢本身就是「還在跑」的訊號
-    assert "正在由 Resolve 匯出全解析成品" not in response.text
     assert "fetch(window.location.href" not in response.text
+    assert "正在由 Resolve 匯出全解析成品" not in response.text
+    # 重讀只掛在「描述正在寫」底下；這一支沒有在寫，所以那個標記不在頁面上
+    assert response.text.count("window.location.reload()") == 1
+    assert 'if (document.querySelector("[data-desc-generating]"))' in response.text
+    assert 'class="pkg-desc-state" data-desc-generating' not in response.text
+
+
+def _write_publish_prep_receipt(episodes_root: Path, payload: dict) -> None:
+    exports = episodes_root / "20260723 謝伯讓" / "highlights" / "exports"
+    exports.mkdir(parents=True, exist_ok=True)
+    (exports / ".publish_prep_punch-L1.json").write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def test_a_failed_export_says_so_instead_of_claiming_it_is_still_running(
+    router_client, monkeypatch, tmp_path
+):
+    """輸出失敗就說失敗，附上原因；不要說「還在跑」，也不要輪詢。
+
+    修修 2026-09-18 實際踩到：child 早就 exit 1 了，畫面還在說「正在由 Resolve
+    匯出全解析成品」。看起來跟還在跑一模一樣。2026-12-21 起狀態行直接讀輸出收據。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.background_job import new_job
+
+    episodes = tmp_path / "episodes"
+    _write_publish_prep_receipt(
+        episodes,
+        {
+            **new_job(
+                status="failed",
+                timeout_seconds=600,
+                episode="20260723 謝伯讓",
+                cut_id="punch-L1",
+            ),
+            "error": "background child exited (1)",
+        },
+    )
+    monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(episodes))
+    monkeypatch.setattr(pkg_module, "get_release", lambda episode, cut_id: None)
+
+    response = router_client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1")
+
+    assert response.status_code == 200
+    status = response.text.split('<p class="pkg-export pkg-export--failed" role="status">', 1)[1]
+    status = status.split("</p>", 1)[0]
+    assert "<b>上次輸出失敗</b>" in status
+    assert "background child exited (1)" in status
+    # 說完失敗就不要再說「正在輸出」，也不要輪詢——輪詢本身就是「還在跑」的訊號
+    assert "正在用 Resolve 輸出" not in response.text
+    assert "fetch(window.location.href" not in response.text
+
+
+def test_export_status_line_says_none_rendering_or_ready(router_client, monkeypatch, tmp_path):
+    """狀態行的另外三態：還沒輸出／正在輸出／輸出好了。"""
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.background_job import new_job
+
+    episodes = tmp_path / "episodes"
+    (episodes / "20260723 謝伯讓").mkdir(parents=True)
+    monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(episodes))
+    release: dict[str, object] = {}
+    monkeypatch.setattr(pkg_module, "get_release", lambda episode, cut_id: release or None)
+
+    def board() -> str:
+        return router_client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1").text
+
+    assert '<p class="pkg-export pkg-export--none" role="status">' in board()
+    assert "<b>還沒輸出</b>" in board()
+
+    _write_publish_prep_receipt(
+        episodes,
+        new_job(
+            status="rendering",
+            timeout_seconds=3600,
+            episode="20260723 謝伯讓",
+            cut_id="punch-L1",
+        ),
+    )
+    assert "pkg-export--rendering" in board()
+    assert "<b>正在用 Resolve 輸出</b>" in board()
+
+    release.update(
+        {
+            "rendered_at": "2026-12-18T14:02:00+00:00",
+            "duration_sec": 3796.0,
+            "targets": [{"id": 1, "platform": "youtube", "status": "draft"}],
+        }
+    )
+    ready = board()
+    assert "pkg-export--ready" in ready
+    # 時間換成台北時間，長度換成分鐘
+    assert "<b>12/18 22:02 輸出好了</b>・63 分鐘" in ready
+
+
+def test_rendering_status_says_when_the_export_started(router_client, monkeypatch, tmp_path):
+    """「正在用 Resolve 輸出」後面要接「・HH:MM 開始」——收據上寫的是 started_at。
+
+    輸出收據由 `new_job()` 寫（`_ensure_publish_prep` 與看成片頁的
+    `_start_publish_prep` 都是），欄位叫 `started_at`，沒有 `created_at`。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.background_job import new_job
+
+    episodes = tmp_path / "episodes"
+    job = new_job(
+        status="rendering",
+        timeout_seconds=3600,
+        episode="20260723 謝伯讓",
+        cut_id="punch-L1",
+    )
+    job["started_at"] = "2026-12-18T14:02:00+00:00"
+    _write_publish_prep_receipt(episodes, job)
+    monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(episodes))
+    monkeypatch.setattr(pkg_module, "get_release", lambda episode, cut_id: None)
+
+    body = router_client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1").text
+
+    assert "<b>正在用 Resolve 輸出</b>・12/18 22:02 開始" in body
 
 
 def test_the_failure_probe_cannot_take_the_whole_board_down(router_client, monkeypatch):
@@ -1760,47 +1967,111 @@ def test_the_failure_probe_cannot_take_the_whole_board_down(router_client, monke
     )
 
     assert response.status_code == 200
-    assert "Resolve 匯出失敗" not in response.text
+    # 查不到就當「還沒輸出」，不是整頁 503
+    assert '<p class="pkg-export pkg-export--none" role="status">' in response.text
+    assert _APPROVE_BUTTON in response.text
 
 
-def test_pending_board_applies_packaging_after_render_finishes(router_client, vault, monkeypatch):
+def _write_approved(vault: Path, *, primary_package: int, title_rank: int | None = None) -> None:
+    entry = {
+        "cut_id": "punch-L1",
+        "approved": True,
+        "primary_package": primary_package,
+        "reject_note": None,
+        "decided_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if title_rank is not None:
+        entry["title_rank"] = title_rank
+    path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "approval.json"
+    path.write_text(
+        json.dumps({"episode": "20260723 謝伯讓", "approvals": [entry]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+def _forbid(monkeypatch, *names: str) -> None:
+    """把這幾支換成一碰就炸的替身——用來證明某條路**沒有**做某件事。"""
     import thousand_sunny.routers.packaging as pkg_module
 
-    approval = {
-        "episode": "20260723 謝伯讓",
-        "approvals": [
-            {
-                "cut_id": "punch-L1",
-                "approved": True,
-                "primary_package": 3,
-                "reject_note": None,
-                "decided_at": datetime.now(timezone.utc).isoformat(),
-            }
-        ],
-    }
-    path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "approval.json"
-    path.write_text(json.dumps(approval, ensure_ascii=False), encoding="utf-8")
-    updates: list[tuple[int, dict]] = []
+    def boom_for(name: str):
+        def boom(*args, **kwargs):
+            raise AssertionError(f"這條路不該呼叫 {name}")
+
+        return boom
+
+    for name in names:
+        monkeypatch.setattr(pkg_module, name, boom_for(name))
+
+
+def test_opening_the_board_with_old_pending_params_changes_nothing(
+    router_client, vault, monkeypatch
+):
+    """打開這頁只讀：舊網址的 `release_pending`／`description_pending` 一律忽略。
+
+    舊行為：帶 `release_pending=1` 打開，會去登錄 release、把核准的標題封面寫進
+    上傳資料、叫 Claude 寫描述，然後轉去發布頁。2026-12-21 起這些只在按下按鈕
+    （approve）或輸出完成（`finish_export`）時發生——打開一頁不該改任何東西。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+
+    _write_approved(vault, primary_package=3)
     monkeypatch.setattr(
         pkg_module,
         "get_release",
         lambda episode, cut_id: {"targets": [{"id": 88, "platform": "youtube", "status": "draft"}]},
     )
+    _forbid(
+        monkeypatch,
+        "_release_from_receipt",
+        "_ensure_description_handoff",
+        "_start_description_draft",
+        "_apply_packaging_to_release",
+        "_ensure_publish_prep",
+        "update_target",
+        "register_release",
+    )
+
+    for query in (
+        "release_pending=1",
+        "description_pending=1",
+        "release_pending=1&description_pending=1",
+    ):
+        response = router_client.get(
+            f"/bridge/packaging/20260723-xieboran?cut=punch-L1&{query}",
+            follow_redirects=False,
+        )
+        assert response.status_code == 200, query
+        assert "/bridge/publish/" not in response.headers.get("location", "")
+        assert _decided_status(response.text) == "已選"
+
+
+def test_finished_export_applies_the_approved_packaging(vault, monkeypatch):
+    """輸出完成後由 `finish_export` 接手：登錄、套上已核准的標題封面、開始寫描述。
+
+    這原本是「帶 release_pending 打開頁面」順手做的事；2026-12-21 起改由輸出那支
+    背景程式結束時呼叫（看成片頁的「用 Resolve 輸出」、工作台的完整版輸出）。
+    """
+    monkeypatch.setenv("VAULT_PATH", str(vault))
+    import thousand_sunny.routers.packaging as pkg_module
+
+    _write_approved(vault, primary_package=3)
+    release = {"targets": [{"id": 88, "platform": "youtube", "status": "draft"}]}
+    monkeypatch.setattr(pkg_module, "_release_from_receipt", lambda episode, cut_id: release)
+    updates: list[tuple[int, dict]] = []
     monkeypatch.setattr(
         pkg_module,
         "update_target",
         lambda target_id, **fields: updates.append((target_id, fields)),
     )
-
-    response = router_client.get(
-        "/bridge/packaging/20260723-xieboran?cut=punch-L1&release_pending=1",
-        follow_redirects=False,
+    handoffs: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        pkg_module,
+        "_ensure_description_handoff",
+        lambda episode, cut_id, rel: handoffs.append((episode, cut_id)) or "generating",
     )
 
-    assert response.status_code == 303
-    assert response.headers["location"] == (
-        "/bridge/publish/20260723%20%E8%AC%9D%E4%BC%AF%E8%AE%93/punch-L1"
-    )
+    pkg_module.finish_export("20260723 謝伯讓", "punch-L1")
+
     assert updates == [
         (
             88,
@@ -1810,6 +2081,26 @@ def test_pending_board_applies_packaging_after_render_finishes(router_client, va
             },
         )
     ]
+    assert handoffs == [("20260723 謝伯讓", "punch-L1")]
+
+
+def test_finished_export_waits_for_an_approval(vault, monkeypatch):
+    """還沒選標題封面就輸出完：只登錄，不填標題、不寫描述（描述要等標題定了）。"""
+    monkeypatch.setenv("VAULT_PATH", str(vault))
+    import thousand_sunny.routers.packaging as pkg_module
+
+    release = {"targets": [{"id": 88, "platform": "youtube", "status": "draft"}]}
+    registered: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        pkg_module,
+        "_release_from_receipt",
+        lambda episode, cut_id: registered.append((episode, cut_id)) or release,
+    )
+    _forbid(monkeypatch, "update_target", "_ensure_description_handoff")
+
+    pkg_module.finish_export("20260723 謝伯讓", "punch-L1")
+
+    assert registered == [("20260723 謝伯讓", "punch-L1")]
 
 
 def test_render_receipt_is_registered_by_web_runtime(monkeypatch, tmp_path):
@@ -1906,13 +2197,13 @@ def test_full_episode_does_not_require_long_highlight_composition_receipt(
     payload = json.loads(packages_path.read_text(encoding="utf-8"))
     payload["cuts"][0]["cut_id"] = "full"
     packages_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    # 完整版的核准要先問「封存了沒」（沒封存就沒有可 render 的 timeline），所以這裡
-    # 得給一份 Editorial Master receipt。原本沒給也會過，是因為沒設
-    # PODCAST_EPISODES_ROOT 時 `.env` 的 `G:/Footages` 會生效、測試讀到真實硬碟。
-    _seal_editorial_master(tmp_path / "20260723 謝伯讓")
+    # 2026-12-21 起核准只記錄決定、不輸出影片，所以也不再先問「封存了沒」——那一關
+    # 移到真正要輸出的地方。這裡刻意**不**封存，並讓 `_require_editorial_master`
+    # 一碰就炸：完整版沒封存也選得了標題封面。PODCAST_EPISODES_ROOT 指向空的暫存
+    # 目錄，免得 `.env` 的 `G:/Footages` 生效、測試讀到真實硬碟。
     monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(tmp_path))
     monkeypatch.setattr(pkg_module, "_release_from_receipt", lambda episode, cut_id: None)
-    monkeypatch.setattr(pkg_module, "_ensure_publish_prep", lambda episode, cut_id: None)
+    _forbid(monkeypatch, "_require_editorial_master")
 
     board = router_client.get("/bridge/packaging/20260723-xieboran")
     assert board.status_code == 200
@@ -1921,7 +2212,13 @@ def test_full_episode_does_not_require_long_highlight_composition_receipt(
     assert "COMPOSITION GATE NOT APPLICABLE" not in board.text
     assert "版面已驗證" not in board.text
     assert "版面有疑慮" not in board.text
-    assert "Approve" in board.text
+    covers = _cover_labels(board.text)
+    assert all('data-composition-verified="true"' in label for label in covers.values())
+    assert 'data-composition-required="false"' in board.text
+    assert (
+        '<button class="sho-btn" type="submit" form="pkg-approve-full">用這組標題和封面</button>'
+        in board.text
+    )
     assert "COMPOSITION BLOCKED：中央主圖或保護區尚未通過驗證。" not in board.text
 
     response = router_client.post(
@@ -1994,25 +2291,6 @@ def test_human_can_override_missing_center_visual_asset_warning(router_client, v
     assert response.status_code == 303
 
 
-def test_valid_long_composition_can_be_approved(router_client, monkeypatch):
-    import thousand_sunny.routers.packaging as pkg_module
-
-    monkeypatch.setattr(
-        pkg_module,
-        "get_release",
-        lambda episode, cut_id: {"targets": [{"id": 42, "platform": "youtube", "status": "draft"}]},
-    )
-    monkeypatch.setattr(pkg_module, "update_target", lambda target_id, **fields: None)
-
-    response = router_client.post(
-        "/bridge/packaging/20260723-xieboran/approve",
-        data={"cut_id": "punch-L1", "decision": "approve", "primary_package": "2"},
-        follow_redirects=False,
-    )
-
-    assert response.status_code == 303
-
-
 def test_short_approval_does_not_require_composition_receipt(router_client, monkeypatch):
     import thousand_sunny.routers.packaging as pkg_module
 
@@ -2062,13 +2340,43 @@ def test_packaging_approval_starts_missing_description_draft(router_client, monk
     )
 
     assert response.status_code == 303
-    assert "description_pending=1" in response.headers["location"]
+    # 2026-12-21 起不再帶 description_pending 回來輪詢；回到這一支，描述區自己說「正在寫」
+    assert response.headers["location"] == (
+        "/bridge/packaging/20260723-xieboran?cut=punch-L1&saved=1"
+    )
     assert started == [("20260723 謝伯讓", "punch-L1", 42)]
 
 
+def _release_target_with(*, description: str = "", error: str | None = None):
+    return lambda episode, cut_id: {
+        "targets": [
+            {
+                "id": 42,
+                "platform": "youtube",
+                "status": "draft",
+                "description": description,
+                "error": error,
+            }
+        ]
+    }
+
+
+_DRAFT_BUTTON = '<button class="sho-btn sho-btn--ghost" type="submit" form="desc-draft-punch-L1">寫描述草稿</button>'
+
+
+def _desc_section(body: str) -> str:
+    return body.split('id="desc-edit-punch-L1"', 1)[1].split("</section>", 1)[0]
+
+
 def test_description_interruption_is_visible_and_retryable(client, monkeypatch):
+    """描述草稿中斷了：不再說「正在寫」，並給一顆「寫描述草稿」重來。
+
+    2026-12-21 新版描述區只有一句短狀態＋按鈕，不再印中斷原因的橫幅——要守的是
+    「中斷之後不會假裝還在寫、也不會卡住」，而且按下去真的會重開一次。
+    """
     import thousand_sunny.routers.packaging as pkg_module
 
+    _stub_publish_prep(monkeypatch)
     client.post(
         "/bridge/packaging/20260723-xieboran/approve",
         data={"cut_id": "punch-L1", "decision": "approve", "primary_package": "1"},
@@ -2077,110 +2385,98 @@ def test_description_interruption_is_visible_and_retryable(client, monkeypatch):
     monkeypatch.setattr(
         pkg_module,
         "get_release",
-        lambda episode, cut_id: {
-            "targets": [
-                {
-                    "id": 42,
-                    "platform": "youtube",
-                    "status": "draft",
-                    "description": "",
-                    "error": "DESCRIPTION_DRAFT_INTERRUPTED: RuntimeError: subscription unavailable",
-                }
-            ]
-        },
+        _release_target_with(
+            error="DESCRIPTION_DRAFT_INTERRUPTED: RuntimeError: subscription unavailable"
+        ),
     )
 
-    response = client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1&description_pending=1")
+    response = client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1")
 
     assert response.status_code == 200
-    assert "DESCRIPTION INTERRUPTED" in response.text
-    assert "subscription unavailable" in response.text
-    assert "重試產生 Description" in response.text
+    section = _desc_section(response.text)
+    assert "正在寫描述草稿" not in section
+    assert "data-desc-generating" not in section  # 不會一直重讀
+    assert _DRAFT_BUTTON in section
+    assert re.search(
+        r'<form id="desc-draft-punch-L1" method="post" '
+        r'action="/bridge/packaging/20260723-xieboran/description/retry" hidden>\s*'
+        r'<input type="hidden" name="cut_id" value="punch-L1">',
+        response.text,
+    )
+
+    started: list[tuple[str, str, int]] = []
+    monkeypatch.setattr(
+        pkg_module,
+        "_start_description_draft",
+        lambda episode, cut_id, target_id: started.append((episode, cut_id, target_id)),
+    )
+    retry = client.post(
+        "/bridge/packaging/20260723-xieboran/description/retry",
+        data={"cut_id": "punch-L1"},
+        follow_redirects=False,
+    )
+    assert retry.status_code == 303
+    assert retry.headers["location"] == (
+        "/bridge/packaging/20260723-xieboran?cut=punch-L1#desc-edit-punch-L1"
+    )
+    assert started == [("20260723 謝伯讓", "punch-L1", 42)]
 
 
 def test_description_generation_status_is_visible(client, monkeypatch, tmp_path):
+    """描述正在寫：描述區說「正在寫描述草稿」，頁面 5 秒後自己重讀一次。
+
+    2026-12-21 起不再有 pollDescription 與計秒器；重讀只在這個狀態下啟動，而且
+    這時候不給「寫描述草稿」——同一支不該同時開兩份草稿。
+    """
     import thousand_sunny.routers.packaging as pkg_module
     from shared.background_job import atomic_job_write, new_job
 
     monkeypatch.setenv("NAKAMA_DATA_DIR", str(tmp_path / "data"))
-
+    atomic_job_write(
+        pkg_module._description_job_path("20260723 謝伯讓", "punch-L1"),
+        new_job(status="generating", timeout_seconds=600),
+    )
+    _stub_publish_prep(monkeypatch)
     client.post(
         "/bridge/packaging/20260723-xieboran/approve",
         data={"cut_id": "punch-L1", "decision": "approve", "primary_package": "1"},
         follow_redirects=False,
     )
     monkeypatch.setattr(
-        pkg_module,
-        "get_release",
-        lambda episode, cut_id: {
-            "targets": [
-                {
-                    "id": 42,
-                    "platform": "youtube",
-                    "status": "draft",
-                    "description": "",
-                    "error": "DESCRIPTION_DRAFT_GENERATING",
-                }
-            ]
-        },
-    )
-    job_path = pkg_module._description_job_path("20260723 謝伯讓", "punch-L1")
-    atomic_job_write(
-        job_path,
-        new_job(
-            status="generating",
-            timeout_seconds=900,
-            episode="20260723 謝伯讓",
-            cut_id="punch-L1",
-            target_id=42,
-        ),
+        pkg_module, "get_release", _release_target_with(error="DESCRIPTION_DRAFT_GENERATING")
     )
 
-    response = client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1&description_pending=1")
+    response = client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1")
 
     assert response.status_code == 200
-    assert "正在產生 Description 草稿" in response.text
-    assert "pollDescription" in response.text
-    # 等待要有刻度。頁面每 3 秒 poll 但只在完成時重載，所以橫幅那行字自己不會動——
-    # 沒有這兩個 data 屬性，前端的計秒器就沒有起算點，正常跑兩分鐘會長得跟掛掉一樣。
-    assert 'data-limit-sec="900"' in response.text
-    assert "data-started-at=" in response.text
-    # 釘元素，不要釘 "description-elapsed"——同名的 CSS 規則永遠在頁面裡，那樣斷言恆真。
-    assert 'id="description-elapsed"' in response.text
+    section = _desc_section(response.text)
+    assert '<span class="pkg-desc-state" data-desc-generating>正在寫描述草稿</span>' in section
+    assert _DRAFT_BUTTON not in section
+    assert 'if (document.querySelector("[data-desc-generating]"))' in response.text
+    assert "window.setTimeout(() => window.location.reload(), 5000);" in response.text
+    assert "pollDescription" not in response.text
 
 
 def test_the_banner_says_no_number_at_all_when_the_receipt_cannot_be_read(
     client, monkeypatch, tmp_path
 ):
-    """收據的時間讀不出來時，橫幅照常出現，但**不准掰一個秒數**。
+    """收據的時間讀不出來時，「正在寫」照常出現，但**不准掰一個秒數**。
 
     「還要多久」一旦不準，比不說更糟——修修會照著那個數字決定要不要再等。
+    2026-12-21 新版乾脆不顯示秒數；這條守的是收據壞了頁面照樣開、也不冒出數字。
     """
-    import json
-
     import thousand_sunny.routers.packaging as pkg_module
     from shared.background_job import new_job
 
     monkeypatch.setenv("NAKAMA_DATA_DIR", str(tmp_path / "data"))
+    _stub_publish_prep(monkeypatch)
     client.post(
         "/bridge/packaging/20260723-xieboran/approve",
         data={"cut_id": "punch-L1", "decision": "approve", "primary_package": "1"},
         follow_redirects=False,
     )
     monkeypatch.setattr(
-        pkg_module,
-        "get_release",
-        lambda episode, cut_id: {
-            "targets": [
-                {
-                    "id": 42,
-                    "platform": "youtube",
-                    "status": "draft",
-                    "description": "",
-                    "error": "DESCRIPTION_DRAFT_GENERATING",
-                }
-            ]
-        },
+        pkg_module, "get_release", _release_target_with(error="DESCRIPTION_DRAFT_GENERATING")
     )
     job_path = pkg_module._description_job_path("20260723 謝伯讓", "punch-L1")
     job = new_job(
@@ -2195,12 +2491,15 @@ def test_the_banner_says_no_number_at_all_when_the_receipt_cannot_be_read(
     job_path.parent.mkdir(parents=True, exist_ok=True)
     job_path.write_text(json.dumps(job), encoding="utf-8")
 
-    response = client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1&description_pending=1")
+    response = client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1")
 
     assert response.status_code == 200
-    assert "正在產生 Description 草稿" in response.text
+    section = _desc_section(response.text)
+    # 狀態就是這一句，後面不接任何秒數
+    assert "data-desc-generating>正在寫描述草稿</span>" in section
     assert 'id="description-elapsed"' not in response.text
     assert "data-started-at=" not in response.text
+    assert "data-limit-sec=" not in response.text
 
 
 _PROVENANCE = {
@@ -2767,27 +3066,40 @@ def test_tabs_appear_without_a_resume_ledger(router_client, vault):
     board = router_client.get("/bridge/packaging/20260723-xieboran")
 
     assert board.status_code == 200
-    assert 'role="tablist"' in board.text
-    assert ">Long 1<" in board.text
+    assert '<nav class="pkg-tabs" aria-label="這一集的影片">' in board.text
+    assert ">長精華 1<" in board.text
+    assert ">短片 1<" in board.text
 
 
 def test_ledger_free_tabs_are_ready_not_guessed(router_client, vault):
     """退回 packages.json 時每個 tab 都是 ready——那是既成事實，不是猜的。
 
     原本的 docstring 寫 "without inventing ready assets"；這條守住那句話在
-    fallback 之後仍然成立：只有真的在 packages.json 裡的 cut 才會長出 tab。
+    fallback 之後仍然成立：只有真的在 packages.json 裡的 cut 才會長出 tab，
+    而且每一個點進去都是能挑的面板，沒有「還在做」。2026-12-21 起分頁上不再印
+    READY 這類狀態字，所以「是 ready」直接看資料、看點進去的面板。
     """
-    assert not (
-        vault / "Attachments" / "packaging" / "20260723-xieboran" / "manifest.json"
-    ).is_file()
+    from shared.schemas.packaging import parse_packages
+    from thousand_sunny.routers.packaging import _load_cut_tabs
+
+    ep = vault / "Attachments" / "packaging" / "20260723-xieboran"
+    assert not (ep / "manifest.json").is_file()
+
+    tabs = _load_cut_tabs(ep, parse_packages(ep / "packages.json"))
+    assert [(tab["cut_id"], tab["status"]) for tab in tabs] == [
+        ("punch-L1", "ready"),
+        ("punch-S1", "ready"),
+    ]
 
     board = router_client.get("/bridge/packaging/20260723-xieboran")
-
     assert board.status_code == 200
-    # 只看 tab 上的狀態標記；頁面 JS 裡有一份狀態字典也含這些字眼。
-    assert 'pkg-tab-status">QUEUED<' not in board.text
-    assert 'pkg-tab-status">RUNNING<' not in board.text
-    assert 'pkg-tab-status">READY<' in board.text
+    assert board.text.count('<a class="pkg-tab" ') == 2
+    for word in ("QUEUED", "RUNNING", "READY"):
+        assert word not in board.text
+    for cut_id in ("punch-L1", "punch-S1"):
+        panel = router_client.get(f"/bridge/packaging/20260723-xieboran?cut={cut_id}")
+        assert '<p class="pkg-wait"' not in panel.text, cut_id
+        assert f'<article class="pkg-cut" id="packaging-panel" aria-label="{cut_id}">' in panel.text
 
 
 def test_render_timeout_is_explained_not_dumped(client, vault, monkeypatch):
@@ -2851,10 +3163,22 @@ def test_board_does_not_show_machine_identifiers(client):
     assert "等待查詢" not in body
     # 把網址當標題印
     assert "/bridge/packaging/20260723-xieboran · package 裁決" not in body
+    # 也沒有麵包屑把路徑再念一次（回這一集在左上角的集數列）
+    assert 'class="nk-breadcrumb"' not in body
+    assert "PACKAGING · GATE" not in body
+    # archetype／pairing 只收在封面的 title 屬性裡（追查時滑過去看得到），不在畫面上
+    visible = re.sub(r'\stitle="[^"]*"', "", body.split("<style>", 1)[0])
+    assert "T-V8" not in visible
+    assert "JP-1" not in visible
+    assert 'title="Package #1 · archetype T-V8 · pairing JP-1"' in body
 
     # 反過來：人話要在
-    assert "封面與標題裁決" in body
-    assert "版面已驗證" in body
+    assert '<h1 class="pkg-h1">標題與封面</h1>' in body
+    # 版面驗過就不說話（只在有疑慮時才講），驗證結果留在屬性上
+    assert "版面已驗證" not in body
+    assert all(
+        'data-composition-verified="true"' in label for label in _cover_labels(body).values()
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2962,6 +3286,104 @@ def test_render_status_carries_the_same_three_state_as_the_board(
     assert rendered.json()["thumbnail_url"]
 
 
+def test_cover_url_version_follows_the_png_file_not_the_recipe(
+    client, vault_with_cutouts, monkeypatch, tmp_path
+):
+    """封面網址的 ?v= 跟著圖檔本身變，不跟著配方的時間戳。
+
+    修修 2026-12-11（20261208 張旭嵐）：存完配方，桌機 55 秒出好圖，gate 上的縮圖卻一直
+    是舊的。gate 與出圖不在同一台時，packages.json 比 PNG 先同步到——頁面一看到配方檔
+    就宣布完成、抓圖一次，抓到舊圖；版本號取自 requested_at，之後不會再變，舊圖就卡住。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+
+    monkeypatch.setattr(
+        pkg_module, "_render_watcher_state_path", lambda: tmp_path / "missing-state.json"
+    )
+    assert _compose(client, package_rank="1").status_code == 303
+    requested_at = _saved_req(vault_with_cutouts)["requested_at"]
+    endpoint = "/bridge/packaging/20260723-xieboran/render-status/punch-L1/1"
+    png = vault_with_cutouts / "Attachments/packaging/20260723-xieboran/pkg-punch-L1-1.png"
+
+    # 配方檔先到：配方說出完了，這台的圖檔還是舊的那張
+    _set_saved_recipe(
+        vault_with_cutouts,
+        rendered_png="Attachments/packaging/20260723-xieboran/pkg-punch-L1-1.png",
+    )
+    board = client.get("/bridge/packaging/20260723-xieboran")
+    before = client.get(endpoint, params={"requested_at": requested_at}).json()
+    assert before["status"] == "done"
+    assert "/thumbnail/pkg-punch-L1-1.png?v=" in before["thumbnail_url"]
+    # 輪詢回的網址跟頁面上那張一模一樣 → 前端據此知道「還沒換」，不會宣稱已更新
+    assert f'src="{before["thumbnail_url"]}"' in board.text
+
+    # 圖檔晚一點才到：同一份配方，網址要變
+    png.write_bytes(png.read_bytes() + b"-rendered-again")
+    after = client.get(endpoint, params={"requested_at": requested_at}).json()
+    assert after["thumbnail_url"] != before["thumbnail_url"]
+    assert (
+        f'src="{after["thumbnail_url"]}"' in client.get("/bridge/packaging/20260723-xieboran").text
+    )
+
+
+def test_gate_only_host_admits_it_cannot_see_progress(
+    client, vault_with_cutouts, monkeypatch, tmp_path
+):
+    """這台從來沒有 watcher 回報過＝只是 gate，出圖在桌機——不准講「沒有人在出圖」。
+
+    修修 2026-12-11 存完配方對著那句話等；桌機其實 13 秒後就接手、55 秒出完。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+
+    monkeypatch.setattr(
+        pkg_module, "_render_watcher_state_path", lambda: tmp_path / "missing-state.json"
+    )
+    assert _compose(client, package_rank="1").status_code == 303
+    requested_at = _saved_req(vault_with_cutouts)["requested_at"]
+    endpoint = "/bridge/packaging/20260723-xieboran/render-status/punch-L1/1"
+
+    body = client.get(endpoint, params={"requested_at": requested_at}).json()
+
+    assert body["status"] == "queued"
+    assert body["attended"] is None
+    assert "桌機" in body["message"]
+    assert "沒有人在出圖" not in body["message"]
+
+
+def test_render_host_with_a_dead_watcher_still_warns(
+    client, vault_with_cutouts, monkeypatch, tmp_path
+):
+    """這台跑過 watcher 但它不回報了＝真的沒人在出圖，警告要留。"""
+    import thousand_sunny.routers.packaging as pkg_module
+
+    state_path = tmp_path / "render-watcher-state.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "_watchers": {
+                    "*/*/r*": {
+                        "episode_slug": None,
+                        "cut_id": None,
+                        "package_rank": None,
+                        "seen_at": "2026-01-01T00:00:00+00:00",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(pkg_module, "_render_watcher_state_path", lambda: state_path)
+    assert _compose(client, package_rank="1").status_code == 303
+    requested_at = _saved_req(vault_with_cutouts)["requested_at"]
+    endpoint = "/bridge/packaging/20260723-xieboran/render-status/punch-L1/1"
+
+    body = client.get(endpoint, params={"requested_at": requested_at}).json()
+
+    assert body["status"] == "queued"
+    assert body["attended"] is False
+    assert "沒有人在出圖" in body["message"]
+
+
 # ---------------------------------------------------------------------------
 # 橘框詞打錯不能默默消失（2026-09-14 修修：「我無法點選『橘框』這個圖層」）
 # ---------------------------------------------------------------------------
@@ -3005,7 +3427,7 @@ def test_gate_offers_no_way_to_reject(client):
     """畫面上不再有 Reject：沒有按鈕、沒有理由欄、沒有 revision 狀態。"""
     body = client.get("/bridge/packaging/20260723-xieboran").text
 
-    assert "Approve" in body
+    assert _APPROVE_BUTTON in body
     assert "Reject" not in body
     assert "REJECT NOTE" not in body
     assert 'name="reject_note"' not in body
@@ -3083,7 +3505,10 @@ def test_old_episodes_carrying_a_revision_job_still_open(client, vault):
     board = client.get("/bridge/packaging/20260723-xieboran")
 
     assert board.status_code == 200
-    assert "PENDING" in board.text
+    # 舊的退件只剩「還沒選」：狀態格空白、分頁不標「已選」、按鈕照常可以按
+    assert _decided_status(board.text) == ""
+    assert '<i class="pkg-tab-chosen">' not in board.text
+    assert _APPROVE_BUTTON in board.text
     assert "REJECTED" not in board.text
     assert "封面套錯版面了" not in board.text
 
@@ -3241,7 +3666,7 @@ def test_title_pool_survives_candidates_that_are_not_a_list(client, vault, broke
     r = client.get("/bridge/packaging/20260723-xieboran")
 
     assert r.status_code == 200
-    assert "Approve" in r.text  # 裁決動線還在
+    assert _APPROVE_BUTTON in r.text  # 裁決動線還在
     assert "沒選上但分數很高的那一條" not in r.text  # panel 那一段整段跳過
     assert "根本沒被評到的漏網之魚" in r.text  # tier2 照常
 
@@ -3309,7 +3734,7 @@ def test_board_survives_a_brief_whose_beats_are_not_a_list(client, vault):
     assert r.status_code == 200
     assert "談該不該把大腦外包給 AI" in r.text
     assert '<ol class="pkg-brief-beats">' not in r.text
-    assert "Approve" in r.text
+    assert _APPROVE_BUTTON in r.text
 
 
 def test_a_repeated_timeout_stops_telling_him_to_press_again():
@@ -3426,10 +3851,609 @@ def test_a_non_timeout_failure_never_gets_the_restart_advice(
 
     material = _write("FileNotFoundError: cutout.png")
     assert "素材" in material["message"]
-    assert "render_watcher.py" not in (material["error_detail"] or ""), (
+    assert "restart_thousand_sunny.ps1" not in (material["error_detail"] or ""), (
         "素材找不到卻叫人重啟 watcher——連號不該蓋過這一次失敗的真正原因"
     )
 
     timed_out = _write("subprocess.TimeoutExpired: Command '[...]' timed out after 600 seconds")
     assert "再按一次不會過" in timed_out["message"]
-    assert "scripts/render_watcher.py" in timed_out["error_detail"]
+    # 2026-12-04：改指向重啟腳本——只停 watcher 再手動重起，容易多開一份搶同一份工作。
+    assert r"scripts\restart_thousand_sunny.ps1" in timed_out["error_detail"]
+
+
+def _recipe_picking_title(rank: int, package: dict) -> dict:
+    return {
+        "title_rank": rank,
+        "host_cutout": package["host_cutout"],
+        "guest_cutout": package["guest_cutout"],
+        "big_text": ["對齊靈魂才能", "順流致富"],
+        "highlight_text": "順流致富",
+        "requested_at": "2026-12-04T10:37:32+00:00",
+    }
+
+
+def test_package_card_and_upload_title_follow_the_recipe_title(client, vault, monkeypatch):
+    """封面 1 的配方選了標題 #3：預選的標題與上架標題都要是 #3，不是 package 編號同號的 #1。
+
+    修修 2026-12-04（20261128 毛巾）：在封面 1 存配方選了第 4 條標題，卡片底下仍顯示第 1 條，
+    Approve 也會把第 1 條寫進上架資料。2026-12-21 起封面卡只有圖、標題另成一列可挑，
+    所以「跟著配方」落在標題列表預先勾的那一條；封面卡上不再印任何標題字。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.schemas.packaging import PackagesFileV1
+
+    path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "packages.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    cut = payload["cuts"][0]
+    package = next(p for p in cut["packages"] if p["title_rank"] == 1)
+    package["render_recipe"] = _recipe_picking_title(3, package)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    title_3 = next(t["text"] for t in cut["titles"] if t["rank"] == 3)
+    title_1 = next(t["text"] for t in cut["titles"] if t["rank"] == 1)
+
+    board = client.get(f"/bridge/packaging/20260723-xieboran?cut={cut['cut_id']}")
+    assert board.status_code == 200
+    assert _checked_radios(board.text, "title_rank") == ["3"]
+    assert _checked_radios(board.text, "primary_package") == ["1"]
+    card = _cover_labels(board.text)["1"]
+    assert title_3 not in card and title_1 not in card
+
+    written = {}
+    monkeypatch.setattr(pkg_module, "update_target", lambda tid, **f: written.update(f))
+    release = {"targets": [{"id": 7, "platform": "youtube", "status": "draft"}]}
+    pkg_module._apply_packaging_to_release(
+        PackagesFileV1.model_validate(payload), cut["cut_id"], 1, release
+    )
+    assert written["title"] == title_3
+    assert written["thumbnail_path"] == package["thumbnail_png"]
+
+
+def test_upload_title_falls_back_to_package_rank_without_recipe(monkeypatch, vault):
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.schemas.packaging import PackagesFileV1
+
+    path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "packages.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    cut = payload["cuts"][0]
+    for p in cut["packages"]:
+        p["render_recipe"] = None
+    written = {}
+    monkeypatch.setattr(pkg_module, "update_target", lambda tid, **f: written.update(f))
+    release = {"targets": [{"id": 7, "platform": "youtube", "status": "draft"}]}
+    pkg_module._apply_packaging_to_release(
+        PackagesFileV1.model_validate(payload), cut["cut_id"], 2, release
+    )
+    assert written["title"] == next(t["text"] for t in cut["titles"] if t["rank"] == 2)
+
+
+def test_upload_title_follows_an_explicit_title_rank(monkeypatch, vault):
+    """2026-12-21 起標題與封面分開挑：明講用第幾條，就壓過封面配方裡選的那條。
+
+    封面照舊是 primary_package 那一張。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.schemas.packaging import PackagesFileV1
+
+    path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "packages.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    cut = payload["cuts"][0]
+    package = next(p for p in cut["packages"] if p["title_rank"] == 1)
+    package["render_recipe"] = _recipe_picking_title(3, package)
+    written = {}
+    monkeypatch.setattr(pkg_module, "update_target", lambda tid, **f: written.update(f))
+    release = {"targets": [{"id": 7, "platform": "youtube", "status": "draft"}]}
+
+    pkg_module._apply_packaging_to_release(
+        PackagesFileV1.model_validate(payload), cut["cut_id"], 1, release, title_rank=5
+    )
+
+    assert written == {"title": "標題 rank 5", "thumbnail_path": package["thumbnail_png"]}
+
+
+def _approval_entry(vault: Path, cut_id: str = "punch-L1") -> dict:
+    saved = json.loads(
+        (vault / "Attachments" / "packaging" / "20260723-xieboran" / "approval.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    return next(a for a in saved["approvals"] if a["cut_id"] == cut_id)
+
+
+def _titles_form(**overrides: str) -> dict:
+    """頁面上五格標題原封不動送出（每次按鈕都會帶著它們），再蓋上這次改的。"""
+    data = {f"title_text_{rank}": f"標題 rank {rank}" for rank in range(1, 6)}
+    data.update(overrides)
+    return data
+
+
+def test_approve_records_title_rank_and_saves_edited_titles(client, vault, monkeypatch):
+    """一次按鈕：記下用第幾條標題、用哪張封面，並把列表上改過的字存回 packages.json。
+
+    改字跟 `/title` 同一套規則：第一次改把原句留在 original_text、蓋 edited_at；
+    沒改的那幾條不碰；前後空白去掉。
+    """
+    _stub_publish_prep(monkeypatch)
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={
+            "cut_id": "punch-L1",
+            "primary_package": "2",
+            "title_rank": "3",
+            **_titles_form(title_text_3="改過的第三條", title_text_5="  第五條新字  "),
+        },
+        follow_redirects=False,
+    )
+
+    assert r.status_code == 303
+    assert r.headers["location"] == "/bridge/packaging/20260723-xieboran?cut=punch-L1&saved=1"
+    entry = _approval_entry(vault)
+    assert entry["approved"] is True
+    assert entry["primary_package"] == 2
+    assert entry["title_rank"] == 3
+
+    titles = {t["rank"]: t for t in _packages(vault)["cuts"][0]["titles"]}
+    assert titles[3]["text"] == "改過的第三條"
+    assert titles[3]["original_text"] == "標題 rank 3"
+    assert titles[3]["edited_at"]
+    assert titles[5]["text"] == "第五條新字"
+    assert titles[5]["original_text"] == "標題 rank 5"
+    for rank in (1, 2, 4):
+        assert titles[rank]["text"] == f"標題 rank {rank}"
+        assert not titles[rank].get("original_text")
+
+    # 重整後：勾著第 3 條與封面 2，改過的那條標「改過」並把原句收在 title 裡
+    board = client.get(r.headers["location"]).text
+    assert _checked_radios(board, "title_rank") == ["3"]
+    assert _checked_radios(board, "primary_package") == ["2"]
+    assert '<span class="pkg-title-orig" title="原句：標題 rank 3">改過</span>' in board
+    assert _decided_status(board) == "存好了"
+
+    # 再改一次同一條：原句仍是最初那句
+    client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={
+            "cut_id": "punch-L1",
+            "primary_package": "2",
+            "title_rank": "3",
+            **_titles_form(title_text_3="第二次改", title_text_5="第五條新字"),
+        },
+        follow_redirects=False,
+    )
+    titles = {t["rank"]: t for t in _packages(vault)["cuts"][0]["titles"]}
+    assert titles[3]["text"] == "第二次改"
+    assert titles[3]["original_text"] == "標題 rank 3"
+
+
+def test_approve_refuses_an_emptied_title_without_writing_anything(client, vault, monkeypatch):
+    """把某一條清空再按：400，標題與核准都不落盤（跟 `/title` 的空字串 400 一致）。"""
+    _stub_publish_prep(monkeypatch)
+    before = _packages(vault)
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={
+            "cut_id": "punch-L1",
+            "primary_package": "1",
+            "title_rank": "1",
+            **_titles_form(title_text_2="   ", title_text_3="這條改了"),
+        },
+        follow_redirects=False,
+    )
+
+    assert r.status_code == 400
+    assert _packages(vault) == before
+    assert not (
+        vault / "Attachments" / "packaging" / "20260723-xieboran" / "approval.json"
+    ).exists()
+
+
+def test_approve_refuses_a_title_rank_that_does_not_exist(client, vault, monkeypatch):
+    """短片只有一條標題：指名第 2 條是 409，不會記下一個不存在的上架標題。"""
+    _stub_publish_prep(monkeypatch)
+
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={"cut_id": "punch-S1", "primary_package": "1", "title_rank": "2"},
+        follow_redirects=False,
+    )
+
+    assert r.status_code == 409
+    assert not (
+        vault / "Attachments" / "packaging" / "20260723-xieboran" / "approval.json"
+    ).exists()
+
+
+def test_short_approve_saves_its_one_title(client, vault, monkeypatch):
+    """短片的「用這個標題」：送 title_text_1／title_rank=1／primary_package=1。"""
+    _stub_publish_prep(monkeypatch)
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={
+            "cut_id": "punch-S1",
+            "primary_package": "1",
+            "title_rank": "1",
+            "title_text_1": "手機把你的腦腐掉了",
+        },
+        follow_redirects=False,
+    )
+
+    assert r.status_code == 303
+    assert r.headers["location"] == "/bridge/packaging/20260723-xieboran?cut=punch-S1&saved=1"
+    short = next(c for c in _packages(vault)["cuts"] if c["cut_id"] == "punch-S1")
+    assert short["titles"][0]["text"] == "手機把你的腦腐掉了"
+    assert short["titles"][0]["original_text"] == "標題 rank 1"
+    assert _approval_entry(vault, "punch-S1")["title_rank"] == 1
+
+
+def test_approve_never_starts_an_export_even_without_a_release(router_client, vault, monkeypatch):
+    """沒有 release、也沒有收據：按下去只寫 approval.json，絕不開 Resolve 輸出。
+
+    2026-12-21 驗收站拿舊資料庫，以為完整版還沒輸出，一按就把 G 槽上的完整版蓋掉。
+    完整版也不再先問「封存了沒」——那一關跟輸出一起搬走了。
+    """
+    import thousand_sunny.routers.packaging as pkg_module
+
+    monkeypatch.delenv("PODCAST_EPISODES_ROOT", raising=False)
+    monkeypatch.setattr(pkg_module, "get_release", lambda episode, cut_id: None)
+    _forbid(
+        monkeypatch,
+        "_ensure_publish_prep",
+        "_require_editorial_master",
+        "_apply_packaging_to_release",
+        "_ensure_description_handoff",
+        "_start_description_draft",
+    )
+    path = vault / "Attachments" / "packaging" / "20260723-xieboran" / "packages.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["cuts"][0]["cut_id"] = "full"
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    r = router_client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={"cut_id": "full", "primary_package": "1", "title_rank": "2"},
+        follow_redirects=False,
+    )
+
+    assert r.status_code == 303
+    assert r.headers["location"] == "/bridge/packaging/20260723-xieboran?cut=full&saved=1"
+    entry = _approval_entry(vault, "full")
+    assert entry["approved"] is True
+    assert entry["title_rank"] == 2
+
+
+def test_approve_with_a_release_uses_the_chosen_title_rank(router_client, monkeypatch):
+    """成品已登錄：上傳標題用修修挑的那一條，封面用他挑的那一張，並開始寫描述。"""
+    import thousand_sunny.routers.packaging as pkg_module
+
+    release = {"targets": [{"id": 42, "platform": "youtube", "status": "draft"}]}
+    monkeypatch.setattr(pkg_module, "get_release", lambda episode, cut_id: release)
+    updates: list[tuple[int, dict]] = []
+    monkeypatch.setattr(
+        pkg_module, "update_target", lambda target_id, **f: updates.append((target_id, f))
+    )
+    handoffs: list[str] = []
+    monkeypatch.setattr(
+        pkg_module,
+        "_ensure_description_handoff",
+        lambda episode, cut_id, rel: handoffs.append(cut_id) or "generating",
+    )
+
+    r = router_client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={"cut_id": "punch-L1", "primary_package": "2", "title_rank": "4"},
+        follow_redirects=False,
+    )
+
+    assert r.status_code == 303
+    assert updates == [
+        (
+            42,
+            {
+                "title": "標題 rank 4",
+                "thumbnail_path": "Attachments/packaging/20260723-xieboran/pkg-punch-L1-2.png",
+            },
+        )
+    ]
+    assert handoffs == ["punch-L1"]
+
+
+@pytest.mark.parametrize("status", ["uploading", "uploaded", "published"])
+def test_approve_after_upload_only_records(router_client, vault, monkeypatch, status):
+    """影片已經進上傳流程：只記錄決定，不改上傳資料、不重寫描述，也不擋這一下。"""
+    import thousand_sunny.routers.packaging as pkg_module
+
+    monkeypatch.setattr(
+        pkg_module,
+        "get_release",
+        lambda episode, cut_id: {"targets": [{"id": 42, "platform": "youtube", "status": status}]},
+    )
+    _forbid(monkeypatch, "update_target", "_ensure_description_handoff", "_ensure_publish_prep")
+
+    r = router_client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={"cut_id": "punch-L1", "primary_package": "1", "title_rank": "2"},
+        follow_redirects=False,
+    )
+
+    assert r.status_code == 303
+    assert r.headers["location"].endswith("&saved=1")
+    assert _approval_entry(vault)["title_rank"] == 2
+
+
+# ---------------------------------------------------------------------------
+# 描述欄（修修 2026-11-27：「我希望你能把 description 放到 packaging 的頁面裡面」）
+# ---------------------------------------------------------------------------
+
+_DESC_EP = "20260723 謝伯讓"
+
+
+def _release_with_description(text: str = "", status: str | None = None) -> int:
+    from shared.release_store import ensure_target, register_release, update_target
+
+    release_id = register_release(_DESC_EP, "punch-L1", "long", "x.mp4")
+    target_id = ensure_target(release_id)
+    fields: dict = {"description": text}
+    if status:
+        fields["status"] = status
+    update_target(target_id, **fields)
+    return target_id
+
+
+def _youtube_description() -> str:
+    from shared.release_store import get_release
+
+    release = get_release(_DESC_EP, "punch-L1")
+    return next(t for t in release["targets"] if t["platform"] == "youtube")["description"]
+
+
+def test_description_section_explains_when_nothing_is_exported_yet(client):
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    section = _desc_section(body)
+    assert '<h2 class="pkg-label" id="desc-punch-L1">描述</h2>' in section
+    assert "成品輸出之後才有地方寫描述" in section
+    # 沒地方存，就不給格子也不給按鈕
+    assert 'name="description"' not in body
+    assert "寫描述草稿" not in section
+    assert 'id="desc-draft-punch-L1"' not in body
+
+
+def test_description_section_shows_the_release_description(client):
+    _release_with_description("國中時他上課側坐\n\n00:00 節目開場")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    section = _desc_section(body)
+    assert 'name="description"' in section
+    assert "國中時他上課側坐" in section
+    assert ">儲存描述</button>" in section
+    # 已經有字：不說「還沒輸出」，也不再給「寫描述草稿」去蓋掉它
+    assert "成品輸出之後才有地方寫描述" not in section
+    assert "寫描述草稿" not in section
+
+
+def test_cover_cards_come_before_the_description(client):
+    """修修 2026-12-18（20261218 傑克飛）：封面預覽卡要在 YouTube 影片描述的上面。
+
+    描述有自己的儲存表單，HTML 表單不能巢狀，所以「用這組標題和封面」那張表單本身
+    只有 cut_id；標題 radio／標題字／封面 radio 都散在頁面上、靠 form= 掛回去，按鈕在
+    描述下面也一樣——選的標題與封面跟著送，描述不會混進去。
+    """
+    _release_with_description("國中時他上課側坐")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    titles = body.index('<ul class="pkg-titles">')
+    covers = body.index('<fieldset class="pkg-covers"')
+    desc = body.index('id="desc-edit-punch-L1"')
+    approve = body.index(_APPROVE_BUTTON)
+    assert titles < covers < desc < approve
+    form = body.split('id="pkg-approve-punch-L1"', 1)[1].split("</form>", 1)[0]
+    assert 'name="cut_id" value="punch-L1"' in form
+    assert 'name="description"' not in form
+    # 散在外面的欄位都掛回同一張表單
+    radios = re.findall(r'<input type="radio" name="(?:primary_package|title_rank)"[^>]*>', body)
+    assert len(radios) == 3 + 5
+    assert all('form="pkg-approve-punch-L1"' in tag for tag in radios)
+    for rank in range(1, 6):
+        assert f'name="title_text_{rank}" form="pkg-approve-punch-L1"' in body
+    # 描述的格子屬於描述自己的表單，不掛到 approve 上
+    textarea = re.search(r"<textarea[^>]*name=\"description\"[^>]*>", body).group(0)
+    assert "form=" not in textarea
+
+
+def test_description_save_writes_the_release_target(client):
+    _release_with_description("")
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "第一段\r\n\r\n00:00 開場\r\n"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert r.headers["location"].endswith("#desc-edit-punch-L1")
+    assert _youtube_description() == "第一段\n\n00:00 開場"
+
+
+def test_description_is_locked_once_uploaded(client):
+    _release_with_description("已上架的描述", status="uploaded")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert "描述鎖定" in body
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "偷改"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 409
+    assert _youtube_description() == "已上架的描述"
+
+
+def test_description_rejects_todo_placeholders(client):
+    _release_with_description("原本的")
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "{{TODO_LINK}}"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    assert _youtube_description() == "原本的"
+
+
+def test_description_save_without_release_is_409(client):
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/description",
+        data={"cut_id": "punch-L1", "description": "寫了也沒地方存"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 409
+
+
+def test_a_description_draft_whose_worker_is_gone_offers_to_write_again(
+    client, monkeypatch, tmp_path
+):
+    """寫草稿的背景程式不在了（沒有收據、或逾時）：不能永遠說「正在寫」、每 5 秒重讀。
+    改說上次沒寫完，給「寫描述草稿」重來。打開頁面本身不寫任何東西。"""
+    import thousand_sunny.routers.packaging as pkg_module
+
+    monkeypatch.setenv("NAKAMA_DATA_DIR", str(tmp_path / "data"))  # 沒有收據
+    _stub_publish_prep(monkeypatch)
+    client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={"cut_id": "punch-L1", "decision": "approve", "primary_package": "1"},
+        follow_redirects=False,
+    )
+    monkeypatch.setattr(
+        pkg_module, "get_release", _release_target_with(error="DESCRIPTION_DRAFT_GENERATING")
+    )
+    monkeypatch.setattr(
+        pkg_module,
+        "update_target",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("打開頁面不該寫 DB")),
+    )
+
+    response = client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1")
+
+    section = _desc_section(response.text)
+    assert "data-desc-generating" not in section
+    assert "上次的描述草稿沒有寫完" in section
+    assert _DRAFT_BUTTON in section
+
+
+def test_opening_the_page_does_not_rewrite_a_stale_export_receipt(
+    router_client, monkeypatch, tmp_path
+):
+    """receipt 寫著 rendering、但早就逾時：頁面照實說上次輸出失敗，但打開頁面不改那個檔。"""
+    import thousand_sunny.routers.packaging as pkg_module
+    from shared.background_job import new_job
+
+    episodes = tmp_path / "episodes"
+    (episodes / "20260723 謝伯讓").mkdir(parents=True)
+    monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(episodes))
+    monkeypatch.setattr(pkg_module, "get_release", lambda episode, cut_id: None)
+    job = new_job(
+        status="rendering", timeout_seconds=1, episode="20260723 謝伯讓", cut_id="punch-L1"
+    )
+    job["deadline_at"] = "2000-01-01T00:00:00+00:00"
+    _write_publish_prep_receipt(episodes, job)
+    receipt = (
+        episodes / "20260723 謝伯讓" / "highlights" / "exports" / ".publish_prep_punch-L1.json"
+    )
+    before = receipt.read_bytes()
+
+    html = router_client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1").text
+
+    assert '<p class="pkg-export pkg-export--failed" role="status">' in html
+    assert receipt.read_bytes() == before
+
+
+# ---------------------------------------------------------------------------
+# 影片上傳之後換標題封面（修修 2026-12-22：「如果我現在想要改封面的話，我是還要到
+# packaging 去改，然後 approve 嗎？」）——「用這組標題和封面」照舊只記錄；YouTube 上
+# 那支要換是另一顆鈕，按了先確認，描述、公開設定不動。
+# ---------------------------------------------------------------------------
+
+
+def _uploaded_release(**fields) -> None:
+    from shared.release_store import ensure_target, register_release, update_target
+
+    release_id = register_release(_DESC_EP, "punch-L1", "long", "x.mp4")
+    update_target(
+        ensure_target(release_id),
+        status="uploaded",
+        video_id="vid123",
+        platform_privacy_status="private",
+        title="標題 rank 1",
+        thumbnail_path="Attachments/packaging/20260723-xieboran/pkg-punch-L1-1.png",
+        **fields,
+    )
+
+
+def _choose(client, monkeypatch, package: str, title_rank: str) -> None:
+    _stub_publish_prep(monkeypatch)
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={"cut_id": "punch-L1", "primary_package": package, "title_rank": title_rank},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+
+
+def test_uploaded_cut_shows_youtube_and_studio(client, monkeypatch):
+    _uploaded_release()
+    _choose(client, monkeypatch, "1", "1")  # 跟 YouTube 上的一樣
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert "<b>已上傳・私人</b>" in body
+    assert 'href="https://studio.youtube.com/video/vid123/edit"' in body
+    assert "換到 YouTube" not in body  # 沒換就沒有這顆鈕
+
+
+def test_a_new_choice_after_upload_offers_to_push_it(client, monkeypatch):
+    _uploaded_release()
+    _choose(client, monkeypatch, "2", "3")
+    body = client.get("/bridge/packaging/20260723-xieboran").text
+    assert "YouTube 上還是原本的標題和封面" in body
+    assert 'data-open-dialog="yt-push-punch-L1"' in body
+    assert '<dialog class="pkg-dlg" id="yt-push-punch-L1"' in body
+    assert "描述和公開設定不會動" in body
+
+
+def test_push_sends_only_what_changed(client, monkeypatch):
+    import thousand_sunny.youtube_status as yts
+
+    _uploaded_release()
+    _choose(client, monkeypatch, "1", "3")  # 封面一樣、標題換了
+    sent = []
+    monkeypatch.setattr(
+        yts, "push_title_and_cover", lambda target, **kw: sent.append((target["video_id"], kw))
+    )
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/youtube",
+        data={"cut_id": "punch-L1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert len(sent) == 1
+    video_id, kw = sent[0]
+    assert video_id == "vid123"
+    assert kw["title"] == "標題 rank 3" and kw["thumbnail_ref"] is None
+
+
+def test_push_is_refused_on_the_acceptance_site(client, monkeypatch):
+    import thousand_sunny.youtube_status as yts
+
+    _uploaded_release()
+    _choose(client, monkeypatch, "2", "3")
+    monkeypatch.setenv("NAKAMA_ACCEPTANCE", "1")
+    monkeypatch.setattr(
+        yts, "push_title_and_cover", lambda *a, **k: (_ for _ in ()).throw(AssertionError)
+    )
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/youtube",
+        data={"cut_id": "punch-L1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 409
+
+
+def test_push_before_upload_is_refused(client, monkeypatch):
+    _release_with_description("x")
+    _choose(client, monkeypatch, "2", "3")
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/youtube",
+        data={"cut_id": "punch-L1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 409

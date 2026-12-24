@@ -106,8 +106,9 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\publish_reconcile.py --watch --exe
 ## 6. 收尾檢查
 
 1. 重新執行相同 exact dry-run，確認已終止的 Target 不再出現在 candidates。
-2. 開啟 Publish Calendar，確認 Target 狀態與平台證據一致。
-3. 查看 Outcome Reconciler 的 LAST RUN／LAST SUCCESS／FAILURE STREAK；不要用 Due Dispatcher
-   的 heartbeat 代替。
+2. 開啟發布排程 `/bridge/publish`（舊的 Publish Calendar 2026-12-21 拿掉了），確認各平台狀態與
+   平台證據一致。
+3. 在 `/bridge/franky` 查看 `usopp-release-outcome-reconciler` 的最後執行、最後成功、連續失敗；
+   不要用 Due Dispatcher 的 heartbeat 代替。
 4. `observation_error`、`unsafe_permalink`、`unknown`、`cas_error` 只做人工診斷；不得直接
    retry、reupload 或清除既有 video ID/checkpoint。

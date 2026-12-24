@@ -22,7 +22,9 @@ description: >
 3. episode 已完成 ADR-063 Memo Dual-Audit Release V1 的 `finalize`，
    `<episode>/subtitle-release/memo-dual-audit-v1/STAGE5-HANDOFF.json` 存在。build 會自己找到並
    驗證這份 handoff（hash／size／相對路徑互綁）；**fresh episode 不傳任何字幕 flag**
-4. ⚠️ 執行會**切換 Resolve 當前 project**——若修修正在別的 project 工作中，先問一聲
+4. 直譯器一定是 `E:\nakama\.venv-v2\Scripts\python.exe`（3.12）——3.10／3.14 會在
+   `import DaVinciResolveScript` 當下崩潰
+5. ⚠️ 執行會**切換 Resolve 當前 project**——若修修正在別的 project 工作中，先問一聲
 
 ## 執行
 
@@ -85,6 +87,25 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\build_resolve_project.py "<episode
 只換字幕軌不動其他（1.3 秒）。技術註記：Resolve media pool 依檔案路徑快取，
 所以每次匯入用 `subs/resolve_subs/transcript_rNNN.srt` 版本化複本——**這些複本
 不可刪**（media pool item 引用中）。
+
+Intro／Outro 剪進完整節目之後的字幕上軌（ST1 重建）不是這條，走 podcast-pipeline S7E 的
+`scripts/resolve_subtitle_rebuild.py`。
+
+## 字幕待確認 marker（release v2／v3）
+
+ADR-063 v2／v3 release 會把「兩份 audit 都標、兩家 ASR 都不支持 Memo」的句子列進 `review_items`。
+完整建立時自動在**主影片 media-pool clip** 上打紅色「字幕待確認 cue N」marker（note 寫 Memo、
+校對候選、Faster／Qwen 聽到什麼；v3 第一行是 `畫面字幕：…`＝畫面上實際顯示的字，Reader C 有讀法
+就多一行 `判讀：… (confidence)`）——打在 clip 上不是 timeline 上，修修剪接後 marker 跟著素材走。
+v3 裡 Reader C `high` 且有 ASR 聽到而直接換掉的句子沒有 marker。
+release 在專案建好之後才重新 finalize（或專案已在剪），只補 marker、不動 timeline：
+
+```powershell
+E:\nakama\.venv-v2\Scripts\python.exe scripts\build_resolve_project.py "<episode>" --review-markers
+```
+
+同 frame 已有 marker 就跳過（可重跑）；專案不存在會拒絕，不會建專案。`--refresh-subtitles` 在
+timeline 已手動剪過時會拒絕——那時 release 改到的句子改在 Resolve 手動修。
 
 ## 完成後回報
 

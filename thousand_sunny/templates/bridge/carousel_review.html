@@ -9,13 +9,17 @@
 <link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/shosho/carousel-review.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/comment-dm.css?v={{ asset_version }}">
 </head>
 <body class="sho bridge-page bridge-page--scroll">
 {% from "_chassis_nav.html" import chassis_nav %}
-{{ chassis_nav(nav_active='packaging') }}
+{{ chassis_nav(nav_active='projects') }}
+{% from "_episode_bar.html" import episode_bar %}
+{% import "_comment_dm.html" as cdm %}
 
 <header class="carousel-head">
   <div>
+    {{ episode_bar(ebar) }}
     <div class="sho-mono sho-mono-up">第 5 階段 · 內容製作檢查</div>
     <h1>Podcast IG 輪播卡 <span>一眼檢查整組敘事</span></h1>
   </div>
@@ -29,6 +33,7 @@
 </header>
 
 <main class="carousel-workbench">
+  {{ cdm.block(comment_dm, wide=true) }}
   <form id="carousel-review-form"
         method="post"
         action="/bridge/ig-cards/{{ episode_slug }}/decide"
@@ -110,17 +115,9 @@
   </form>
 
   {% if approved %}
-  <section class="carousel-publish-status"
-           data-state="{{ latest_publish_job.status if latest_publish_job else 'not_started' }}"
-           aria-label="Stage 6 發布狀態">
-    <div>
-      <div class="sho-mono sho-mono-up">STAGE 6 · 發布狀態</div>
-      <strong>{{ latest_publish_status_label }}</strong>
-      {% if latest_publish_job %}<span class="sho-mono">{{ latest_publish_job.job_id }}</span>{% endif %}
-    </div>
-    <a class="sho-btn sho-btn--ghost" href="{{ publish_url }}">
-      {{ '查看發布工作' if latest_publish_job else '前往發布設定' }}
-    </a>
+  <section class="carousel-publish-status" data-state="{{ publishing.state }}" aria-label="發布狀態">
+    <strong>{{ publishing_label }}</strong>
+    <a class="sho-btn sho-btn--ghost" href="{{ publish_url }}">{{ '發布' if publishing.state == 'new' else '看發布' }}</a>
   </section>
   {% endif %}
 
@@ -180,27 +177,27 @@
           {% endif %}
           <div id="carousel-editor-fields"></div>
           <fieldset id="carousel-cover-layout" class="carousel-layout" hidden>
-            <legend>封面版面 · 1080 px 座標</legend>
+            <legend>封面版面 · 1080×1350 px 座標</legend>
             <p>可直接拖動來賓；拖動左上角控制點可調整尺寸。這些數值會固定套用至新版。</p>
-            <label>來賓右側位置（px）<input data-layout-field="guest_right_px" type="number" min="-540" max="240" step="1" required></label>
-            <label>來賓底部位置（px）<input data-layout-field="guest_bottom_px" type="number" min="-400" max="240" step="1" required></label>
-            <label>來賓高度（px）<input data-layout-field="guest_height_px" type="number" min="480" max="1400" step="1" required></label>
+            <label>來賓右側位置（px）<input data-layout-field="guest_right_px" type="number" min="-720" max="240" step="1" required></label>
+            <label>來賓底部位置（px）<input data-layout-field="guest_bottom_px" type="number" min="-520" max="240" step="1" required></label>
+            <label>來賓高度（px）<input data-layout-field="guest_height_px" type="number" min="480" max="1800" step="1" required></label>
             <label>標題字級（px）<input data-layout-field="title_font_size_px" type="number" min="72" max="160" step="1" required></label>
           </fieldset>
           <fieldset id="carousel-quote-layout" class="carousel-layout" hidden>
-            <legend>金句版面 · 1080 px 座標</legend>
+            <legend>金句版面 · 1080×1350 px 座標</legend>
             <p>可直接拖動來賓；拖動左上角控制點可調整尺寸。這些數值會固定套用至新版。</p>
-            <label>來賓右側位置（px）<input data-quote-layout-field="guest_right_px" type="number" min="-540" max="240" step="1" required></label>
-            <label>來賓底部位置（px）<input data-quote-layout-field="guest_bottom_px" type="number" min="-400" max="240" step="1" required></label>
-            <label>來賓高度（px）<input data-quote-layout-field="guest_height_px" type="number" min="200" max="1000" step="1" required></label>
+            <label>來賓右側位置（px）<input data-quote-layout-field="guest_right_px" type="number" min="-720" max="240" step="1" required></label>
+            <label>來賓底部位置（px）<input data-quote-layout-field="guest_bottom_px" type="number" min="-520" max="240" step="1" required></label>
+            <label>來賓高度（px）<input data-quote-layout-field="guest_height_px" type="number" min="200" max="1250" step="1" required></label>
           </fieldset>
           <fieldset id="carousel-text-layout" class="carousel-layout">
-            <legend>文字版面 · 1080 px 座標</legend>
+            <legend>文字版面 · 1080×1350 px 座標</legend>
             <p>選取文字區塊後可直接拖曳；右側控制點只調整寬度，高度會依內容自動延伸。方向鍵移動 4 px，Shift＋方向鍵移動 16 px。</p>
             <label>文字區塊<select id="carousel-text-region"></select></label>
             <div class="carousel-layout__grid">
               <label>X（px）<input data-text-layout-field="x_px" type="number" min="0" max="1080" step="4" required></label>
-              <label>Y（px）<input data-text-layout-field="y_px" type="number" min="0" max="1080" step="4" required></label>
+              <label>Y（px）<input data-text-layout-field="y_px" type="number" min="0" max="1350" step="4" required></label>
               <label>寬度（px）<input data-text-layout-field="width_px" type="number" min="80" max="1080" step="4" required></label>
               <label>字級（px）<input data-text-layout-field="font_start_px" type="number" min="24" max="160" step="2" required></label>
             </div>
@@ -279,9 +276,13 @@ const editorPages = {{ editor_pages | tojson }};
 const editorAvailable = {{ 'true' if editor_available else 'false' }};
 const autorunEnabled = {{ 'true' if autorun_enabled else 'false' }};
 const initialCoverLayout = {{ cover_layout | tojson }};
+const oldCanvas = {{ old_canvas | tojson }};
 const initialQuoteLayout = {{ quote_layout | tojson }};
 const initialTextLayouts = {{ text_layout_overrides | tojson }};
 const textLayoutRegistry = {{ text_layout_registry | tojson }};
+// 這些欄位打換行就是分段，存進文字裡；其他欄位的換行是版面的 lines。
+const paragraphFields = {{ paragraph_fields | tojson }};
+const isParagraphField = (page, name) => (paragraphFields[page.role] || []).includes(name);
 const textLayoutSafeRects = {{ text_layout_safe_rects | tojson }};
 // key 要含 episode：`cover`／`hook`／`quote` 這些 page_id 每一集都一樣，
 // 只用 manifest sha 當前綴時，A 集沒送出的草稿會在 B 集被遺留掃描撿起來
@@ -649,10 +650,10 @@ approveButton.addEventListener('click', async () => {
     if (!(payload.approved === true || String(payload.status).toLowerCase() === 'approved')) {
       throw new Error('伺服器沒有確認核准狀態。');
     }
-    if (!payload.publish_url) throw new Error('伺服器沒有回傳 Stage 6 publish_url。');
+    if (!payload.publish_url) throw new Error('伺服器沒有回傳發布頁的網址。');
     setApprovedState();
     approveButton.removeAttribute('aria-busy');
-    showJobState('completed', '這個 revision 已 Approve。正在前往 Stage 6 發布工作台。');
+    showJobState('completed', '已核准，正在打開發布頁。');
     window.setTimeout(() => window.location.assign(sameOriginUrl(payload.publish_url)), 350);
   } catch (error) {
     busy = false;
@@ -742,6 +743,16 @@ function restoreEditorDraft(draft) {
     quoteLayout: draft.quoteLayout && typeof draft.quoteLayout === 'object' ? draft.quoteLayout : null,
     textLayouts: draft.textLayouts && typeof draft.textLayouts === 'object' ? draft.textLayouts : {},
   };
+  // 2026-12-24 之前存的草稿，內文的分段記在版面的 lines；搬進文字裡，段落才留得住。
+  Object.entries(editorState.textLayouts).forEach(([key, values]) => {
+    const [pageId, region] = key.split('.');
+    const page = pageById(pageId);
+    if (!page || !isParagraphField(page, region) || !values?.lines) return;
+    editorState.copyEdits[pageId] = {
+      ...(editorState.copyEdits[pageId] || {}), [region]: values.lines.join('\n'),
+    };
+    delete editorState.textLayouts[key];
+  });
   storageSet(editorDraftKey, JSON.stringify({
     manifestSha256: reviewForm.dataset.manifestSha,
     ...editorState,
@@ -781,6 +792,8 @@ function dirtyEditorPageIds() {
 // 修修 2026-09-02：「我需要等我退出來之後，在整個畫面預覽那邊，顯示的都是已經
 // 修改過的內容。」把有草稿的那幾張換成同一份即時預覽（縮放後、不可互動、
 // 關掉編輯控制點），沒有草稿的維持 PNG——那才是真正出圖過的東西。
+// 例外：這一版是舊的正方形時，一送出整組都會變成 4:5，所以沒改的卡也換成預覽。
+// 修修 2026-12-24：「封面跟封底都還是正方形的」。
 const cardPreviewFrames = new Map();
 
 function postToFrame(frame, type, payload = {}) {
@@ -817,7 +830,8 @@ async function pushCardPreview(pageId) {
 
 function refreshCardPreviews(dirtyIds) {
   if (!editorAvailable) return;
-  const wanted = new Set(approved ? [] : dirtyIds);
+  const shown = oldCanvas && dirtyIds.length ? editorPages.map((page) => page.page_id) : dirtyIds;
+  const wanted = new Set(approved ? [] : shown);
   for (const [pageId, frame] of [...cardPreviewFrames]) {
     if (wanted.has(pageId)) continue;
     frame.remove();
@@ -946,7 +960,7 @@ function editorDraftFingerprint(page) {
     copy: currentEditorValues(page),
     cover: page.role === 'cover' ? (editorState.layout || initialCoverLayout) : null,
     quote: page.role === 'quote' ? activeQuoteLayout() : null,
-    text: textLayoutPayloadForPage(page),
+    text: textLayoutPayloadForPage(page).filter((item) => item.adjusted),
   });
 }
 
@@ -976,7 +990,10 @@ function activeTextLayout(page, region) {
 function textLayoutPayloadForPage(page) {
   return textLayoutRegistry[page.role].map((region) => {
     const values = activeTextLayout(page, region);
-    return values ? {page_id: page.page_id, role: page.role, region, values} : null;
+    // adjusted：他調過版面的才鎖位置；沒調過的由排版程式決定，跟正式出圖一樣
+    const key = textLayoutKey(page.page_id, region);
+    const adjusted = Boolean(editorState.textLayouts[key] || initialTextLayoutMap[key]);
+    return values ? {page_id: page.page_id, role: page.role, region, values, adjusted} : null;
   }).filter(Boolean);
 }
 
@@ -1237,7 +1254,8 @@ window.addEventListener('message', (event) => {
     });
     editorFields.querySelectorAll('[data-copy-field]').forEach((field) => {
       const region = field.dataset.copyField;
-      if (!textLayoutRegistry[currentEditorPage.role].includes(region) || !field.value.includes('\n')) return;
+      if (!textLayoutRegistry[currentEditorPage.role].includes(region) || !field.value.includes('\n')
+        || isParagraphField(currentEditorPage, region)) return;
       const base = activeTextLayout(currentEditorPage, region);
       if (base) setTextLayoutDraft(currentEditorPage, region, {
         ...base, lines: field.value.replace(/\r/g, '').split('\n'),
@@ -1245,6 +1263,14 @@ window.addEventListener('message', (event) => {
     });
     if (editorTextRegion.value) renderTextLayoutControls(currentEditorPage, editorTextRegion.value);
     applyTextLayoutsToPreview(currentEditorPage);
+  } else if (event.data.type === 'text-layout-measure' && currentEditorPage) {
+    event.data.layouts.forEach((item) => {
+      const key = textLayoutKey(item.page_id, item.region);
+      if (!editorState.textLayouts[key]) textLayoutBaselines[key] = item.values;
+    });
+    if (editorTextRegion.value && ![...textLayoutInputs].includes(document.activeElement)) {
+      renderTextLayoutControls(currentEditorPage, editorTextRegion.value);
+    }
   } else if (event.data.type === 'text-layout-change' && currentEditorPage) {
     selectTextRegion(event.data.region, {notifyPreview: false});
     setTextLayoutDraft(currentEditorPage, event.data.region, event.data.values, {send: false});
@@ -1389,7 +1415,7 @@ function buildEditorFields(page) {
     const caption = document.createElement('span');
     caption.textContent = fieldLabels[name] || name;
     const input = document.createElement('textarea');
-    input.rows = ['body', 'bridge', 'text', 'host_question'].includes(name) ? 4 : 2;
+    input.rows = isParagraphField(page, name) ? 9 : ['text', 'host_question'].includes(name) ? 4 : 2;
     input.dataset.copyField = name;
     const layoutValue = activeTextLayout(page, name);
     input.value = layoutValue?.lines ? layoutValue.lines.join('\n') : values[name];
@@ -1400,8 +1426,9 @@ function buildEditorFields(page) {
       // 但這裡只掃得到文字輸入框——不先接住已選的去背照，打字會把它洗掉。
       const next = {...assetEditsFor(page)};
       editorFields.querySelectorAll('[data-copy-field]').forEach((field) => {
+        const typed = field.value.replace(/\r/g, '');
         const normalised = textLayoutRegistry[page.role].includes(field.dataset.copyField)
-          ? field.value.replace(/\r/g, '').split('\n').join('') : field.value;
+          && !isParagraphField(page, field.dataset.copyField) ? typed.split('\n').join('') : typed;
         if (normalised !== page.fields[field.dataset.copyField]) next[field.dataset.copyField] = normalised;
       });
       if (Object.keys(next).length) editorState.copyEdits[page.page_id] = next;
@@ -1410,7 +1437,11 @@ function buildEditorFields(page) {
       persistEditorDraft();
       if (validateEditorFields(page)) {
         applyCopyToPreview(page, currentEditorValues(page));
-        if (textLayoutRegistry[page.role].includes(name)) {
+        if (isParagraphField(page, name)) {
+          // 舊草稿把內文的換行記成 lines，會蓋掉文字裡的分段
+          const base = activeTextLayout(page, name);
+          if (base?.lines) setTextLayoutDraft(page, name, {...base, lines: null}, {send: false});
+        } else if (textLayoutRegistry[page.role].includes(name)) {
           const base = activeTextLayout(page, name);
           if (base) {
             const lines = input.value.replace(/\r/g, '').split('\n');
@@ -1438,7 +1469,7 @@ function buildEditorFields(page) {
 }
 
 function manualLinesError(page, name, rawValue, values) {
-  if (!textLayoutRegistry[page.role].includes(name)) return null;
+  if (!textLayoutRegistry[page.role].includes(name) || isParagraphField(page, name)) return null;
   if (rawValue.includes('\r')) return '手動換行不可包含 CR 字元。';
   if (!rawValue.includes('\n')) return null;
   const lines = rawValue.split('\n');

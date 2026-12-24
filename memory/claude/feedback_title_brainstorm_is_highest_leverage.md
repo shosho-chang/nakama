@@ -1,36 +1,36 @@
 ---
-name: 長片標題是最高槓桿環節 — 不得為批次化而簡化；短片標題 LLM 直出
-description: 修修 2026-07-26 優先序裁決（同日二修）— 長片 title brainstorm 對影片成效影響最大，批次化不得砍深度；短片標題重要度可忽略，LLM 直出不跑 panel
+name: 長片標題是最高槓桿環節 — 深度放在「這集的一句話」，不跑 persona panel；短片標題 LLM 直出
+description: 修修 2026-07-26 裁決長片標題最重要、不得簡化；2026-12-04 修訂——persona panel 與淘汰賽拿掉，深度改放在找整集核心主張；短片標題 LLM 直出
 type: feedback
 created: 2026-07-26
-updated: 2026-07-26
+updated: 2026-12-04
 ---
 
-**長片的 `title-brainstorm` 是整條 packaging 流程的重心，任何批次化簡化都不准動它的生成與評審深度。短片標題相反 —— LLM 直出即可，不跑 panel、不跑淘汰賽。**
+**長片標題仍是 packaging 槓桿最高的環節，但「深度」的意思改了：2026-12-04 起不跑 persona 貨架測試與兩兩淘汰賽，
+深度放在 Step 3「這集的一句話」——來賓反覆講的核心主張＋修修片頭定調。短片標題照舊 LLM 直出。**
 
 ## Why
 
-修修 2026-07-26 在 packaging grill（ADR-054）先裁「title brainstorm 功能要最完整，因為它影響
-影片成效的程度最大」；同日稍晚在 persona-pass 成本討論時**主動限縮範圍**：
+2026-07-26 修修裁決「title brainstorm 功能要最完整，因為它影響影片成效的程度最大」，當時把深度定義成
+panel 2–3 輪迭代＋真訊號＋淘汰賽（ADR-054 D13）。同日限縮：短片標題「直接用 LLM 決定就好」
+（YouTube Test & Compare 不支援 Shorts）。
 
-> 「我說 title 的槓桿高是**對於長影片而言**，對於短影片，title 的重要程度可以被忽略。
-> 短影片的 title 直接用 LLM 決定就好了，我其實不太在意。」
+2026-12-04（20261128 毛巾）他否決整組 Top 5、自訂「要對齊自己的靈魂，才能在 AI 時代開心賺大錢」，
+問「為什麼標題一直沒吸引力」。四集對帳：
 
-支撐這個分流的平台事實：YouTube Test & Compare **不支援 Shorts**（官方明文），所以短片標題
-沒有客觀 A/B 裁判；Shorts feed 的點擊由前 3 秒內容決定，標題不是 CTR 變數。
-長片則相反 —— 標題是 CTR 主變數，且 combined package A/B 判 watch time per impression。
+- 毛巾：Top 5 全否決；楊智鈞：整條重寫；李惠貞：凱道主軸被 persona 淘汰、他自己拉回；何翩翩：Top 1 採用
+- 舊 Step 3 只收單一畫面＋「換名字測試」，把「對齊靈魂」（master.srt 出現 9 次）當通則篩掉
+- panel 一集跑 39 條、3 輪、15 組淘汰賽，是 packaging 最慢的一段
+
+我提 A（留一輪 panel）／B（拿掉）兩案，他選 B：「照你的建議做吧」。實作在 PR #1466。
 
 ## How to apply
 
-- **長片（不准砍的三項）**：panel 的 2–3 輪「生成 → 評分 → 改寫」迭代（不是評同一批取最高分）、
-  關鍵字層的真實訊號（不得退回 `KEYWORDS.md` Branch B 目測估分）、前 ~8 條的兩兩淘汰賽排序
-- **長片（可以砍的）**：對話輸出的完整推導鏈（批次時只印摘要，推導鏈寫進 JSON 讓 UI 顯示）
-- **短片**：標題／caption 由 LLM 直出（單次生成，吃該段 hook 原句 + 關鍵字表即可），
-  不派 persona panel、不跑迭代。在 gate 上可改，但不值得為它加深度
-- 之後若流程在時間或 quota 上撐不住，砍的順序：封面側 → 影片支數 → **永遠不砍長片標題深度**
-- ⚠️ 連動：`highlight-cut/SKILL.md` Step 4 的舊 mandate「**每個當選段落**必經 title-brainstorm、
-  跳過＝違規」是同日上午的裁決，已被本條**部分推翻**（僅長片必經）— 兩份文件要同步改，
-  見 ADR-054 v3
+- 長片：先抓主軸（反覆概念與次數、修修片頭定調、2–3 個主軸句），具體素材只當第二個承諾；
+  風格範本看頻道高觀看標題（`scripts/youtube_recent_titles.py --stats`），不看上一集候選
+- 不要為了「深度」把 panel 加回來；要補深度就補在主軸那一步
+- 完整節目形狀由 `shared/title_shape.py` 擋（ft. 前 ≤40 字、「」最多一組）——依頻道實際上架標題訂，不是 28
+- 短片：LLM 直出，不跑任何評審
 
-相關記憶：[[feedback_subscription_first_no_api_spend]]（LLM 工作走 subagent，所以「完整」不等於「貴」）
-/ [[feedback_aesthetic_first_class]] / [[project_content_pipeline_arch]]（Stage 5 多 channel 製作）
+相關記憶：[[feedback_title_cite_is_not_literal]] / [[feedback_subscription_first_no_api_spend]] /
+[[project_content_pipeline_arch]]

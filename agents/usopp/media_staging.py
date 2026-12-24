@@ -6,6 +6,7 @@ import hashlib
 import mimetypes
 import os
 import secrets
+import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -33,6 +34,22 @@ class S3StagingClient(Protocol):
     ) -> str: ...
 
     def delete_object(self, *, Bucket: str, Key: str) -> Any: ...
+
+
+def jpeg_copies(file_paths: Iterable[Path], directory: Path) -> list[Path]:
+    """Instagram 的發文 API 只收 JPEG（8 MB 以內），把圖卡的 PNG 轉一份給它抓。"""
+
+    from PIL import Image
+
+    copies: list[Path] = []
+    for number, source in enumerate(file_paths, start=1):
+        target = Path(directory) / f"{number:02d}.jpg"
+        with Image.open(source) as image:
+            image.convert("RGB").save(target, "JPEG", quality=95, subsampling=0)
+        if target.stat().st_size > 8_000_000:
+            raise MediaStagingError(f"JPEG is over Instagram's 8 MB limit: {Path(source).name}")
+        copies.append(target)
+    return copies
 
 
 @dataclass(frozen=True)
@@ -162,6 +179,10 @@ class MediaStager:
             bytes=path.stat().st_size,
             content_type=content_type,
         )
+
+    def stage_images_as_jpeg(self, file_paths: Iterable[Path]) -> list[StagedMedia]:
+        with tempfile.TemporaryDirectory(prefix="nakama-ig-") as directory:
+            return self.stage_files(jpeg_copies(file_paths, Path(directory)))
 
     def stage_files(self, file_paths: Iterable[Path]) -> list[StagedMedia]:
         staged: list[StagedMedia] = []

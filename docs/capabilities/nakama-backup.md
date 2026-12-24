@@ -2,7 +2,8 @@
 
 **What:** Multi-tier snapshots of Nakama's SQLite state DBs to a dedicated Cloudflare R2 bucket.
 **Why:** xCloud only backs up services it deploys; Nakama's own `/home/nakama/data/*.db`
-would otherwise have no off-VPS copy. `state.db` holds memories, approval queue,
+would otherwise have no off-VPS copy. The same job also covers the small DBs of two
+other services on the VPS (CAKE, freedom-fleet). `state.db` holds memories, approval queue,
 publish jobs, cost ledger — months of accumulated work that a VPS loss would erase.
 The 3-tier layout (daily / weekly / monthly) means older recovery points survive
 even after the daily 30d window has rolled over.
@@ -13,9 +14,18 @@ even after the daily 30d window has rolled over.
 |---|---|---|
 | `data/state.db` | yes | Primary: memories / approval_queue / publish_jobs / agent_runs / api_calls |
 | `data/nakama.db` | yes (even if 0 bytes) | Phase 1 layout reserves it; future use shouldn't silently bypass backup |
+| `data/conversations.db` | yes | Slack conversation state |
+| `data/home_watch.db`, `data/rental_watch.db` | yes | Franky home / rental tracking: history + filter settings |
+| `/var/lib/cake/cake.db` | yes | CAKE vocabulary app (own service, `/opt/cake`) |
+| `/home/freedom-fleet/data/fleet.db` | yes | freedom-fleet repo (ADR-071): minutes reviews, livestream jobs, Sanji cursors |
+| `data/books/` | **no** | Directory of book files, not a SQLite DB |
 | `data/google_*.json` | **no** | OAuth tokens — sensitive, also re-issuable via OAuth flow |
 | `data/scimago_journals.csv` | no | Robin can re-download from Scimago |
 | `data/vps_baseline.*` | no | Load-test artifacts, non-essential |
+
+The list lives in [`shared/backup_targets.py`](../../shared/backup_targets.py) and is shared by the
+backup, mirror, integrity-check and restore scripts. A new DB must be added there, or it
+is not backed up.
 
 ## Layout in bucket (3 tiers)
 
@@ -27,6 +37,7 @@ nakama-backup/
   nakama/...                             # same 3-tier layout
   nakama-weekly/...
   nakama-monthly/...
+  <stem>/... <stem>-weekly/... <stem>-monthly/...   # every other stem, same layout
 ```
 
 Date directories use Asia/Taipei calendar dates (matches operator perception

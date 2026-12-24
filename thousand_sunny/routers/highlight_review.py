@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -28,7 +30,6 @@ from agents.brook.script_video.finished_cut_production import (
     build_plan_record_reader,
 )
 from agents.usopp.publish_timeline import export_matches_plan_record, packaging_cut_id
-from scripts.packaging_manifest import load_manifest, stage_parallel_jobs
 from shared.background_job import atomic_job_write, job_expired, load_job, new_job
 from shared.config import get_db_path, get_vault_path
 from shared.highlight_shortlist import (
@@ -40,11 +41,14 @@ from shared.highlight_shortlist import (
 )
 from shared.schemas.packaging import parse_packages
 from shared.tight_srt import srt_to_vtt
+from thousand_sunny import acceptance
 from thousand_sunny.adapters.finished_cut_review import (
     FinishedCutReviewAdapter,
     ReviewState,
 )
 from thousand_sunny.auth import check_auth
+from thousand_sunny.episode_bar import build as build_episode_bar
+from thousand_sunny.episode_bar import here_of
 
 page_router = APIRouter(prefix="/bridge/highlights", tags=["bridge-highlights"])
 _templates = Jinja2Templates(
@@ -57,7 +61,6 @@ _MAX_OVERALL_FEEDBACK = 5000
 _FINISHED_MANIFEST_SCHEMA = "nakama.finished_cut_review_manifest.v3"
 _FINISHED_FEEDBACK_SCHEMA = "nakama.finished_cut_review_feedback.v3"
 _FINISHED_FEEDBACK_FILE = "finished_review_feedback.v3.json"
-_PARALLEL_WORK_PLAN_SCHEMA = "nakama.highlight_parallel_work_plan.v1"
 _SHORT_FINISHED_FEEDBACK_FILE = "short_finished_review_feedback.v1.json"
 _SHA256_LENGTH = 64
 _ACTION_LABELS = {
@@ -96,6 +99,12 @@ _COMPONENT_ACTIONS = {
     ],
 }
 _PUBLISH_PREP_PROCESSES: dict[tuple[str, str], subprocess.Popen] = {}
+# 看成片頁「用 Resolve 輸出 N 支成品」那一批：(集數資料夾, format) → 排程狀態。
+# 只在這個 Bridge 行程裡；Bridge 重開，還沒輸出的那幾支會回到「還沒輸出」，
+# 按鈕會再出現。
+_EXPORT_BATCHES: dict[tuple[str, str], dict[str, Any]] = {}
+_EXPORT_LOCK = threading.Lock()
+_log = logging.getLogger(__name__)
 _PUBLISH_PREP_TIMEOUT_SECONDS = 7200
 
 
@@ -479,10 +488,16 @@ def _load_finished_manifest(episode_slug: str) -> dict[str, Any]:
     }
 
 
-def _load_review_manifest(episode_slug: str, review_format: str) -> dict[str, Any]:
-    """Short 走 run_short_review 的 packet；長片走 v3 current Release。"""
+def _load_review_manifest(
+    episode_slug: str, review_format: str, *, fingerprint_files: bool = True
+) -> dict[str, Any]:
+    """Short 走 run_short_review 的 packet；長片走 v3 current Release。
+
+    `fingerprint_files=False` 給播影片與字幕用：它們只要知道檔案在哪，不需要清單的身分。
+    只有 short 用得到——長片的清單讀的是 Plan Record 裡記好的雜湊，本來就不讀成品檔。
+    """
     if review_format == "short":
-        return _load_short_finished_manifest(episode_slug)
+        return _load_short_finished_manifest(episode_slug, fingerprint_files=fingerprint_files)
     manifest = _load_finished_manifest(episode_slug)
     cuts = [cut for cut in manifest["cuts"] if cut["format"] == review_format]
     if not cuts:
@@ -522,21 +537,28 @@ def _short_event_display(event: dict[str, Any], lane: str) -> str:
     return note or slug or str(event.get("type") or "未命名元件")
 
 
-def _artifact_receipt(path: Path, *, duration_seconds: float | None = None) -> dict[str, Any]:
+def _artifact_receipt(
+    path: Path, *, duration_seconds: float | None = None, fingerprint: bool = True
+) -> dict[str, Any]:
     if not path.is_file():
         raise _manifest_error(f"artifact is missing: {path}")
-    receipt: dict[str, Any] = {
-        "path": str(path),
-        "bytes": path.stat().st_size,
-        "sha256": _file_sha256(path),
-    }
+    receipt: dict[str, Any] = {"path": str(path), "bytes": path.stat().st_size}
+    if fingerprint:
+        receipt["sha256"] = _file_sha256(path)
     if duration_seconds is not None:
         receipt["duration_seconds"] = duration_seconds
     return receipt
 
 
-def _load_short_finished_manifest(episode_slug: str) -> dict[str, Any]:
-    """Build a content-addressed short review inventory from run_short_review receipts."""
+def _load_short_finished_manifest(
+    episode_slug: str, *, fingerprint_files: bool = True
+) -> dict[str, Any]:
+    """Build a content-addressed short review inventory from run_short_review receipts.
+
+    短片審核包沒有上游記好的雜湊，清單的身分（`_sha256`）是現場把每個檔案讀一遍算出來的。
+    審核頁與存檔需要這個身分（回饋是針對哪一版 render）；播影片與字幕不需要，傳
+    `fingerprint_files=False` 就不讀檔，`_sha256` 也不給。
+    """
     episode_dir = _episode_dir(episode_slug)
     review_dir = episode_dir / "highlights" / "review"
     cut_dirs = sorted(
@@ -620,9 +642,11 @@ def _load_short_finished_manifest(episode_slug: str) -> dict[str, Any]:
                 "title": title,
                 "format": "short",
                 "artifacts": {
-                    "preview": _artifact_receipt(preview_path, duration_seconds=duration),
-                    "subtitles": _artifact_receipt(subtitles_path),
-                    "review_events": _artifact_receipt(events_path),
+                    "preview": _artifact_receipt(
+                        preview_path, duration_seconds=duration, fingerprint=fingerprint_files
+                    ),
+                    "subtitles": _artifact_receipt(subtitles_path, fingerprint=fingerprint_files),
+                    "review_events": _artifact_receipt(events_path, fingerprint=fingerprint_files),
                 },
                 "components": components,
                 "review_components": review_components,
@@ -652,7 +676,9 @@ def _load_short_finished_manifest(episode_slug: str) -> dict[str, Any]:
     canonical = json.dumps(public_manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
     public_manifest["_path"] = review_dir / "virtual_short_finished_review_manifest.json"
     public_manifest["_review_dir"] = review_dir
-    public_manifest["_sha256"] = hashlib.sha256(canonical).hexdigest()
+    public_manifest["_sha256"] = (
+        hashlib.sha256(canonical).hexdigest() if fingerprint_files else None
+    )
     return public_manifest
 
 
@@ -683,13 +709,11 @@ def _safe_artifact_path(
         ) from exc
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"{artifact_name} artifact is missing")
+    # 這裡只確認檔案在審核範圍內、存在、大小對得上——不把整支檔案重讀一遍算雜湊。
+    # 成品是 render 那一步寫的，寫的時候就記了雜湊；審核頁只是讓人看。
     if path.stat().st_size != artifact["bytes"]:
         raise HTTPException(
             status_code=409, detail=f"{artifact_name} file size does not match manifest"
-        )
-    if _file_sha256(path) != artifact["sha256"]:
-        raise HTTPException(
-            status_code=409, detail=f"{artifact_name} sha256 does not match manifest"
         )
     return path, artifact
 
@@ -753,104 +777,6 @@ def _atomic_json_write(path: Path, payload: dict[str, Any]) -> None:
         temporary.flush()
         os.fsync(temporary.fileno())
     os.replace(temporary.name, path)
-
-
-def _strict_json_object(pairs: list[tuple[str, object]]) -> dict:
-    result: dict = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"duplicate key: {key}")
-        result[key] = value
-    return result
-
-
-def _stage_parallel_work_plan(
-    episode_dir: Path,
-    selected_ids: list[str],
-    candidates_by_id: dict[str, dict],
-    *,
-    dry_run: bool = False,
-) -> None:
-    """Persist the two approved work branches and mirror them via the D14 writer."""
-    path = episode_dir / "highlights" / "packaging-plan.json"
-    existing_by_id: dict[str, dict] = {}
-    created_at = datetime.now(timezone.utc).isoformat()
-    if path.is_file():
-        try:
-            existing = json.loads(
-                path.read_text(encoding="utf-8"), object_pairs_hook=_strict_json_object
-            )
-        except (OSError, json.JSONDecodeError, ValueError) as exc:
-            raise HTTPException(
-                status_code=422, detail=f"packaging-plan.json 驗證失敗：{exc}"
-            ) from exc
-        if (
-            not isinstance(existing, dict)
-            or existing.get("schema") != _PARALLEL_WORK_PLAN_SCHEMA
-            or existing.get("episode_id") != episode_dir.name
-            or not isinstance(existing.get("cuts"), list)
-        ):
-            raise HTTPException(status_code=422, detail="packaging-plan.json schema 不合法")
-        for row in existing["cuts"]:
-            cut_id = row.get("cut_id") if isinstance(row, dict) else None
-            if not isinstance(cut_id, str) or cut_id in existing_by_id:
-                raise HTTPException(
-                    status_code=422, detail="packaging-plan.json cut_id 重複或不合法"
-                )
-            existing_by_id[cut_id] = row
-        created_at = str(existing.get("created_at") or created_at)
-
-    selected_at = datetime.now(timezone.utc).isoformat()
-    jobs: list[dict] = []
-    for rank, cut_id in enumerate(selected_ids, start=1):
-        previous = existing_by_id.get(cut_id, {})
-        video_export_ready = (episode_dir / "highlights" / "exports" / f"{cut_id}.mp4").is_file()
-        branches: dict[str, dict] = {}
-        for branch in ("video", "packaging"):
-            prior_branch = previous.get(branch)
-            prior_status = prior_branch.get("status") if isinstance(prior_branch, dict) else None
-            if prior_status not in {"queued", "running", "ready", "failed"}:
-                prior_status = "ready" if branch == "video" and video_export_ready else "queued"
-            branches[branch] = {"status": prior_status}
-        jobs.append(
-            {
-                "cut_id": cut_id,
-                "rank": rank,
-                "title": candidates_by_id[cut_id].get("title") or cut_id,
-                "selected_at": previous.get("selected_at") or selected_at,
-                **branches,
-            }
-        )
-
-    packaging_dirs = _packaging_episode_directories(episode_dir.name)
-    if len(packaging_dirs) > 1:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"{episode_dir.name} 對應到多個 Packaging 目錄：{[p.name for p in packaging_dirs]}"
-            ),
-        )
-    if packaging_dirs:
-        try:
-            load_manifest(packaging_dirs[0])
-            if not dry_run:
-                stage_parallel_jobs(packaging_dirs[0], jobs)
-        except (SystemExit, ValueError) as exc:
-            raise HTTPException(status_code=422, detail=f"manifest.json 驗證失敗：{exc}") from exc
-
-    if dry_run:
-        return
-
-    _atomic_json_write(
-        path,
-        {
-            "schema": _PARALLEL_WORK_PLAN_SCHEMA,
-            "episode_id": episode_dir.name,
-            "created_at": created_at,
-            "updated_at": selected_at,
-            "cuts": jobs,
-        },
-    )
 
 
 def _finished_revision_jobs(
@@ -921,11 +847,17 @@ def _finished_revision_jobs(
 
 
 def _verified_editorial_master(episode_dir: Path):
+    """這一頁要確認的是：候選是不是從現在這份 Editorial Master 產生的。
+
+    那只要比對收據與 candidates.json 記的身分，不必把 master.mp4 整支重讀一遍算雜湊
+    （8 GB 要 6 秒，而頁面、播影片的每個 Range 請求、送出決定都會走到這裡）。位元組有沒有
+    被換掉，產生候選的那一步驗過，拿 Master 去製作的每一步也都會再驗。
+    """
     try:
         master = EditorialMasterRequest(
             episode_dir,
             expected_episode_id=episode_dir.name,
-        ).open()
+        ).open(rehash_media=False)
     except EditorialMasterContractError as exc:
         raise HTTPException(
             status_code=422,
@@ -1021,6 +953,7 @@ async def highlight_review_board(
         return RedirectResponse(f"/login?next=/bridge/highlights/{episode_slug}", status_code=302)
     context = _context(episode_slug, _review_format(format))
     context["saved"] = saved
+    context["ebar"] = build_episode_bar(episode_slug, here_of(request))
     return _templates.TemplateResponse(request, "highlight_review.html", context)
 
 
@@ -1056,10 +989,11 @@ async def highlight_review_decide(
                 status_code=400, detail="selection order does not match selected candidates"
             )
         selected_ids = selection_order
-    if len(selected_ids) != 3 or len(set(selected_ids)) != 3:
+    # 幾支都可以（2026-12-21；手冊本來就這樣寫），至少一支、不可重複。
+    if not selected_ids or len(set(selected_ids)) != len(selected_ids):
         raise HTTPException(
             status_code=400,
-            detail=f"select exactly three distinct {review_format}-form candidates",
+            detail=f"select at least one distinct {review_format}-form candidate",
         )
     by_id = {row["id"]: row for row in context["rows"]}
     unknown = [candidate_id for candidate_id in selected_ids if candidate_id not in by_id]
@@ -1089,10 +1023,9 @@ async def highlight_review_decide(
     # candidates document cannot be copied into winners.json through that gap.
     _verified_editorial_master(episode_dir)
     highlights_dir = episode_dir / "highlights"
-    # packaging-plan 是長片的東西：它排的兩個 branch 之一就是封面／標題。短片不做
-    # 封面（修修 2026-09-10 裁定），所以短片線在這裡沒有東西要排。
-    if review_format == "long":
-        _stage_parallel_work_plan(episode_dir, selected_ids, by_id, dry_run=True)
+    # 2026-12-21 起「確定」只記錄挑了哪幾支：不再在這裡排輸出與標題的工作
+    # （packaging-plan.json 與 vault manifest 的 queued job 沒有任何程式在接，只是讓
+    # 頁面寫出「製作中」的假狀態）。輸出等看完成片再按，標題封面跟著輸出走。
     try:
         # Validate and prepare every input before either durable write. Each write
         # itself is atomic; the audit entry preserves earlier decisions.
@@ -1109,8 +1042,6 @@ async def highlight_review_decide(
             feedback=feedback,
             fmt=review_format,
         )
-        if review_format == "long":
-            _stage_parallel_work_plan(episode_dir, selected_ids, by_id)
     except HighlightDataError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     # 長片的網址一個字都不變（`format` 的預設就是 long），短片才帶參數回來——
@@ -1125,6 +1056,8 @@ async def finished_review_board(
     episode_slug: str,
     saved: bool = False,
     approved: bool = False,
+    exporting: bool = False,
+    cut: str = "",
     review_format: str = Query("long", alias="format"),
     nakama_auth: str | None = Cookie(None),
 ):
@@ -1151,6 +1084,8 @@ async def finished_review_board(
         for row in component_feedback
         if isinstance(row, dict) and isinstance(row.get("component_id"), str)
     }
+    for index, cut_row in enumerate(manifest["cuts"], start=1):
+        cut_row["name"] = f"第 {index} 支"
     for cut in manifest["cuts"]:
         cut["saved_status"] = cut_statuses.get(cut["cut_id"], "pending")
         cut["release_truth"] = _finished_cut_event_view(cut)
@@ -1165,11 +1100,33 @@ async def finished_review_board(
         cut["saved_overall_feedback"] = (
             saved_overall.get(cut["cut_id"], "") if isinstance(saved_overall, dict) else ""
         )
+    try:
+        export_rows = _export_rows(_episode_dir(episode_slug), manifest, review_format)
+    except HTTPException:
+        export_rows = []
+    approved_count = sum(1 for c in manifest["cuts"] if c["saved_status"] == "approved")
+    cut_ids = [c["cut_id"] for c in manifest["cuts"]]
+    batch = (
+        _EXPORT_BATCHES.get((str(_episode_dir(episode_slug).resolve()), review_format))
+        if export_rows
+        else None
+    )
     return _templates.TemplateResponse(
         request,
         "finished_review.html",
         {
             "episode_slug": episode_slug,
+            "ebar": build_episode_bar(episode_slug, here_of(request)),
+            "focus_cut": cut if cut in cut_ids else cut_ids[0],
+            "approved_count": approved_count,
+            "all_approved": approved_count == len(cut_ids),
+            "export_rows": export_rows,
+            "export_any": any(row["state"] != "none" for row in export_rows),
+            "export_todo": sum(1 for row in export_rows if row["state"] in {"none", "failed"}),
+            "export_running": bool(batch and not batch.get("finished")),
+            "export_error": (batch or {}).get("error"),
+            "exporting": exporting,
+            "packaging_slug": _packaging_slug_or_none(manifest),
             "manifest": manifest,
             "manifest_sha256": manifest["_sha256"],
             "revision_count": len(revisions),
@@ -1192,7 +1149,7 @@ async def finished_review_media(
 ) -> FileResponse:
     _require_auth(nakama_auth)
     review_format = _review_format(review_format)
-    manifest = _load_review_manifest(episode_slug, review_format)
+    manifest = _load_review_manifest(episode_slug, review_format, fingerprint_files=False)
     path, _ = _safe_artifact_path(manifest, cut_id, "preview")
     if path.suffix.lower() != ".mp4":
         raise HTTPException(status_code=422, detail="preview artifact must be an mp4")
@@ -1208,13 +1165,11 @@ async def finished_review_subtitles(
 ) -> Response:
     _require_auth(nakama_auth)
     review_format = _review_format(review_format)
-    manifest = _load_review_manifest(episode_slug, review_format)
-    path, artifact = _safe_artifact_path(manifest, cut_id, "subtitles")
+    manifest = _load_review_manifest(episode_slug, review_format, fingerprint_files=False)
+    path, _ = _safe_artifact_path(manifest, cut_id, "subtitles")
     if path.suffix.lower() != ".srt":
         raise HTTPException(status_code=422, detail="subtitle artifact must be an srt")
     raw = path.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != artifact["sha256"]:
-        raise HTTPException(status_code=409, detail="subtitle sha256 does not match manifest")
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -1272,6 +1227,7 @@ def _find_packaging_episode(episode_id: str) -> str:
 
 def _start_publish_prep(episode_dir: Path, cut_id: str) -> None:
     """Start one full-resolution Resolve export without blocking the review UI."""
+    acceptance.refuse("用 Resolve 輸出影片")
     key = (str(episode_dir.resolve()), cut_id)
     running = _PUBLISH_PREP_PROCESSES.get(key)
     root = Path(__file__).resolve().parent.parent.parent
@@ -1423,9 +1379,9 @@ async def finished_review_save(
                 status_code=409,
                 detail=f"long Highlight Stock Video 尚未達 3 個：{', '.join(blocked)}",
             )
-    packaging_episode: str | None = None
-    approved_episode_dir: Path | None = None
     if submit_action == "approve_cut":
+        # 「這支可以」只記錄（2026-12-21）。以前這裡接著開 Resolve 輸出、跳去標題封面頁；
+        # 現在輸出是另一顆按鈕（finished_review_export），全部可以了才出現。
         if selected_cut_id not in cuts_by_id:
             raise HTTPException(status_code=400, detail="unknown selected cut")
         if cut_statuses[selected_cut_id] != "approved":
@@ -1433,11 +1389,8 @@ async def finished_review_save(
         if int(cuts_by_id[selected_cut_id].get("stock_video_missing") or 0) > 0:
             raise HTTPException(
                 status_code=409,
-                detail=f"{selected_cut_id} Stock Video 尚未達 3 個，不能進 Packaging",
+                detail=f"{selected_cut_id} Stock Video 尚未達 3 個",
             )
-        approved_episode_dir = _episode_dir(episode_slug)
-        _require_final_qa_clear(approved_episode_dir, selected_cut_id)
-        packaging_episode = _find_packaging_episode(manifest["episode_id"])
 
     component_feedback: list[dict[str, Any]] = []
     preference_candidates: list[dict[str, Any]] = []
@@ -1513,14 +1466,8 @@ async def finished_review_save(
     audit = _read_finished_feedback(manifest)
     preview_sha256: dict[str, str] = {}
     for cut in manifest["cuts"]:
-        preview_path, preview_artifact = _safe_artifact_path(manifest, cut["cut_id"], "preview")
-        actual_sha256 = _file_sha256(preview_path)
-        if actual_sha256 != preview_artifact["sha256"]:
-            raise HTTPException(
-                status_code=409,
-                detail=f"preview sha256 does not match manifest for {cut['cut_id']}",
-            )
-        preview_sha256[cut["cut_id"]] = actual_sha256
+        _, preview_artifact = _safe_artifact_path(manifest, cut["cut_id"], "preview")
+        preview_sha256[cut["cut_id"]] = preview_artifact["sha256"]
     revision = {
         "revision": len(audit["revisions"]) + 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -1557,19 +1504,154 @@ async def finished_review_save(
             revision["revision_jobs"] = revision_jobs
     audit["revisions"].append(revision)
     _atomic_json_write(_feedback_path(manifest), audit)
-    if submit_action == "approve_cut":
-        if approved_episode_dir is None:  # pragma: no cover - guarded by submit_action branch
-            raise RuntimeError("approved episode directory was not resolved")
-        # 成品審核講 Release 的 cut id，publish_prep 與 packaging 板講 winners
-        # 的 cut id。不翻譯就是 2026-08-29 那兩個安靜的失敗：render 立刻死在
-        # 「不在 winners.json」，而修修只看得到 packaging 板回的 cut not found。
-        publish_cut_id = packaging_cut_id(approved_episode_dir, selected_cut_id)
-        _start_publish_prep(approved_episode_dir, publish_cut_id)
-        return RedirectResponse(
-            f"/bridge/packaging/{quote(packaging_episode or '', safe='')}?cut="
-            f"{quote(publish_cut_id, safe='')}",
-            status_code=303,
-        )
     suffix = "approved=1" if submit_action == "approve_all" else "saved=1"
     query = f"format=short&{suffix}" if review_format == "short" else suffix
+    if submit_action == "approve_cut":
+        query += f"&cut={quote(selected_cut_id, safe='')}"
     return RedirectResponse(f"/bridge/highlights/{episode_slug}/finished?{query}", status_code=303)
+
+
+def _packaging_slug_or_none(manifest: dict) -> str | None:
+    try:
+        return _find_packaging_episode(manifest["episode_id"])
+    except HTTPException:
+        return None
+
+
+def _latest_cut_statuses(manifest: dict) -> dict[str, str]:
+    """最新一次審核裡每一支的狀態，不比對成片清單的指紋——給工作台顯示用。
+
+    短片的清單指紋要讀每支預覽檔算雜湊，工作台每次打開都算一遍太慢；顯示用，
+    拿最後一次存的就好。真正要擋的（輸出按鈕）走 `_current_cut_statuses`。
+    """
+    audit = _read_finished_feedback(manifest)
+    revisions = [r for r in audit["revisions"] if isinstance(r, dict)]
+    statuses = revisions[-1].get("cut_statuses", {}) if revisions else {}
+    return statuses if isinstance(statuses, dict) else {}
+
+
+def _current_cut_statuses(manifest: dict) -> dict[str, str]:
+    """這份成片（manifest 沒變過）最新一次審核裡，每一支是可以／要改／還沒看。"""
+    audit = _read_finished_feedback(manifest)
+    current = [
+        revision
+        for revision in audit["revisions"]
+        if isinstance(revision, dict) and revision.get("manifest_sha256") == manifest["_sha256"]
+    ]
+    statuses = current[-1].get("cut_statuses", {}) if current else {}
+    return statuses if isinstance(statuses, dict) else {}
+
+
+def _export_rows(episode_dir: Path, manifest: dict, review_format: str) -> list[dict]:
+    """每一支成品輸出到哪了：ready／rendering／queued／failed／none。只讀。"""
+    from thousand_sunny.routers import packaging as packaging_router
+
+    batch = _EXPORT_BATCHES.get((str(episode_dir.resolve()), review_format)) or {}
+    queued = set(batch.get("queue", [])) - set(batch.get("done", []))
+    rows: list[dict] = []
+    for index, cut in enumerate(manifest["cuts"], start=1):
+        publish_cut_id = packaging_cut_id(episode_dir, cut["cut_id"])
+        view = packaging_router._export_view(episode_dir.name, publish_cut_id)
+        state = view["state"]
+        if state == "none" and publish_cut_id in queued and not batch.get("finished"):
+            state = "queued"
+        rows.append(
+            {
+                "name": f"第 {index} 支",
+                "cut_id": cut["cut_id"],
+                "publish_cut_id": publish_cut_id,
+                "state": state,
+                "error": view.get("error"),
+            }
+        )
+    return rows
+
+
+def _run_export_batch(episode_dir: Path, review_format: str, cut_ids: list[str]) -> None:
+    """一支輸出完才開始下一支（Resolve 同時只能做一件事）。每支輸出好就登錄、
+    套上已選的標題封面、開始寫描述（packaging.finish_export）。失敗就停在那一支。"""
+    from thousand_sunny.routers import packaging as packaging_router
+
+    key = (str(episode_dir.resolve()), review_format)
+    batch = _EXPORT_BATCHES[key]
+    try:
+        for cut_id in cut_ids:
+            batch["current"] = cut_id
+            try:
+                _start_publish_prep(episode_dir, cut_id)
+            except HTTPException as exc:
+                batch["error"] = f"{cut_id}：{exc.detail}"
+                return
+            process = _PUBLISH_PREP_PROCESSES.get((str(episode_dir.resolve()), cut_id))
+            if process is not None:
+                try:
+                    process.wait(timeout=_PUBLISH_PREP_TIMEOUT_SECONDS)
+                except subprocess.TimeoutExpired:
+                    batch["error"] = f"{cut_id}：輸出超過時間"
+                    return
+            state = _publish_prep_state(episode_dir, cut_id) or {}
+            if state.get("status") != "rendered":
+                batch["error"] = f"{cut_id}：{state.get('error') or '輸出沒有完成'}"
+                return
+            try:
+                packaging_router.finish_export(episode_dir.name, cut_id)
+            except Exception:  # noqa: BLE001 — 登錄失敗不擋下一支輸出；工作台會顯示沒登錄
+                _log.exception("finish_export failed for %s %s", episode_dir.name, cut_id)
+            batch["done"].append(cut_id)
+    finally:
+        batch["current"] = None
+        batch["finished"] = True
+
+
+def start_export_batch(episode_dir: Path, batch_kind: str, cut_ids: list[str]) -> bool:
+    """在背景依序輸出這幾支；同一集同一種（long／short／full）已經有一批在跑就不再開。
+
+    回傳有沒有開新的一批。呼叫端要先 `acceptance.refuse`——驗收站不能開 Resolve。
+    """
+    key = (str(episode_dir.resolve()), batch_kind)
+    with _EXPORT_LOCK:
+        running = _EXPORT_BATCHES.get(key)
+        if not cut_ids or (running and not running.get("finished")):
+            return False
+        _EXPORT_BATCHES[key] = {"queue": cut_ids, "done": [], "current": None, "finished": False}
+        threading.Thread(
+            target=_run_export_batch,
+            args=(episode_dir, batch_kind, cut_ids),
+            name=f"export-{episode_dir.name}-{batch_kind}",
+            daemon=True,
+        ).start()
+    return True
+
+
+@page_router.post("/{episode_slug}/finished/export")
+async def finished_review_export(
+    request: Request,
+    episode_slug: str,
+    review_format: str = Query("long", alias="format"),
+    nakama_auth: str | None = Cookie(None),
+):
+    """看成片頁「用 Resolve 輸出 N 支成品」：每一支都說「可以」了才收，依序輸出。"""
+    _require_auth(nakama_auth)
+    acceptance.refuse("用 Resolve 輸出影片")
+    review_format = _review_format(review_format)
+    manifest = _load_review_manifest(episode_slug, review_format)
+    form = await request.form()
+    if _single_form_value(form, "manifest_sha256") != manifest["_sha256"]:
+        raise HTTPException(status_code=409, detail="成片換過了，重新整理再按一次")
+    statuses = _current_cut_statuses(manifest)
+    waiting = [
+        cut["cut_id"] for cut in manifest["cuts"] if statuses.get(cut["cut_id"]) != "approved"
+    ]
+    if waiting:
+        raise HTTPException(status_code=409, detail=f"還有 {len(waiting)} 支沒說可以")
+    episode_dir = _episode_dir(episode_slug)
+    if review_format == "long":
+        for cut in manifest["cuts"]:
+            _require_final_qa_clear(episode_dir, cut["cut_id"])
+    rows = _export_rows(episode_dir, manifest, review_format)
+    todo = [row["publish_cut_id"] for row in rows if row["state"] in {"none", "failed"}]
+    start_export_batch(episode_dir, review_format, todo)
+    query = "format=short&" if review_format == "short" else ""
+    return RedirectResponse(
+        f"/bridge/highlights/{episode_slug}/finished?{query}exporting=1", status_code=303
+    )

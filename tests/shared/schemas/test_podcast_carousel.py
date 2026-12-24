@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from shared.schemas.podcast_carousel import (
     CAROUSEL_DISPLAY_COPY_FIELDS,
+    CAROUSEL_PARAGRAPH_FIELDS,
     ArtifactReceipt,
     CarouselCopyEdit,
     CarouselCoverLayoutEdit,
@@ -487,8 +488,8 @@ def test_structured_editor_layout_bounds_and_payload_roundtrip():
         ),
     )
     assert CarouselEditorApplyRequest.model_validate_json(edit.model_dump_json()) == edit
-    with pytest.raises(ValidationError, match="less than or equal to 1400"):
-        CoverLayoutOverride(guest_height_px=1401)
+    with pytest.raises(ValidationError, match="less than or equal to 1800"):
+        CoverLayoutOverride(guest_height_px=1801)
     with pytest.raises(ValidationError, match="at least one structured"):
         CarouselEditorApplyRequest(manifest_sha256=SHA)
 
@@ -522,7 +523,12 @@ def test_every_registry_display_field_rejects_crlf_without_layout_override():
             page = payload["pages"][page_indexes[role]]
             if page.get(field) is None:
                 continue
-            page[field] = f"{page[field]}\nforbidden"
+            if field in CAROUSEL_PARAGRAPH_FIELDS.get(role, ()):  # 內文的換行是分段
+                page[field] = f"{page[field]}\n第二段"
+                PodcastCarouselCopySpecV1.model_validate(payload)
+                page[field] += "\r第三段"
+            else:
+                page[field] = f"{page[field]}\nforbidden"
             with pytest.raises(ValidationError, match="CR/LF"):
                 PodcastCarouselCopySpecV1.model_validate(payload)
 

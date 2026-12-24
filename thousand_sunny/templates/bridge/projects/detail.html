@@ -13,10 +13,12 @@
 <link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version | default('') }}">
 <link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version | default('') }}">
 <link rel="stylesheet" href="/static/shosho/bridge-projects.css?v={{ asset_version | default('') }}">
+<link rel="stylesheet" href="/static/shosho/comment-dm.css?v={{ asset_version | default('') }}">
 </head>
 <body class="sho bridge-page bridge-page--scroll">
   {% from "_chassis_nav.html" import chassis_nav %}
   {{ chassis_nav(nav_active='projects') }}
+  {% import "_comment_dm.html" as cdm %}
 
   {# The tick box is its own form and must sit OUTSIDE the row's <a> — a button
      nested in a link is invalid HTML and the click would follow the link.
@@ -56,6 +58,113 @@
         </span>
       </a>
     </div>
+  {% endmacro %}
+
+  {# ── 產出（修修 2026-12-05）── 一集 podcast 會發出去的每一樣東西。整列都能點：
+     標題是連結，::after 撐滿整列；手動標記的按鈕浮在上面，不包在連結裡。
+     縮圖框的比例就是格式（16:9 橫式／9:16 直式／方圖），進度條每一格一個步驟，
+     顏色只上在文字與線段上（.pjd-tone--*）。資料來源見 thousand_sunny/episode_deliverables.py。 #}
+  {% macro icon(name) -%}
+    {%- if name == 'play' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7l8 5-8 5z"/></svg>
+    {%- elif name == 'mic' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+    {%- elif name == 'cards' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/></svg>
+    {%- elif name == 'text' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 11h14M5 16h9"/></svg>
+    {%- elif name == 'arrow' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    {%- elif name == 'out' -%}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5"/></svg>
+    {%- endif -%}
+  {%- endmacro %}
+
+  {% macro dl_row(d) %}
+    <div class="pjd-dl-row{{ ' is-link' if d.href }}" id="dl-{{ d.key }}" data-who="{{ d.who }}">
+      <span class="pjd-dl-th">
+        {%- if d.thumb_url %}<img src="{{ d.thumb_url }}" alt="" loading="lazy" width="104" height="59">
+        {%- else %}<span class="pjd-dl-fr pjd-dl-fr--{{ d.shape }}">{{ icon(d.icon) }}</span>{% endif -%}
+      </span>
+      <span class="pjd-dl-main">
+        <span class="pjd-dl-fmt">{{ d.fmt }}</span>
+        {% if d.href %}<a class="pjd-dl-t" href="{{ d.href }}">{{ d.title }}</a>
+        {% else %}<span class="pjd-dl-t">{{ d.title }}</span>{% endif %}
+        {% if d.meta %}<span class="pjd-dl-meta">{{ d.meta }}</span>{% endif %}
+        <span class="pjd-dl-tgs">
+          {%- for t in d.targets %}<span class="pjd-dl-tg"><b>{{ t.label }}</b><span class="pjd-tone--{{ t.tone }}">{{ t.text }}</span></span>{% endfor -%}
+        </span>
+      </span>
+      <span class="pjd-dl-trk" role="img" aria-label="進度：{% for s in d.stage_rows %}{{ s.name }}{{ '（完成）' if s.state == 'done' else ('（目前）' if s.state == 'cur' else '') }}{{ '、' if not loop.last }}{% endfor %}">
+        {%- for s in d.stage_rows %}<span class="pjd-st pjd-st--{{ s.state }}{{ (' pjd-tone--' ~ d.who) if s.state == 'cur' }}"><i></i><em>{{ s.name }}</em></span>{% endfor -%}
+      </span>
+      <span class="pjd-dl-nx">
+        <span class="pjd-who pjd-tone--{{ d.who }}">{{ d.who_label }}</span>
+        {% if d.action %}<span class="pjd-dl-act">{{ d.action }}{% if d.href %}{{ icon('arrow') }}{% endif %}</span>{% endif %}
+        {% if d.note %}<span class="pjd-dl-note">{{ d.note }}</span>{% endif %}
+        {% if d.mark %}
+          <form class="pjd-dl-mark" method="post" action="/bridge/projects/{{ p.name | urlencode }}/mark">
+            <input type="hidden" name="key" value="{{ d.mark }}">
+            <input type="hidden" name="done" value="{{ '0' if d.marked else '1' }}">
+            <button class="sho-btn sho-btn--ghost" type="submit">
+              {%- if d.marked %}取消標記{% elif d.mark == 'spotify' %}傳好了{% else %}已發布{% endif -%}
+            </button>
+          </form>
+        {% endif %}
+        {% if d.export %}
+          <button class="sho-btn pjd-dl-export" type="button" data-open-dialog="export-full-dialog">用 Resolve 輸出完整版</button>
+        {% endif %}
+        {% if d.check and episode %}
+          <form class="pjd-dl-mark" method="post" action="/bridge/publish/{{ episode | urlencode }}/{{ d.check | urlencode }}/check">
+            <input type="hidden" name="back" value="/bridge/projects/{{ p.name | urlencode }}#dl-{{ d.key }}">
+            <button class="sho-btn sho-btn--ghost" type="submit">現在確認</button>
+          </form>
+        {% endif %}
+        {% if d.start and episode %}
+          {#-- IG 圖卡：貼文定稿了但圖卡還沒開工，或上次沒做成。按了在背景叫 Claude 做 --#}
+          <form class="pjd-dl-mark" method="post" action="/bridge/social-post/{{ episode | urlencode }}/ig-cards">
+            <input type="hidden" name="back" value="/bridge/projects/{{ p.name | urlencode }}#dl-{{ d.key }}">
+            <button class="sho-btn{{ ' sho-btn--ghost' if d.who == 'stuck' }}" type="submit">{{ d.start }}</button>
+          </form>
+        {% endif %}
+      </span>
+    </div>
+  {% endmacro %}
+
+  {#-- 工作台（2026-12-21 新版）：podcast 專案頁最上面就是這一集要做的事，照順序一列一樣；
+       任務、筆記收到最下面。一個專案就是一集，連好之後不在頁面上換集數——真的連錯，
+       改專案筆記的 episode:。 --#}
+  {% macro deliverables_block() %}
+    <section class="pjd-dl" id="deliverables" aria-labelledby="pjd-dl-h">
+      <h2 class="pjd-dl-h" id="pjd-dl-h">這一集要做的事</h2>
+
+      {% if not episode %}
+        <form class="pjd-ep-form" method="post" action="/bridge/projects/{{ p.name | urlencode }}/episode">
+          <label class="pjd-ep-k" for="pjd-ep">集數資料夾</label>
+          {% if episode_choices %}
+            <select id="pjd-ep" name="episode" class="pj-new-kind" required>
+              <option value="">—</option>
+              {% for e in episode_choices %}<option{{ ' selected' if e == episode_suggest }}>{{ e }}</option>{% endfor %}
+            </select>
+          {% else %}
+            <input id="pjd-ep" name="episode" class="pj-new-input" required>
+          {% endif %}
+          <button class="sho-btn" type="submit">連結</button>
+        </form>
+      {% elif deliverables.error %}
+        <p class="pjd-dl-err" role="status">{{ deliverables.error }}</p>
+      {% else %}
+        <div class="pjd-dl-tabs" role="group" aria-label="依狀態篩選">
+          {% for f in deliverables.filters %}
+            <button type="button" class="pjd-dl-tab" data-whos="{{ f.whos }}"
+                    aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ f.label }}
+              <span class="pjd-dl-c pjd-dl-c--{{ f.key }}{{ ' zero' if not f.count }}">{{ f.count }}</span></button>
+          {% endfor %}
+        </div>
+        {% for g in deliverables.groups %}
+          <div class="pjd-dl-grp">
+            <p class="pjd-dl-gh">{{ g.name }}</p>
+            {% if g.name == '社群' and comment_dm %}{{ cdm.block(comment_dm, wide=true) }}{% endif %}
+            {% for d in g.items %}{{ dl_row(d) }}{% endfor %}
+          </div>
+        {% endfor %}
+        <p class="pjd-dl-empty" data-dl-empty hidden>沒有這個狀態的產出。</p>
+      {% endif %}
+    </section>
   {% endmacro %}
 
   <main class="pjd-main">
@@ -98,6 +207,20 @@
         </form>
       </div>
     </header>
+
+    {% if show_deliverables %}
+      {% if episode %}
+      <p class="pjd-meta">{{ episode }}・<a class="sho-lk" href="/bridge/publish?ep={{ episode | urlencode }}">發布排程 →</a></p>
+      {% endif %}
+      {% if deliverables and not deliverables.error %}
+      <p class="pjd-run" role="status"><span class="pjd-run-k">機器</span>
+        {%- if deliverables.running %}<span><i class="pjd-run-dot" aria-hidden="true"></i>{{ deliverables.running }}</span>
+        {%- else %}<span>沒有在跑的工作</span>{% endif %}</p>
+      {% endif %}
+      {{ deliverables_block() }}
+      <details class="pjd-more">
+        <summary>任務 {{ p.total_count }}{% if notes_html %}・專案筆記{% endif %}</summary>
+    {% endif %}
 
     {# ── 還剩多少 / 還差多久 ── #}
     <div class="pjd-stats">
@@ -242,8 +365,23 @@
         <div class="pjd-notes-b">{{ notes_html | safe }}</div>
       </section>
     {% endif %}
+    {% if show_deliverables %}
+      </details>
+    {% endif %}
 
   </section>
+  {% if deliverables and not deliverables.error %}
+  <dialog class="pjd-dlg" id="export-full-dialog" aria-labelledby="export-full-title">
+    <form method="post" action="/bridge/projects/{{ p.name | urlencode }}/export-full">
+      <h2 id="export-full-title">用 Resolve 輸出完整版？</h2>
+      <p>會打開 Resolve 輸出 1080p 完整版（含燒入字幕），大約要一兩個小時，期間 Resolve 會被佔用。輸出好就會登錄，套上你選的標題封面。</p>
+      <div class="pjd-dlg-acts">
+        <button class="sho-btn sho-btn--ghost" type="button" data-close-dialog>取消</button>
+        <button class="sho-btn" type="submit">開始輸出</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
   </main>
 
 <script>
@@ -273,6 +411,44 @@
     f.addEventListener('submit', function (e) {
       if (!window.confirm(f.getAttribute('data-confirm'))) e.preventDefault();
     });
+  });
+
+  // 產出區的狀態篩選（沒有 JS 時全部列出，一樣能用）
+  var dl = document.getElementById('deliverables');
+  if (dl) {
+    var tabs = dl.querySelectorAll('.pjd-dl-tab');
+    var empty = dl.querySelector('[data-dl-empty]');
+    tabs.forEach(function (b) {
+      b.addEventListener('click', function () {
+        var whos = (b.dataset.whos || '').split(' ').filter(Boolean);
+        tabs.forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+        var shown = 0;
+        dl.querySelectorAll('.pjd-dl-grp').forEach(function (g) {
+          var n = 0;
+          g.querySelectorAll('.pjd-dl-row').forEach(function (r) {
+            var on = !whos.length || whos.indexOf(r.dataset.who) !== -1;
+            r.hidden = !on;
+            if (on) n++;
+          });
+          g.hidden = !n;
+          shown += n;
+        });
+        if (empty) empty.hidden = shown > 0;
+      });
+    });
+  }
+
+  // 「用 Resolve 輸出完整版」先跳確認視窗
+  document.querySelectorAll('[data-open-dialog]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var dlg = document.getElementById(b.getAttribute('data-open-dialog'));
+      if (dlg && dlg.showModal) dlg.showModal();
+    });
+  });
+  document.querySelectorAll('dialog').forEach(function (dlg) {
+    var close = dlg.querySelector('[data-close-dialog]');
+    if (close) close.addEventListener('click', function () { dlg.close(); });
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
   });
 
   // live count in the attach panel's footer

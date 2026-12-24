@@ -15,6 +15,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from run_transcript_prose import (  # noqa: E402
+    CUE_PAUSES,
+    CUE_PERIOD_SILENCE,
     _binds,
     _cue_speaker,
     _cue_word_ranges,
@@ -24,8 +26,14 @@ from run_transcript_prose import (  # noqa: E402
     _parse_srt,
     _separator,
     _spaces_to_commas,
+    _timing_mode,
     build_paragraphs,
+    cue_boundary_silences,
+    cue_margins_db,
+    cue_source_spans,
+    cue_tokens,
     render_markdown,
+    trust_decisive_cues,
 )
 
 
@@ -379,3 +387,225 @@ def test_the_outro_would_otherwise_land_on_the_previous_speaker():
     cleaned = build_paragraphs(kept, kept_speakers, kept_ranges, words)
 
     assert all("均一教育平台" not in text for _spk, text in cleaned)
+
+
+# --- 句級模式：沒有 words.json，cue 自己當時間單位 ------------------------------
+#
+# ADR-063 之後字幕只釋出句級時間，`subs/words.json` 不再產生。這支腳本原本硬性
+# 要求它，9 月以後的集數全部洗不出逐字稿（2026-12-06 20261128 毛巾）。
+
+
+def _env(seconds: float, loud: list[tuple[int, float, float]]):
+    """合成兩軌 mic 的能量包絡：`loud` 是 (軌, 起, 迄)，其餘時間趴在噪音底。"""
+    import numpy as np
+
+    from shared.speaker_assign import FRAME_SEC
+
+    env = np.full((2, int(round(seconds / FRAME_SEC))), 1e-4)
+    for mic, t0, t1 in loud:
+        env[mic, int(round(t0 / FRAME_SEC)) : int(round(t1 / FRAME_SEC))] = 0.1
+    return env
+
+
+def _cut_cmap(segments, *, offset=0.0, intro_outro=()):
+    """segments: [(成品起, 成品迄, 來源起)]。"""
+    return {
+        "sources": {"audio": {"path": "normalized.wav", "offset_sec": offset}},
+        "segments": [
+            {"master_start_sec": m0, "master_end_sec": m1, "source_start_sec": src}
+            for m0, m1, src in segments
+        ],
+        "unconformable": [
+            {"master_start_sec": t0, "master_end_sec": t1, "origin": "intro_outro"}
+            for t0, t1 in intro_outro
+        ],
+    }
+
+
+def test_cue_mode_puts_a_comma_at_every_cue_boundary():
+    """句級時間戳首尾相接，量不到停頓——但句級 cue 多半就是一個子句。"""
+    cues = [(0.0, 1.0, "今天很開心"), (1.0, 2.0, "我們來聊聊")]
+    paras = build_paragraphs(cues, [0, 0], [[], []], [], gaps=[0.0, 0.0], scale=CUE_PAUSES)
+    assert paras == [(0, "今天很開心，我們來聊聊。")]
+
+
+def test_cue_mode_measured_silence_turns_the_comma_into_a_period():
+    cues = [(0.0, 1.0, "今天很開心"), (1.0, 2.0, "我們來聊聊")]
+    paras = build_paragraphs(
+        cues, [0, 0], [[], []], [], gaps=[0.0, CUE_PERIOD_SILENCE], scale=CUE_PAUSES
+    )
+    assert paras == [(0, "今天很開心。我們來聊聊。")]
+
+
+def test_cue_mode_still_keeps_a_bound_phrase_together():
+    """邊界預設給逗號，但字數上限切出來的 cue 會把詞組腰斬——黏著詞閘照樣要過。"""
+    cues = [(0.0, 1.0, "這是我的"), (1.0, 2.0, "朋友")]
+    paras = build_paragraphs(cues, [0, 0], [[], []], [], gaps=[0.0, 0.0], scale=CUE_PAUSES)
+    assert paras == [(0, "這是我的朋友。")]
+
+
+def test_word_mode_thresholds_are_untouched_by_the_cue_scale():
+    # 同一組資料、不給 gaps → 仍走詞級 est_gap（0.05s 直接相連）
+    assert _two_cue_case(0.35) == [(0, "前段後段。")]
+
+
+def test_cue_spans_without_a_conform_map_are_the_cue_times():
+    cues = [(1.0, 2.5, "一"), (2.5, 4.0, "二")]
+    assert cue_source_spans(cues) == [[(1.0, 2.5)], [(2.5, 4.0)]]
+
+
+def test_cue_spans_follow_the_cut_back_to_the_source_clock():
+    # 成品 0–10 來自來源 100 起，10–20 來自來源 200 起（中間被剪掉 90 秒）
+    cmap = _cut_cmap([(0.0, 10.0, 100.0), (10.0, 20.0, 200.0)], offset=0.5)
+    spans = cue_source_spans([(2.0, 4.0, "刀口前"), (9.0, 11.0, "跨刀口")], cmap)
+
+    assert spans[0] == [(101.5, 103.5)]  # 100 + 2 − 音檔偏移 0.5
+    assert spans[1] == [(108.5, 109.5), (199.5, 200.5)]
+
+
+def test_a_cue_straddling_the_outro_keeps_only_its_body_part():
+    """片尾沒有 mic 分軌：跨過去的那半句不能拿來量聲音，也不能因此整個 cue 沒證據。"""
+    cmap = _cut_cmap([(0.0, 10.0, 100.0)], intro_outro=[(10.0, 20.0)])
+    spans = cue_source_spans([(9.0, 11.0, "主體最後一句"), (12.0, 14.0, "片尾旁白")], cmap)
+
+    assert spans == [[(109.0, 110.0)], []]
+
+
+def test_cue_tokens_use_the_longest_piece_and_leave_spanless_cues_untimed():
+    cues = [(9.0, 11.5, "跨刀口"), (12.0, 14.0, "沒有來源")]
+    tokens = cue_tokens(cues, [[(109.0, 110.0), (200.0, 201.5)], []])
+
+    assert tokens == [
+        {"word": "跨刀口", "start": 200.0, "end": 201.5},
+        {"word": "沒有來源", "start": None, "end": None},
+    ]
+
+
+def test_margins_are_measured_on_the_source_clock_not_the_cue_clock():
+    """cue 在成品時鐘、mic 分軌在來源時鐘——不換算就量，量到的是別的時間點的聲音。
+
+    2026-12-06 實測兩集：直接拿成品時鐘去量，能量差的正負號與講者判定只有
+    63%／65% 一致（接近亂猜），換回來源時鐘是 98%。
+    """
+    # 成品 0–2 秒這句話，來源在 100–102 秒，是 mic 0 講的；
+    # 來源 0–2 秒剛好是 mic 1 在講別的事。
+    env = _env(110.0, [(1, 0.0, 2.0), (0, 100.0, 102.0)])
+    cues = [(0.0, 2.0, "這句是主持人講的")]
+
+    wrong_clock = cue_margins_db(cues, env)
+    right_clock = cue_margins_db(cues, env, [[(100.0, 102.0)]])
+
+    assert wrong_clock[0] < 0  # 指向 mic 1：錯的人
+    assert right_clock[0] > 0  # 指向 mic 0：對的人
+
+
+def test_margin_is_none_for_a_cue_with_no_source_audio():
+    env = _env(10.0, [(0, 0.0, 2.0)])
+    assert cue_margins_db([(0.0, 2.0, "片尾")], env, [[]]) == [None]
+
+
+def test_boundary_silence_is_found_even_when_the_timestamp_is_a_little_late():
+    """句級 cue 的邊界不是停頓發生的時間點——20260721 呂冠緯實測常差 ±0.15s。"""
+    # 講到 1.0 停、1.6 再開口，但字幕的 cue 邊界標在 1.75
+    env = _env(4.0, [(0, 0.0, 1.0), (0, 1.6, 4.0), (1, 3.5, 4.0)])
+    cues = [(0.0, 1.75, "前一句"), (1.75, 3.0, "後一句")]
+
+    silences = cue_boundary_silences(cues, cue_source_spans(cues), env)
+
+    assert silences[0] == 0.0
+    assert silences[1] == pytest.approx(0.6, abs=0.06)
+
+
+def test_no_silence_between_cues_spoken_back_to_back():
+    env = _env(4.0, [(0, 0.0, 3.0), (1, 3.5, 4.0)])
+    cues = [(0.0, 1.5, "前一句"), (1.5, 3.0, "後一句")]
+
+    assert cue_boundary_silences(cues, cue_source_spans(cues), env) == [0.0, 0.0]
+
+
+def test_silence_that_was_cut_out_does_not_count_as_a_pause():
+    """兩個 cue 之間被剪了一刀：被剪掉的那 4 秒安靜，聽眾根本沒聽到。"""
+    env = _env(7.0, [(0, 0.0, 1.0), (0, 5.0, 6.0), (1, 6.5, 7.0)])
+    cues = [(0.0, 1.0, "刀口前"), (1.0, 2.0, "刀口後")]
+
+    cut = cue_boundary_silences(cues, [[(0.0, 1.0)], [(5.0, 6.0)]], env)
+    assert cut[1] < CUE_PERIOD_SILENCE
+
+    # 對照：同一段聲音如果沒被剪（成品上也隔了 4 秒），那就是一個真的停頓。
+    uncut_cues = [(0.0, 1.0, "前"), (5.0, 6.0, "後")]
+    uncut = cue_boundary_silences(uncut_cues, cue_source_spans(uncut_cues), env)
+    assert uncut[1] == pytest.approx(4.0, abs=0.06)
+
+
+def test_a_whole_sentence_is_not_swallowed_by_the_surrounding_speaker():
+    """夾在對方長段落中間的一整句話，能量差明確就要還給講的人。
+
+    20260722 李海碩：主持人的「而且我知道裡面有很多很硬的書」（3.0 秒、+9.3dB）
+    被平滑掉、掛到來賓名下——替來賓講了他沒講的話，是逐字稿最不能犯的錯。
+    """
+    smoothed = [1, 1, 1]
+    margins = [-20.0, 9.3, -20.0]
+    spans = [[(0.0, 2.0)], [(2.0, 5.0)], [(5.0, 7.0)]]
+
+    assert trust_decisive_cues(smoothed, margins, spans) == [1, 0, 1]
+
+
+def test_a_short_backchannel_stays_inside_the_speakers_paragraph():
+    # 0.4 秒的「對」付不起兩次切換成本——不讓它把對方的段落切成三段
+    assert trust_decisive_cues(
+        [1, 1, 1], [-20.0, 12.0, -20.0], [[(0, 2)], [(2, 2.4)], [(3, 5)]]
+    ) == [
+        1,
+        1,
+        1,
+    ]
+
+
+def test_an_ambiguous_cue_is_left_to_the_smoothing():
+    # 兩軌差不到 7dB = 兩個人同時出聲，能量差不能當證據（那是可疑清單的事）
+    assert trust_decisive_cues([1, 1, 1], [-20.0, 5.0, -20.0], [[(0, 2)], [(2, 6)], [(6, 8)]]) == [
+        1,
+        1,
+        1,
+    ]
+
+
+def test_timing_mode_falls_back_to_cues_when_there_is_no_words_file(tmp_path):
+    missing = tmp_path / "subs" / "words.json"
+    assert _timing_mode("auto", missing) == "cues"
+    assert _timing_mode("cues", missing) == "cues"
+    with pytest.raises(FileNotFoundError):
+        _timing_mode("words", missing)
+
+    missing.parent.mkdir()
+    missing.write_text('{"words": []}', encoding="utf-8")
+    assert _timing_mode("auto", missing) == "words"
+    assert _timing_mode("words", missing) == "words"
+    assert _timing_mode("cues", missing) == "cues"  # 有詞級檔也可以指定用句級
+
+
+def test_run_writes_a_transcript_for_an_episode_without_words_json(tmp_path, monkeypatch):
+    """整條路走一次：只有字幕與 mic 分軌、沒有 subs/words.json，也要洗得出逐字稿。"""
+    import run_transcript_prose as rtp
+
+    episode = tmp_path / "20261128 測試"
+    episode.mkdir()
+    (episode / "transcript.srt").write_text(
+        "1\n00:00:00,000 --> 00:00:02,000\n今天想請你聊聊創業\n\n"
+        "2\n00:00:02,000 --> 00:00:04,000\n你當初為什麼開始\n\n"
+        "3\n00:00:04,000 --> 00:00:06,000\n因為我想解決一個問題\n\n"
+        "4\n00:00:06,000 --> 00:00:08,000\n後來就一路做到今天\n",
+        encoding="utf-8",
+    )
+    # mic 0 = 主持人（前兩句），mic 1 = 來賓（後兩句，中間停了 0.6 秒）
+    env = _env(8.0, [(0, 0.0, 1.8), (0, 2.0, 3.9), (1, 4.3, 5.4), (1, 6.0, 7.9)])
+    monkeypatch.setattr(rtp, "_load_envelopes", lambda _episode_dir: env)
+
+    result = rtp.run(episode, host="張修修", guest="來賓", write_vault=False)
+
+    assert result["timing"] == "cues"
+    assert result["suspect_cues"] == 0
+    assert (episode / "transcript_prose.md").read_text(encoding="utf-8") == (
+        "**張修修**：今天想請你聊聊創業，你當初為什麼開始？\n\n"
+        "**來賓**：因為我想解決一個問題。後來就一路做到今天。\n"
+    )

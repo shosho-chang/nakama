@@ -5,7 +5,7 @@
 
 ## Text layout editor update (2026-08-19)
 
-- The editor remains on the current 1080x1080 cross-platform square. This supersedes the earlier 1080x1350 Instagram-only proposal.
+- The editor uses the canonical canvas: 1080x1350 since 2026-12-24 (ADR-064), 1080x1080 before that.
 - Text layout is an additive, page-bound contract over a closed role/region registry. Each entry stores `x_px`, `y_px`, `width_px`, final `font_start_px`, and optional manual `lines`. Height remains content-driven.
 - Server validation owns the 4px geometry grid, 2px type step, region-specific safe rectangles, page/role identity, and the quote-B-only host-question region. Arbitrary selectors, height, rotation, colour, and font family are rejected.
 - Manual line breaks belong to layout, not Display Copy. Joined lines must exactly reproduce the Display Copy, cannot contain CR or blank lines, and cannot split the exact emphasis substring.

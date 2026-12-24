@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Cookie, Form, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -41,7 +42,6 @@ from scripts.packaging_manifest import load_manifest
 from shared.background_job import (
     atomic_job_write,
     job_expired,
-    job_progress,
     load_job,
     new_job,
 )
@@ -62,7 +62,10 @@ from shared.schemas.packaging import (
     parse_approval_file,
     parse_packages,
 )
+from thousand_sunny import acceptance, youtube_status
 from thousand_sunny.auth import check_auth
+from thousand_sunny.episode_bar import build as build_episode_bar
+from thousand_sunny.episode_bar import here_of
 
 logger = get_logger("nakama.web.packaging")
 
@@ -73,6 +76,7 @@ _templates = Jinja2Templates(
 
 _EP_SLUG_MAX = 80
 _TITLE_MAX = 200
+_TAIPEI = ZoneInfo("Asia/Taipei")
 _NOTE_MAX = 2000
 _SAFE_RECEIPT_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 _DESCRIPTION_GENERATING = "DESCRIPTION_DRAFT_GENERATING"
@@ -148,6 +152,26 @@ def _render_watcher_state_path() -> Path:
     if configured:
         return Path(configured)
     return Path(__file__).resolve().parents[2] / "logs" / "render-watcher-state.json"
+
+
+def _thumbnail_url(episode_slug: str, thumbnail_png: str) -> str:
+    """Package 封面的網址；`?v=` 跟著**這台機器上那個圖檔本身**變（mtime＋大小）。
+
+    2026-12-11（20261208 張旭嵐）修修在 gate 存配方後，桌機 55 秒就照他的位置出好圖，
+    他那一頁卻一直是舊圖。原本的版本號取自配方的 `requested_at`／watcher 的
+    `rendered_at`，跟圖檔無關——gate 與出圖不在同一台時，`packages.json`（19 KB）比
+    PNG（1 MB）先同步到：頁面看到配方檔就宣布完成、用那個版本號抓了一次，抓到的還是
+    舊圖，而版本號之後不會再變，舊圖就被瀏覽器記在「新版」網址底下。
+    版本跟著圖檔走，圖一到網址就變。整頁載入時的 `<img>` 也用這個，不再是無版本的網址。
+    """
+    try:
+        stat = (get_vault_path() / thumbnail_png).stat()
+        seed = f"{stat.st_mtime_ns}:{stat.st_size}"
+    except OSError:
+        seed = "missing"
+    version = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
+    filename = quote(Path(thumbnail_png).name, safe="")
+    return f"/bridge/packaging/{quote(episode_slug, safe='')}/thumbnail/{filename}?v={version}"
 
 
 def _same_requested_at(left: str, right: str) -> bool:
@@ -421,10 +445,10 @@ def _load_cut_tabs(ep_dir: Path, pkg: PackagesFileV1) -> list[dict]:
         is_full = cut_id.casefold() == "full"
         rank = raw.get("rank")
         if not is_full and rank is not None:
-            if not isinstance(rank, int) or not 1 <= rank <= 3 or rank in used_ranks:
+            if not isinstance(rank, int) or rank < 1 or rank in used_ranks:
                 raise HTTPException(
                     status_code=422,
-                    detail=f"manifest.json Long rank 重複或超出 1..3：{rank!r}",
+                    detail=f"manifest.json Long rank 重複或不合法：{rank!r}",
                 )
             used_ranks.add(rank)
         packaging_work = raw.get("packaging")
@@ -497,9 +521,7 @@ def _load_cut_tabs(ep_dir: Path, pkg: PackagesFileV1) -> list[dict]:
             continue
         while next_rank in used_ranks:
             next_rank += 1
-        if next_rank > 3:
-            source = "manifest.json" if manifest_path.is_file() else "packages.json"
-            raise HTTPException(status_code=422, detail=f"{source} 超過三支 Long Highlight")
+        # 2026-12-21 起選段不限三支（手冊本來就寫「幾支都可以」），這裡不再擋第四支。
         row["rank"] = next_rank
         used_ranks.add(next_rank)
     for row in rows:
@@ -537,7 +559,18 @@ def _load_cut_tabs(ep_dir: Path, pkg: PackagesFileV1) -> list[dict]:
             return (2, item["order"])
         return (1, item["rank"])
 
-    return sorted(rows, key=_order)
+    ordered = sorted(rows, key=_order)
+    # 分頁上給人看的名字。`label`（Full／Long 1／Short · id）留著給舊程式與測試。
+    short_no = 0
+    for row in ordered:
+        if row["is_full"]:
+            row["name"] = "完整節目"
+        elif row["is_short"]:
+            short_no += 1
+            row["name"] = f"短片 {short_no}"
+        else:
+            row["name"] = f"長精華 {row['rank']}"
+    return ordered
 
 
 def _scan_episodes() -> list[dict]:
@@ -558,6 +591,21 @@ def _scan_episodes() -> list[dict]:
         conflicts = _sync_conflicts(ep_dir)
         if conflicts:
             row["error"] = f"Syncthing conflict：{', '.join(conflicts)} — 先解 conflict 再進 gate"
+            rows.append(row)
+            continue
+        # 主頻道 YouTube 影片（書籍介紹／主題介紹）走 /bridge/youtube-packaging，
+        # 不套 podcast 的 package 數與 approve 規則
+        from thousand_sunny.routers.youtube_packaging import is_youtube_episode
+
+        if is_youtube_episode(ep_dir):
+            row["youtube"] = True
+            try:
+                row["episode"] = json.loads(
+                    (ep_dir / "packages.json").read_text(encoding="utf-8")
+                ).get("episode", ep_dir.name)
+            except (OSError, json.JSONDecodeError):
+                pass
+            row["youtube_rendered"] = (ep_dir / "cover.png").is_file()
             rows.append(row)
             continue
         pkg_path = ep_dir / "packages.json"
@@ -617,7 +665,10 @@ def _board_context(episode_slug: str) -> dict:
             package_views.append(
                 {
                     "pkg": package,
-                    "title": titles_by_rank.get(package.title_rank),
+                    # 卡片顯示的是這包「配方裡選的那條標題」，不是 package 編號同號的標題
+                    # ——修修 2026-12-04（20261128 毛巾）在封面 1 選了標題 #4，卡片還是 #1。
+                    "title": titles_by_rank.get(_package_title_rank(package, editor_recipe)),
+                    "thumbnail_url": _thumbnail_url(episode_slug, package.thumbnail_png),
                     "editor_recipe": editor_recipe,
                     "recipe_state": _recipe_render_state(
                         package.render_recipe, package.thumbnail_png
@@ -660,6 +711,7 @@ def _board_context(episode_slug: str) -> dict:
         candidate_pool = _center_candidates(ep_dir, cut.cut_id)
         view = {
             "cut": cut,
+            "description": _description_view(pkg.episode, cut.cut_id),
             "approval": approval_by_cut.get(cut.cut_id),
             "packages": package_views,
             # 前 5 名都在上面（標題欄位與「用哪一條標題」下拉），再列一次沒有意義
@@ -684,12 +736,56 @@ def _board_context(episode_slug: str) -> dict:
             ],
         }
         cuts.append(view)
+    cut_tabs = _load_cut_tabs(ep_dir, pkg)
+    for tab in cut_tabs:
+        approval = approval_by_cut.get(tab["cut_id"])
+        tab["chosen"] = bool(approval and approval.approved)
     return {
         "episode_slug": episode_slug,
         "pkg": pkg,
         "cuts": cuts,
-        "cut_tabs": _load_cut_tabs(ep_dir, pkg),
+        "cut_tabs": cut_tabs,
         "cutouts": _load_cutout_choices(episode_slug),
+    }
+
+
+_DESCRIPTION_MAX = 5000  # YouTube 描述硬上限（同 publish_review._DESC_MAX）
+_DESCRIPTION_LOCKED_STATUSES = ("uploading", "uploaded", "published")
+
+
+def _release_youtube_target(episode: str, cut_id: str) -> dict | None:
+    release = get_release(episode, cut_id)
+    if release is None:
+        return None
+    return next((t for t in release["targets"] if t["platform"] == "youtube"), None)
+
+
+def _description_view(episode: str, cut_id: str) -> dict:
+    """Gate 上的描述欄（修修 2026-11-27：「我希望你能把 description 放到 packaging 的頁面裡面」）。
+
+    描述本體存在 release target（跟 /bridge/publish 同一欄），這裡只是另一個編輯入口。
+    完整節目的描述在 Editorial Master seal 後就平行寫好，不必等 packaging 核准。
+    """
+    target = _release_youtube_target(episode, cut_id)
+    if target is None:
+        return {"state": "no_release", "text": "", "locked": False}
+    text = str(target.get("description") or "")
+    error = str(target.get("error") or "")
+    state = "ready"
+    if not text.strip() and error == _DESCRIPTION_GENERATING:
+        # 只讀判斷寫草稿的背景程式還在不在：逾時或已結束就是沒寫完，給「寫描述草稿」
+        # 重來——不然這頁會說「正在寫」、每 5 秒重讀，永遠等下去。
+        job = load_job(_description_job_path(episode, cut_id))
+        process = _DESCRIPTION_PROCESSES.get((episode, cut_id))
+        exited = process is not None and process.poll() is not None
+        state = "interrupted" if job is None or job_expired(job) or exited else "generating"
+    elif not text.strip() and error.startswith(_DESCRIPTION_INTERRUPTED):
+        state = "interrupted"
+    return {
+        "state": state,
+        "text": text,
+        "locked": target.get("status") in _DESCRIPTION_LOCKED_STATUSES,
+        "publish_url": _publish_url(episode, cut_id),
     }
 
 
@@ -1125,24 +1221,6 @@ def _description_state(
     return "missing", None
 
 
-def _description_progress(episode: str, cut_id: str) -> tuple[str | None, int | None]:
-    """這次 description 嘗試從什麼時候開始、上限多久。讀不到就 (None, None)。
-
-    2026-09-17：橫幅只寫「正在產生 Description 草稿」，而頁面每 3 秒 poll 一次卻
-    **只在完成時才重載**——所以那行字從頭到尾動都不動。跑得正常的兩分鐘，跟真的掛掉，
-    在畫面上長得一模一樣。修修因此以為又卡住了。把起跑時刻交出去，讓前端自己走秒。
-    """
-    job = load_job(_description_job_path(episode, cut_id))
-    if job is None:
-        return None, None
-    progress = job_progress(job)
-    if progress is None:
-        return None, None
-    _, limit = progress
-    started = job.get("started_at")
-    return (str(started) if started else None), limit
-
-
 def _episode_dir(episode: str) -> Path:
     configured = os.environ.get("PODCAST_EPISODES_ROOT", "").strip()
     if not configured:
@@ -1230,26 +1308,11 @@ def _ensure_description_handoff(episode: str, cut_id: str, release: dict) -> str
     return "generating"
 
 
-def _failed_publish_prep(episode: str, cut_id: str) -> str | None:
-    """這一支的匯出掛了嗎？掛了就回一句可以印給人看的原因，否則回 None。
+def _publish_prep_state(episode_dir: Path, cut_id: str, *, write: bool = True) -> dict | None:
+    """讀這一支的輸出 receipt；寫著 rendering 但程式已經不在（結束或逾時）就算失敗。
 
-    **這是診斷，不可以有能力把整頁弄掉。** `_episode_dir` 在
-    `PODCAST_EPISODES_ROOT` 沒設時會丟 503——那是「要不要啟動匯出」該有的態度，
-    不是「要不要顯示一面橫幅」該有的。第一版直接呼叫它，於是環境變數一沒設，
-    整個 packaging board 就 503，連挑封面都進不去（CI 抓到，那裡的 fixture 正好
-    把變數 delenv 掉；本機因為 `.env` 有值而沒看見）。跟 #1287 是同一類錯：
-    一個輔助資訊不該有否決整頁的權力。
+    ``write=False`` 給打開頁面用：只回報失敗，不改檔（2026-12-21：打開頁面不做任何事）。
     """
-    try:
-        payload = _publish_prep_state(_episode_dir(episode), cut_id)
-    except (HTTPException, OSError):
-        return None
-    if not payload or payload.get("status") != "failed":
-        return None
-    return str(payload.get("error") or "匯出失敗（沒有更多訊息）")
-
-
-def _publish_prep_state(episode_dir: Path, cut_id: str) -> dict | None:
     receipt = episode_dir / "highlights" / "exports" / f".publish_prep_{cut_id}.json"
     payload = load_job(receipt)
     if not payload or payload.get("status") != "rendering":
@@ -1264,7 +1327,8 @@ def _publish_prep_state(episode_dir: Path, cut_id: str) -> dict | None:
             else "background attempt exceeded its deadline"
         )
         payload = {**payload, "status": "failed", "exit_code": exit_code, "error": reason}
-        atomic_job_write(receipt, payload)
+        if write:
+            atomic_job_write(receipt, payload)
     return payload
 
 
@@ -1294,6 +1358,7 @@ def _require_editorial_master(episode: str) -> None:
 
 def _ensure_publish_prep(episode: str, cut_id: str) -> None:
     """Start or resume the full-resolution export for an approved package."""
+    acceptance.refuse("用 Resolve 輸出影片")
     root_value = os.environ.get("PODCAST_EPISODES_ROOT", "").strip()
     if not root_value:
         raise HTTPException(status_code=503, detail="PODCAST_EPISODES_ROOT 未設定")
@@ -1427,28 +1492,102 @@ def _release_from_receipt(episode: str, cut_id: str) -> dict | None:
 
 
 def _apply_packaging_to_release(
-    pkg: PackagesFileV1, cut_id: str, primary_package: int, release: dict
+    pkg: PackagesFileV1,
+    cut_id: str,
+    primary_package: int,
+    release: dict,
+    title_rank: int | None = None,
 ) -> None:
-    cut = next((row for row in pkg.cuts if row.cut_id == cut_id), None)
-    if cut is None:
-        raise HTTPException(status_code=404, detail=f"cut not found: {cut_id}")
     target = next((row for row in release["targets"] if row["platform"] == "youtube"), None)
     if target is None:
         raise HTTPException(status_code=409, detail="youtube release target 不存在")
     if target["status"] in {"uploading", "uploaded", "published"}:
         raise HTTPException(status_code=409, detail="影片已進入上傳流程，不能更換 Packaging")
+    update_target(target["id"], **_packaging_fields(pkg, cut_id, primary_package, title_rank))
+
+
+def _packaging_fields(
+    pkg: PackagesFileV1,
+    cut_id: str,
+    primary_package: int,
+    title_rank: int | None = None,
+) -> dict:
+    """修修選的那一組，落到 release target 上是哪個標題、哪張封面（只算，不寫）。"""
+    cut = next((row for row in pkg.cuts if row.cut_id == cut_id), None)
+    if cut is None:
+        raise HTTPException(status_code=404, detail=f"cut not found: {cut_id}")
     title_by_rank = {row.rank: row.text for row in cut.titles}
-    if primary_package not in title_by_rank:
-        raise HTTPException(status_code=409, detail="primary package 的標題不存在")
-    fields = {"title": title_by_rank[primary_package]}
+    selected_package = None
     if cut.format == "long":
         selected_package = next(
             (row for row in cut.packages if row.title_rank == primary_package), None
         )
         if selected_package is None:
             raise HTTPException(status_code=409, detail="primary package 不存在")
+    # 修修在標題封面頁直接挑的那條優先（2026-12-21 起標題與封面分開挑）；沒挑過的
+    # 舊核准才照舊以封面配方裡選的那條為準（package 編號只是封面 1／2／3）。
+    if title_rank is None:
+        title_rank = (
+            _package_title_rank(selected_package, selected_package.render_recipe)
+            if selected_package is not None
+            else primary_package
+        )
+    if title_rank not in title_by_rank:
+        raise HTTPException(status_code=409, detail="primary package 的標題不存在")
+    fields = {"title": title_by_rank[title_rank]}
+    if selected_package is not None:
         fields["thumbnail_path"] = selected_package.thumbnail_png
-    update_target(target["id"], **fields)
+    return fields
+
+
+_PRIVACY_TEXT = {"private": "私人", "unlisted": "不公開", "public": "公開"}
+
+
+def _youtube_view(pkg: PackagesFileV1, view: dict) -> dict | None:
+    """這一支已經在 YouTube 上了嗎？在的話，YouTube 上的標題封面跟修修現在選的一不一樣。
+
+    只讀。上傳之後再按「用這組標題和封面」只會記下來；要換到 YouTube 是另一顆鈕
+    （`packaging_push_youtube`），按了先確認。
+    """
+    cut_id = view["cut"].cut_id
+    release = get_release(pkg.episode, cut_id)
+    target = next(
+        (row for row in (release or {}).get("targets") or [] if row.get("platform") == "youtube"),
+        None,
+    )
+    if not target or not target.get("video_id"):
+        return None
+    if target.get("status") not in {"uploaded", "published"}:
+        return None
+    public = (
+        target.get("status") == "published" or target.get("platform_privacy_status") == "public"
+    )
+    info = {
+        "public": public,
+        "privacy": _PRIVACY_TEXT.get(target.get("platform_privacy_status") or "", "私人"),
+        "studio_url": youtube_status.studio_url(str(target["video_id"])),
+        "new_title": None,
+        "new_cover": None,
+    }
+    approval = view.get("approval")
+    if approval is None or not approval.approved:
+        return info
+    try:
+        fields = _packaging_fields(pkg, cut_id, approval.primary_package, approval.title_rank)
+    except HTTPException:
+        return info
+    if fields.get("title") and fields["title"] != target.get("title"):
+        info["new_title"] = fields["title"]
+    if fields.get("thumbnail_path") and fields["thumbnail_path"] != target.get("thumbnail_path"):
+        info["new_cover"] = fields["thumbnail_path"]
+    return info
+
+
+def _package_title_rank(package, recipe) -> int:
+    """這包封面配的是哪一條標題：配方有選就用配方的，沒有才退回 package 編號。"""
+    if recipe is not None and getattr(recipe, "title_rank", None):
+        return int(recipe.title_rank)
+    return int(package.title_rank)
 
 
 @page_router.get("", response_class=HTMLResponse)
@@ -1636,6 +1775,16 @@ async def packaging_center_visual(
 _WATCHER_STALE_SEC = 120
 
 
+def _host_has_run_a_watcher(state: dict) -> bool:
+    """這台機器的狀態檔裡有沒有任何 watcher 回報過（不管現在還活不活著）。
+
+    有＝這台是出圖機，watcher 沒回報就是掛了，要講「沒有人在出圖」。
+    沒有＝這台只是 gate（VPS），進度記在別台，這裡本來就看不到。
+    """
+    watchers = state.get("_watchers")
+    return isinstance(watchers, dict) and bool(watchers)
+
+
 def _watcher_covering(state: dict, episode_slug: str, cut_id: str, package_rank: int) -> str | None:
     """有沒有一支還活著的 watcher 守備這個 package？回它最後回報的時間，或 None。
 
@@ -1780,7 +1929,18 @@ async def packaging_render_status(
         # 別的 cut 上，這支永遠不會被撿走。動畫還讓人以為正在處理。
         watching = _watcher_covering(state, episode_slug, cut_id, package_rank)
         attended = watching is not None
-        if watching is None:
+        if watching is None and not _host_has_run_a_watcher(state):
+            # 這台從來沒有 watcher 回報過＝它只是 gate，出圖在別台（桌機）。出圖進度只記在
+            # 跑 watcher 那台的 logs/ 裡，這台讀不到——所以「沒有人在出圖」是這台不知道，
+            # 不是真的沒人。2026-12-11 修修存完配方就是對著那句話等，桌機其實 13 秒後就
+            # 接手了。不知道就說不知道：attended 給 None，前端不放會動的進度條。
+            attended = None
+            message = "配方已存。出圖在桌機進行，這裡看不到進度；出完圖同步回來，下面的封面會自己換"
+            error_detail = (
+                f"這台的 render watcher 狀態檔沒有任何 watcher 回報過（{state_path}）。"
+                "出圖進度只記在跑 scripts/render_watcher.py 的那台機器上。"
+            )
+        elif watching is None:
             # 警告本身要留——它在說「你按了也不會有事發生」。但「去起一支 watcher」
             # 的對象不是站在 gate 前面的修修，指令搬進技術細節（2026-09-14 盤點）。
             message = "配方已存，但現在沒有人在出圖——這支不會自己動起來"
@@ -1815,21 +1975,18 @@ async def packaging_render_status(
             # 重啟指令給工程師看，不印在進度條上——但它必須在畫面上拿得到，否則
             # 「要重啟」這句話沒有下一步。
             error_detail = (
-                f"桌機端 render watcher 連續 {streak} 次逾時。停掉目前那支 "
-                "scripts/render_watcher.py 行程再重起"
-                "（開機是由 scripts/start_thousand_sunny.ps1 起的）。\n\n"
+                f"桌機端 render watcher 連續 {streak} 次逾時。在桌機的 PowerShell "
+                r"執行 scripts\restart_thousand_sunny.ps1 重啟"
+                "（Bridge 與兩支 watcher 一起重啟，不會多開一份）。\n\n"
                 f"{raw_error or ''}"
             )
         attended = True
 
     thumbnail_url = None
     if status == "done":
-        version_seed = str(row.get("rendered_at") or expected) if row else expected
-        version = hashlib.sha1(version_seed.encode("utf-8")).hexdigest()[:12]
-        filename = quote(Path(package.thumbnail_png).name, safe="")
-        thumbnail_url = (
-            f"/bridge/packaging/{quote(episode_slug, safe='')}/thumbnail/{filename}?v={version}"
-        )
+        # 版本跟著圖檔走，不跟著配方走（見 _thumbnail_url）。配方說出完了、圖檔還沒同步到
+        # 這台時，這裡回的網址會跟頁面上那張一樣——前端據此知道「還沒換」，繼續等。
+        thumbnail_url = _thumbnail_url(episode_slug, package.thumbnail_png)
     # 進度（queued/running/done/failed）講的是「桌機端這一輪做到哪」，配方三態講的
     # 是「現有封面配不配得上這份配方」。兩者必須由同一次讀檔算出來，否則進度條寫著
     # 「新封面已完成」、旁邊的狀態卻還停在「尚未出圖」，人不知道要信哪一個。
@@ -1864,12 +2021,24 @@ def packaging_board(
     composed: str | None = None,
     package_rank: int | None = None,
     cut: str | None = None,
-    release_pending: str | None = None,
-    description_pending: str | None = None,
+    saved: str | None = None,
     nakama_auth: str | None = Cookie(None),
 ):
+    """標題與封面頁。**打開它不做任何事**——只讀。
+
+    2026-12-21 之前，帶 `release_pending=1` 打開會登錄 release、叫 Claude 寫描述，
+    Approve 在成品還沒輸出時會開 Resolve 輸出。那天驗收站拿舊資料庫，以為完整版
+    還沒輸出，按下 Approve 就把 G 槽上的完整版蓋掉了。現在這頁只記錄修修的決定；
+    輸出影片在「看成片」那一頁、按鈕上寫明「用 Resolve 輸出」，另外按。
+    舊網址帶的 `release_pending`／`description_pending` 參數一律忽略。
+    """
     if not check_auth(nakama_auth):
         return RedirectResponse(f"/login?next=/bridge/packaging/{episode_slug}", status_code=302)
+    from thousand_sunny.routers.youtube_packaging import is_youtube_episode
+
+    ep_dir = _packaging_root() / episode_slug
+    if ep_dir.is_dir() and is_youtube_episode(ep_dir):
+        return RedirectResponse(f"/bridge/youtube-packaging/{episode_slug}", status_code=303)
     ctx = _board_context(episode_slug)
     focused_cut = cut
     pending_cut = None
@@ -1887,63 +2056,161 @@ def packaging_board(
         if not focused:
             raise HTTPException(status_code=404, detail=f"cut not found: {cut}")
         ctx["cuts"] = focused
-    if release_pending and cut:
-        if pending_cut is not None:
-            raise HTTPException(status_code=409, detail="Packaging 尚未完成")
-        # 匯出掛掉之後那面橫幅還在說「正在匯出」，而且每 5 秒 poll 一次、永遠不會停
-        # ——`release_pending` 是網址參數，不是狀態，而 `_release_from_receipt` 只認
-        # `rendered`，失敗的 receipt 對它跟「還沒好」長得一模一樣。修修 2026-09-18：
-        # 「Resolve 目前看起來沒有在動⋯⋯我覺得很礙眼，把它拿掉。」礙眼的不是橫幅，
-        # 是它在失敗之後還在說謊。這裡把失敗講出來，並讓前端停止輪詢。
-        failed = _failed_publish_prep(ctx["pkg"].episode, cut)
-        if failed:
-            ctx["release_failed"] = failed
-            release_pending = None
-        release = _release_from_receipt(ctx["pkg"].episode, cut)
-        if release is not None:
-            approval = ctx["cuts"][0]["approval"]
-            if approval is None or not approval.approved:
-                raise HTTPException(status_code=409, detail="Packaging 尚未核准")
-            _apply_packaging_to_release(ctx["pkg"], cut, approval.primary_package, release)
-            description_state = _ensure_description_handoff(ctx["pkg"].episode, cut, release)
-            if description_state == "ready":
-                return RedirectResponse(_publish_url(ctx["pkg"].episode, cut), status_code=303)
-            focused_board = (
-                f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut, safe='')}"
-            )
-            return RedirectResponse(f"{focused_board}&description_pending=1", status_code=303)
-    description_state = None
-    description_error = None
-    if description_pending and cut:
-        release = get_release(ctx["pkg"].episode, cut)
-        if release is not None:
-            description_state, description_error = _description_state(
-                release, ctx["pkg"].episode, cut
-            )
-            if description_state == "ready":
-                return RedirectResponse(_publish_url(ctx["pkg"].episode, cut), status_code=303)
-    description_started_at = None
-    description_limit_sec = None
-    if description_state == "generating" and cut:
-        description_started_at, description_limit_sec = _description_progress(
-            ctx["pkg"].episode, cut
-        )
+    for view in ctx["cuts"]:
+        view["export"] = _export_view(ctx["pkg"].episode, view["cut"].cut_id)
+        view["chosen_title_rank"] = _chosen_title_rank(view)
+        view["youtube"] = _youtube_view(ctx["pkg"], view)
     ctx["asset_version"] = _SHOSHO_ASSET_VERSION
-    # 剛改完字的那支：改字區保持展開（見 packaging_edit_title 的 redirect 註解）
-    ctx["edited_cut"] = edited
-    # 剛存完配方那支：組封面區保持展開（同 edited 的理由 — <details> 會因重載收起）
+    # 剛存完配方那支：組封面區保持展開（<details> 會因重載收起）
     ctx["composed_cut"] = composed
+    ctx["edited_cut"] = edited
     ctx["editor_package_rank"] = package_rank
     ctx["focused_cut"] = focused_cut
     ctx["pending_cut"] = pending_cut
-    ctx["release_pending"] = bool(release_pending)
-    ctx.setdefault("release_failed", None)
-    ctx["description_pending"] = bool(description_pending)
-    ctx["description_state"] = description_state
-    ctx["description_error"] = description_error
-    ctx["description_started_at"] = description_started_at
-    ctx["description_limit_sec"] = description_limit_sec
+    ctx["saved"] = bool(saved)
+    ctx["ebar"] = build_episode_bar(ctx["pkg"].episode, here_of(request))
     return _templates.TemplateResponse(request, "packaging_board.html", ctx)
+
+
+def _chosen_title_rank(view: dict) -> int | None:
+    """頁面上預選哪一條標題：核准過就用核准的；否則用第一組封面配方裡選的那條。"""
+    approval = view.get("approval")
+    if approval is not None and approval.approved:
+        if approval.title_rank:
+            return approval.title_rank
+        item = next(
+            (p for p in view["packages"] if p["pkg"].title_rank == approval.primary_package),
+            None,
+        )
+        if item is not None and item["title"] is not None:
+            return item["title"].rank
+    if view["packages"] and view["packages"][0]["title"] is not None:
+        return view["packages"][0]["title"].rank
+    titles = sorted(view["cut"].titles, key=lambda t: t.rank)
+    return titles[0].rank if titles else None
+
+
+def _export_view(episode: str, cut_id: str) -> dict:
+    """這一支的成品輸出到哪了——只讀，給頁面上那一行狀態用。
+
+    - ``ready``：輸出好了（有 release，或 receipt 寫著 rendered）
+    - ``rendering``：Resolve 正在輸出
+    - ``failed``：上一次輸出失敗（附原因）
+    - ``none``：還沒輸出
+    """
+    release = get_release(episode, cut_id)
+    if release is not None:
+        return {
+            "state": "ready",
+            "at": _taipei_minute(release.get("rendered_at") or release.get("created_at")),
+            "minutes": round(float(release.get("duration_sec") or 0) / 60),
+        }
+    try:
+        payload = _publish_prep_state(_episode_dir(episode), cut_id, write=False)
+    except (HTTPException, OSError):
+        return {"state": "none"}
+    if not payload:
+        return {"state": "none"}
+    status = payload.get("status")
+    if status == "rendering":
+        return {"state": "rendering", "at": _taipei_minute(payload.get("started_at"))}
+    if status == "failed":
+        return {"state": "failed", "error": str(payload.get("error") or "")}
+    if status == "rendered":
+        row = next((r for r in payload.get("cuts", []) if r.get("cut_id") == cut_id), {})
+        return {
+            "state": "ready",
+            "at": None,
+            "minutes": round(float(row.get("duration_sec") or 0) / 60),
+        }
+    return {"state": "none"}
+
+
+def _taipei_minute(value: object) -> str | None:
+    """ISO 時間 → 台北時間「12/18 22:02」；讀不懂就不顯示。"""
+    if not value:
+        return None
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    local = moment.astimezone(_TAIPEI)
+    return f"{local.month}/{local.day} {local:%H:%M}"
+
+
+def finish_export(episode: str, cut_id: str) -> None:
+    """一支成品輸出完之後要接的事：登錄、套上已核准的標題封面、開始寫描述。
+
+    由輸出那支背景程式結束時呼叫（看成片頁的「用 Resolve 輸出」、工作台的完整版
+    輸出）。標題封面還沒核准就只登錄——描述要等標題定了才寫得出來
+    （`publish_description.py` 讀的是核准的那一組）。
+    """
+    release = _release_from_receipt(episode, cut_id)
+    if release is None:
+        return
+    slug = _packaging_slug_for(episode)
+    if slug is None:
+        return
+    ctx = _board_context(slug)
+    approval = next((row["approval"] for row in ctx["cuts"] if row["cut"].cut_id == cut_id), None)
+    if approval is None or not approval.approved:
+        return
+    _apply_packaging_to_release(
+        ctx["pkg"], cut_id, approval.primary_package, release, approval.title_rank
+    )
+    _ensure_description_handoff(episode, cut_id, release)
+
+
+def _packaging_slug_for(episode: str) -> str | None:
+    """集數資料夾名 → vault packaging 目錄名（看 packages.json 的 episode 欄位）。"""
+    root = _packaging_root()
+    if not root.is_dir():
+        return None
+    for child in sorted(root.iterdir()):
+        path = child / "packages.json"
+        if not path.is_file():
+            continue
+        try:
+            if json.loads(path.read_text(encoding="utf-8")).get("episode") == episode:
+                return child.name
+        except (OSError, json.JSONDecodeError):
+            continue
+    return None
+
+
+def _save_title_text(episode_slug: str, cut_id: str, rank: int, text: str) -> bool:
+    """改一條標題的字並落盤；字沒變就什麼都不做。回傳有沒有改。
+
+    首次改字把原文存進 `original_text` 並蓋 `edited_at`——archetype_id /
+    angle_combo / cite / payoff 描述的是**原句**，沒有這欄推導鏈就會謊稱手改後
+    的文字是 panel 跑出來的。重複改字保留最初的 original_text。
+    """
+    path = _packaging_root() / episode_slug / "packages.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    edited = False
+    for raw_cut in data["cuts"]:
+        if raw_cut["cut_id"] != cut_id:
+            continue
+        target = next((t for t in raw_cut["titles"] if t.get("rank") == rank), None)
+        if target is None:
+            raise HTTPException(status_code=404, detail=f"{cut_id} 沒有 rank {rank} 的標題")
+        if target["text"] != text:
+            # setdefault 不夠：TitleV1 序列化後 original_text 這個 key 是存在的
+            # （值 null），setdefault 看到 key 就不寫 → 推導鏈斷掉（2026-08-14
+            # browser UAT 抓到：改完字 original_text 還是 null）。
+            if not target.get("original_text"):
+                target["original_text"] = target["text"]
+            target["edited_at"] = datetime.now(timezone.utc).isoformat()
+            target["text"] = text
+            edited = True
+        break
+    if edited:
+        PackagesFileV1.model_validate(data)  # 驗證失敗即不落盤
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        logger.info("packaging title edit: %s/%s rank=%s", episode_slug, cut_id, rank)
+    return edited
 
 
 @page_router.post("/{episode_slug}/approve")
@@ -1951,18 +2218,26 @@ def packaging_approve(
     episode_slug: str,
     cut_id: str = Form(..., max_length=_EP_SLUG_MAX),
     primary_package: int | None = Form(None),
+    title_rank: int | None = Form(None, ge=1, le=5),
+    title_text_1: str | None = Form(None, max_length=_TITLE_MAX),
+    title_text_2: str | None = Form(None, max_length=_TITLE_MAX),
+    title_text_3: str | None = Form(None, max_length=_TITLE_MAX),
+    title_text_4: str | None = Form(None, max_length=_TITLE_MAX),
+    title_text_5: str | None = Form(None, max_length=_TITLE_MAX),
     nakama_auth: str | None = Cookie(None),
 ):
-    """寫 approval.json（upsert 該 cut 的核准）— 本 router 唯一寫這個檔。
+    """「用這組標題和封面」：寫 approval.json——**只記錄修修的決定**。
 
-    2026-09-15 起只剩 Approve。原本還有一顆 Reject：填理由 → 寫一筆 revision job →
-    桌機 watcher 派 Codex agent 把整包標題與封面重做。修修用過一次之後的評語是
-    「我不知道這裡的 reject 按下去會有什麼行為」，裁決整條拿掉——他實際的工作方式
-    是自己改標題、自己組封面，不是打回去叫機器重做。
+    2026-12-21 起這顆鈕永遠不輸出影片（理由見 `packaging_board`）。成品已經輸出、
+    登錄過的話，順手把標題與封面填進那一支的上傳資料，並開始寫描述草稿；還沒輸出
+    就只記錄，等輸出完由 `finish_export` 接上。
+
+    標題與封面分開挑：`title_rank` 是上架標題用第幾條；`title_text_N` 是頁面上
+    第 N 條標題現在的字——修修直接在列表上改，改過的每一條都存（跟 `/title` 同一套
+    寫法，原句會留下來）。
     """
     if not check_auth(nakama_auth):
         return RedirectResponse("/login?next=/bridge/packaging", status_code=302)
-    approved = True
     if primary_package is None:
         raise HTTPException(status_code=400, detail="approve 需要指定 primary_package (1–3)")
 
@@ -1971,37 +2246,45 @@ def packaging_approve(
     cut = next((c for c in pkg.cuts if c.cut_id == cut_id), None)
     if cut is None:
         raise HTTPException(status_code=404, detail=f"cut not found: {cut_id}")
-    if approved and cut.format == "long" and not any(p.title_rank for p in cut.packages):
+    if cut.format == "long" and not any(p.title_rank for p in cut.packages):
         raise HTTPException(status_code=409, detail="長片尚無 package，先跑 thumbnail-brainstorm")
+    if cut.format == "long" and not any(row.title_rank == primary_package for row in cut.packages):
+        raise HTTPException(status_code=409, detail="primary package 不存在")
+    if title_rank is not None and not any(t.rank == title_rank for t in cut.titles):
+        raise HTTPException(status_code=409, detail=f"{cut_id} 沒有第 {title_rank} 條標題")
+    texts = {
+        1: title_text_1,
+        2: title_text_2,
+        3: title_text_3,
+        4: title_text_4,
+        5: title_text_5,
+    }
+    current = {t.rank: t.text for t in cut.titles}
+    edits = {
+        rank: raw.strip()
+        for rank, raw in texts.items()
+        if raw is not None and rank in current and raw.strip() != current[rank]
+    }
+    if any(not text for text in edits.values()):
+        raise HTTPException(status_code=400, detail="標題不可為空")
+    for rank, text in edits.items():
+        _save_title_text(episode_slug, cut_id, rank, text)
+    if edits:
+        ctx = _board_context(episode_slug)
+        pkg = ctx["pkg"]
 
     ep_dir = _packaging_root() / episode_slug
-    if (
-        approved
-        and cut.format == "long"
-        and not any(row.title_rank == primary_package for row in cut.packages)
-    ):
-        raise HTTPException(status_code=409, detail="primary package 不存在")
-    # 完整版的可行性要在**寫檔之前**問。原本順序是先寫 approval.json、再叫
-    # `_ensure_publish_prep`，於是沒封存的集數留下「board 顯示已核准、releases
-    # 裡什麼都沒有」的半套狀態，再按一次只會更新時間再吃一次錯（20260723 謝伯讓
-    # 2026-09-18 實際留下這種狀態）。同一支函式上面那幾道結構性檢查已經是這個做法。
-    if cut_id == FULL_CUT_ID and get_release(pkg.episode, cut_id) is None:
-        _require_editorial_master(pkg.episode)
-    # Human approval is the final taste decision. Composition receipts and
-    # protected-center checks remain visible diagnostics on the board, but they
-    # must never veto an explicit Approve. Structural failures above still stop
-    # the request because there would be no concrete package to publish.
     existing = _load_approvals(ep_dir, pkg.episode)
     prev = next((a for a in existing.approvals if a.cut_id == cut_id), None)
-    decided_at = datetime.now(timezone.utc)
     entry = ApprovalV1(
         cut_id=cut_id,
         approved=True,
         primary_package=primary_package,
+        title_rank=title_rank,
         # 兩個欄位只為讀得動舊檔而留在 schema 裡；Reject 拿掉後永遠不再寫入，
         # 但已經有值的舊集數（例如 20260805 林之晨 full）要原樣保留，不去覆寫歷史。
         reject_note=prev.reject_note if prev else None,
-        decided_at=decided_at,
+        decided_at=datetime.now(timezone.utc),
         decision="approve",
         # 挑臉／打大字是另一支 form 寫的，approve 不可以把它們洗掉
         # （2026-08-14 browser UAT 抓到：勾完變體再 approve，選擇整個不見）。
@@ -2017,17 +2300,64 @@ def packaging_approve(
         updated.model_dump_json(indent=2) + "\n", encoding="utf-8"
     )
     logger.info("packaging approve: %s/%s", episode_slug, cut_id)
-    focused_board = f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut_id, safe='')}"
-    release = _release_from_receipt(pkg.episode, cut_id)
+
+    release = get_release(pkg.episode, cut_id)
     if release is None:
-        _ensure_publish_prep(pkg.episode, cut_id)
-        return RedirectResponse(f"{focused_board}&release_pending=1", status_code=303)
-    _apply_packaging_to_release(pkg, cut_id, primary_package or 1, release)
-    description_state = _ensure_description_handoff(pkg.episode, cut_id, release)
-    logger.info("packaging -> publish handoff: %s/%s", pkg.episode, cut_id)
-    if description_state != "ready":
-        return RedirectResponse(f"{focused_board}&description_pending=1", status_code=303)
-    return RedirectResponse(_publish_url(pkg.episode, cut_id), status_code=303)
+        try:
+            release = _release_from_receipt(pkg.episode, cut_id)
+        except HTTPException:
+            release = None  # 成品對不上現行版本：只記錄決定，輸出那一步會再處理
+    if release is not None:
+        target = _youtube_target(release)
+        if target["status"] not in {"uploading", "uploaded", "published"}:
+            _apply_packaging_to_release(pkg, cut_id, primary_package, release, title_rank)
+            _ensure_description_handoff(pkg.episode, cut_id, release)
+    return RedirectResponse(
+        f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut_id, safe='')}&saved=1",
+        status_code=303,
+    )
+
+
+@page_router.post("/{episode_slug}/youtube")
+def packaging_push_youtube(
+    episode_slug: str,
+    cut_id: str = Form(...),
+    nakama_auth: str | None = Cookie(None),
+):
+    """影片已經上傳之後，把修修新選的標題／封面換到 YouTube 上那支影片。
+
+    唯一會改 YouTube 上影片的按鈕；描述、標籤、公開設定都不動。按了先確認（頁面上的視窗）。
+    """
+    if not check_auth(nakama_auth):
+        return RedirectResponse("/login?next=/bridge/packaging", status_code=302)
+    acceptance.refuse("改 YouTube 上的影片")
+    ctx = _board_context(episode_slug)
+    view = next((row for row in ctx["cuts"] if row["cut"].cut_id == cut_id), None)
+    if view is None:
+        raise HTTPException(status_code=404, detail=f"cut not found: {cut_id}")
+    approval = view.get("approval")
+    if approval is None or not approval.approved:
+        raise HTTPException(status_code=409, detail="先選好標題和封面")
+    info = _youtube_view(ctx["pkg"], view)
+    if info is None:
+        raise HTTPException(status_code=409, detail="這一支還沒傳到 YouTube")
+    if info["new_title"] or info["new_cover"]:
+        target = _youtube_target(get_release(ctx["pkg"].episode, cut_id))
+        try:
+            youtube_status.push_title_and_cover(
+                target,
+                title=info["new_title"],
+                thumbnail_ref=info["new_cover"],
+                vault=get_vault_path(),
+            )
+        except Exception as exc:  # noqa: BLE001 — 憑證、配額、檔案太大都要讓他看得到
+            raise HTTPException(
+                status_code=502, detail=f"YouTube 沒有接受：{str(exc)[:300]}"
+            ) from exc
+    return RedirectResponse(
+        f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut_id, safe='')}",
+        status_code=303,
+    )
 
 
 @page_router.post("/{episode_slug}/description/retry")
@@ -2049,8 +2379,11 @@ async def packaging_retry_description(
     if state not in {"ready", "generating"}:
         target = _youtube_target(release)
         _start_description_draft(ctx["pkg"].episode, cut_id, int(target["id"]))
-    focused_board = f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut_id, safe='')}"
-    return RedirectResponse(f"{focused_board}&description_pending=1", status_code=303)
+    return RedirectResponse(
+        f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut_id, safe='')}"
+        f"#desc-edit-{quote(cut_id, safe='')}",
+        status_code=303,
+    )
 
 
 @page_router.post("/{episode_slug}/variant")
@@ -2096,6 +2429,7 @@ def packaging_select_variant(
         cut_id=cut_id,
         approved=prev.approved if prev else False,
         primary_package=prev.primary_package if prev else 1,
+        title_rank=prev.title_rank if prev else None,
         reject_note=prev.reject_note if prev else None,
         decided_at=datetime.now(timezone.utc),
         # 挑變體不是裁決：沒按過 Approve/Reject 就維持 None，board 才不會把
@@ -2192,6 +2526,7 @@ async def packaging_center_search(
         cut_id=cut_id,
         approved=prev.approved if prev else False,
         primary_package=prev.primary_package if prev else 1,
+        title_rank=prev.title_rank if prev else None,
         reject_note=prev.reject_note if prev else None,
         decided_at=datetime.now(timezone.utc),
         decision=prev.decision if prev else None,
@@ -2435,6 +2770,7 @@ def packaging_compose(
         cut_id=cut_id,
         approved=prev.approved if prev else False,
         primary_package=prev.primary_package if prev else 1,
+        title_rank=prev.title_rank if prev else None,
         reject_note=prev.reject_note if prev else None,
         decided_at=datetime.now(timezone.utc),
         decision=prev.decision if prev else None,
@@ -2485,6 +2821,38 @@ def packaging_compose(
     )
 
 
+@page_router.post("/{episode_slug}/description")
+def packaging_edit_description(
+    episode_slug: str,
+    cut_id: str = Form(..., max_length=_EP_SLUG_MAX),
+    description: str = Form("", max_length=_DESCRIPTION_MAX + 500),
+    nakama_auth: str | None = Cookie(None),
+):
+    """描述手改字：寫進 release target（同 /bridge/publish 那一欄），不碰 packages.json。"""
+    if not check_auth(nakama_auth):
+        return RedirectResponse("/login?next=/bridge/packaging", status_code=302)
+    ctx = _board_context(episode_slug)
+    if not any(view["cut"].cut_id == cut_id for view in ctx["cuts"]):
+        raise HTTPException(status_code=404, detail=f"cut not found: {cut_id}")
+    target = _release_youtube_target(ctx["pkg"].episode, cut_id)
+    if target is None:
+        raise HTTPException(status_code=409, detail="成品還沒匯出（publish_prep），沒有地方存描述")
+    if target.get("status") in _DESCRIPTION_LOCKED_STATUSES:
+        raise HTTPException(status_code=409, detail="已上傳／上傳中——描述鎖定")
+    text = description.replace("\r\n", "\n").strip()
+    if len(text) > _DESCRIPTION_MAX:
+        raise HTTPException(status_code=422, detail=f"描述 ≤{_DESCRIPTION_MAX} 字")
+    if "{{TODO_" in text:
+        raise HTTPException(status_code=422, detail="描述還有 {{TODO_*}} 佔位符——先填掉")
+    update_target(target["id"], description=text)
+    logger.info("packaging description edit: %s/%s", episode_slug, cut_id)
+    return RedirectResponse(
+        f"/bridge/packaging/{quote(episode_slug, safe='')}?cut={quote(cut_id, safe='')}"
+        f"#desc-edit-{quote(cut_id, safe='')}",
+        status_code=303,
+    )
+
+
 @page_router.post("/{episode_slug}/title")
 def packaging_edit_title(
     episode_slug: str,
@@ -2519,31 +2887,7 @@ def packaging_edit_title(
     if cut.format == "short":
         rank = 1  # 短片只有一條標題，忽略傳入的 rank
 
-    ep_dir = _packaging_root() / episode_slug
-    path = ep_dir / "packages.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    edited = False
-    for raw_cut in data["cuts"]:
-        if raw_cut["cut_id"] != cut_id:
-            continue
-        target = next((t for t in raw_cut["titles"] if t.get("rank") == rank), None)
-        if target is None:
-            raise HTTPException(status_code=404, detail=f"{cut_id} 沒有 rank {rank} 的標題")
-        if target["text"] != text:
-            # setdefault 不夠：TitleV1 序列化後 original_text 這個 key 是存在的
-            # （值 null），setdefault 看到 key 就不寫 → 推導鏈斷掉（2026-08-14
-            # browser UAT 抓到：改完字 original_text 還是 null）。
-            if not target.get("original_text"):
-                target["original_text"] = target["text"]
-            target["edited_at"] = datetime.now(timezone.utc).isoformat()
-            target["text"] = text
-            edited = True
-        break
-
-    if edited:
-        PackagesFileV1.model_validate(data)  # 驗證失敗即不落盤
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        logger.info("packaging title edit: %s/%s rank=%s", episode_slug, cut_id, rank)
+    _save_title_text(episode_slug, cut_id, rank, text)
     # 帶回 `?edited=<cut_id>`：改完一條後 <details> 會因為重載而收起，要再點一次
     # 才能改下一條（2026-07-30 browser UAT 抓到）。template 靠這個把該支的改字區
     # 保持展開並 scroll 回來。

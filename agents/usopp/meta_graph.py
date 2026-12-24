@@ -400,7 +400,18 @@ class MetaGraphClient:
         message: str,
         checkpoint: Checkpoint,
         save_checkpoint: SaveCheckpoint,
+        scheduled_at: datetime | None = None,
     ) -> MetaPublishResult:
+        """``scheduled_at`` 有給：貼文交給 FB 排程，到點由 FB 自己公開（這時還沒有網址）。"""
+        photo_data = {"published": "false"}
+        feed_data: dict[str, Any] = {}
+        if scheduled_at is not None:
+            photo_data["temporary"] = "true"  # 排程貼文的附圖，Meta 規定要標這個
+            feed_data = {
+                "published": "false",
+                "scheduled_publish_time": self._unix(scheduled_at),
+                "unpublished_content_type": "SCHEDULED",
+            }
         if not image_urls:
             raise MetaGraphError("Facebook multi-photo post requires at least one image")
         photo_ids = checkpoint.setdefault("photo_ids", [])
@@ -410,7 +421,7 @@ class MetaGraphClient:
             response = self._request(
                 "POST",
                 f"{self.config.page_id}/photos",
-                data={"url": image_urls[index], "published": "false"},
+                data={"url": image_urls[index], **photo_data},
             )
             photo_ids.append(self._required_id(response, f"Facebook unpublished photo {index}"))
             self._save(checkpoint, save_checkpoint)
@@ -426,16 +437,57 @@ class MetaGraphClient:
                         [{"media_fbid": photo_id} for photo_id in photo_ids],
                         separators=(",", ":"),
                     ),
+                    **feed_data,
                 },
             )
             post_id = self._required_id(response, "Facebook multi-photo post")
             checkpoint["post_id"] = post_id
             self._save(checkpoint, save_checkpoint)
 
+        if scheduled_at is not None:
+            return self._result(post_id, None, checkpoint)
         permalink = self._resolve_permalink(
             post_id, checkpoint, save_checkpoint, field="permalink_url"
         )
         return self._result(post_id, permalink, checkpoint)
+
+    # ── FB 排程貼文：看、改時間、取消 ──────────────────────────────────────────
+
+    def facebook_post(self, post_id: str) -> Mapping[str, Any]:
+        """這則貼文公開了沒、排在什麼時候、網址。"""
+        return self._request(
+            "GET",
+            post_id,
+            params={"fields": "id,is_published,scheduled_publish_time,permalink_url"},
+        )
+
+    def find_scheduled_facebook_post(self, *, message: str, scheduled_at: datetime) -> str | None:
+        """粉專的排程清單裡，同一個時間、同一篇字的那一則；沒有就是沒排進去。"""
+        wanted, moment = " ".join(message.split()), self._unix(scheduled_at)
+        response = self._request(
+            "GET",
+            f"{self.config.page_id}/scheduled_posts",
+            params={"fields": "id,message,scheduled_publish_time", "limit": 100},
+        )
+        for post in response.get("data") or []:
+            if (
+                str(post.get("scheduled_publish_time") or "") == str(moment)
+                and " ".join(str(post.get("message") or "").split()) == wanted
+            ):
+                return str(post["id"])
+        return None
+
+    def reschedule_facebook_post(self, post_id: str, scheduled_at: datetime) -> None:
+        self._request("POST", post_id, data={"scheduled_publish_time": self._unix(scheduled_at)})
+
+    def delete_facebook_post(self, post_id: str) -> None:
+        self._request("DELETE", post_id)
+
+    @staticmethod
+    def _unix(moment: datetime) -> int:
+        if moment.tzinfo is None or moment.utcoffset() is None:
+            raise ValueError("scheduled_at must be timezone-aware")
+        return int(moment.timestamp())
 
     def _request(
         self,

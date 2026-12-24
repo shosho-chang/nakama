@@ -15,6 +15,37 @@ body.sho .rt-main {
   box-sizing: border-box;
 }
 
+/* ── Tabs：辦公室租屋 / 買新家（底線分頁，design-system 禁藥丸）──────────── */
+body.sho .rt-tabs {
+  display: flex;
+  gap: var(--sho-s-5);
+  margin: 0 0 var(--sho-s-4);
+  border-bottom: 1px solid var(--sho-line);
+}
+body.sho .rt-tab {
+  margin-bottom: -1px;
+  padding: var(--sho-s-2) 0;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sho-text-2);
+  text-decoration: none;
+  transition: color var(--sho-t-fast) var(--sho-ease), border-color var(--sho-t-fast) var(--sho-ease);
+}
+body.sho .rt-tab:hover {
+  color: var(--sho-ink);
+  border-bottom-color: var(--sho-line-2);
+}
+body.sho .rt-tab[aria-current="page"] {
+  color: var(--sho-accent-2);
+  border-bottom-color: var(--sho-accent);
+}
+body.sho .rt-tab:focus-visible {
+  outline: none;
+  box-shadow: var(--sho-focus);
+  border-radius: var(--sho-r-1);
+}
+
 /* ── Header ─────────────────────────────────────────────────────────────── */
 body.sho .rt-head {
   padding-bottom: var(--sho-s-4);
@@ -321,11 +352,13 @@ body.sho .rt-sum-n {
 body.sho .rt-sum-l {
   font-size: 12.5px;
 }
-body.sho .rt-sum--urgent .rt-sum-l {
+body.sho .rt-sum--urgent .rt-sum-l,
+body.sho .rt-sum--watch .rt-sum-l {
   color: var(--sho-text);
   font-weight: 600;
 }
-body.sho .rt-sum--urgent .rt-sum-l::before {
+body.sho .rt-sum--urgent .rt-sum-l::before,
+body.sho .rt-sum--watch .rt-sum-l::before {
   /* orange as a dot, not as text colour (accent fails AA on body text) */
   content: "";
   display: inline-block;
@@ -353,7 +386,8 @@ body.sho .rt-sec-title {
   font-weight: 700;
   color: var(--sho-ink);
 }
-body.sho .rt-sec--urgent .rt-sec-title .sho-kicker-n {
+body.sho .rt-sec--urgent .rt-sec-title .sho-kicker-n,
+body.sho .rt-sec--watch .rt-sec-title .sho-kicker-n {
   color: var(--sho-accent-2);
   border-color: var(--sho-accent-line);
 }

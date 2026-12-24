@@ -416,6 +416,31 @@ def test_full_cut_upload_pair_is_named_after_the_episode(tmp_path, monkeypatch):
     assert not list(exports.glob("*.tmp"))
 
 
+def test_full_cut_extracts_podcast_mp3_before_the_video_render(tmp_path, monkeypatch):
+    """音檔先出、影像後出（修修 2026-11-27）。
+
+    mp3 只要 seal 的 master.mp4，不必等一兩小時的燒字幕 render。
+    """
+    module = _load_publish_prep()
+    monkeypatch.setattr(module, "_probe", lambda path: (6146.9, path.stat().st_size))
+    root = _sealed_with_srt(tmp_path)
+    project = _Project(_Timeline(TIMELINE["name"]))
+    jobs_when_extracted: list[int] = []
+
+    def fake_mp3(video: Path, target: Path) -> Path:
+        jobs_when_extracted.append(project.jobs)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"mp3")
+        return target
+
+    monkeypatch.setattr(module, "_extract_podcast_mp3", fake_mp3)
+
+    module.export_cut(_Resolve(), project, root, module.full_cut(root))
+
+    assert jobs_when_extracted == [0]
+    assert project.jobs == 1
+
+
 def test_full_cut_without_master_srt_stops_before_rendering(tmp_path, monkeypatch):
     """完整版 render 一次一兩個小時——跑完才發現沒字幕可上傳是白工。"""
     module = _load_publish_prep()

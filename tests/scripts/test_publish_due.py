@@ -418,3 +418,13 @@ def test_live_scan_failure_records_secret_free_failure_and_returns_nonzero(monke
     assert payload["scan_error"] == "RuntimeError"
     assert failures == [(JOB_NAME, "due scan failed: RuntimeError")]
     assert "secret" not in repr(payload) + repr(failures)
+
+
+def test_reels_missed_by_more_than_the_limit_wait_for_a_person():
+    now = datetime(2026, 8, 25, 12, 0, tzinfo=UTC)
+    _short("S1", now - timedelta(minutes=30))
+    _short("S2", now - timedelta(hours=3))
+    assert len(scan_due(now=now)["candidates"]) == 2
+    plan = scan_due(now=now, max_late=timedelta(hours=1))
+    assert [c["cut_id"] for c in plan["candidates"]] == ["S1"]
+    assert plan["counts"]["excluded_missed"] == 1

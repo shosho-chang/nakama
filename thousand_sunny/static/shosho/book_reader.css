@@ -15,6 +15,12 @@ html,
 body.sho { height: 100%; }
 body.sho {
   margin: 0;
+  /* 直向 flex：工具列／衝突橫幅／進度細條各佔自己的高度，剩下的全部給
+     .reader-shell。原本 shell 寫死 calc(100vh - 56px)，假設工具列一定 56px ——
+     工具列在平板／電子閱讀器寬度折成兩三行（實測 119px）時 shell 就比視窗高，
+     整頁多出捲動，每頁最後一行被底部進度列裁掉（修修 2026-12-16）。 */
+  display: flex;
+  flex-direction: column;
   background: var(--sho-bg);
   color: var(--sho-text);
   transition: background var(--sho-t-base) var(--sho-ease),
@@ -111,6 +117,30 @@ body.sho .reader-conflict-banner {
 body.sho .reader-conflict-banner[hidden] { display: none; }
 body.sho .reader-conflict-banner .rcb-icon { color: var(--sho-accent); }
 
+/* 登入過期橫幅（修修 2026-12-19）— 沿用上面衝突橫幅的樣子，多一顆重新登入按鈕。
+   浮在閱讀區上緣（.reader-shell 是定位基準），蓋在書頁自己的 48px 上留白上：
+   高度壓在 45px 以內，不會遮到內文，也不會改變閱讀區高度而讓整章重新分頁。 */
+body.sho .reader-auth-banner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  align-items: center;
+  /* 浮在書頁上面，底色要不透明：同一層淡橘色疊在頁面底色上 */
+  background: linear-gradient(var(--sho-accent-soft), var(--sho-accent-soft)), var(--sho-bg);
+  padding-top: var(--sho-s-1);
+  padding-bottom: var(--sho-s-1);
+}
+body.sho .reader-auth-banner .rcb-text { flex: 1 1 auto; }
+body.sho .reader-auth-banner .icon-btn {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: var(--sho-s-1) var(--sho-s-4);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 /* ── Progress rail (top hairline bar) ───────────────────────────────── */
 body.sho .reader-progress {
   position: sticky;
@@ -201,9 +231,11 @@ body.sho .ingest-wrap[data-disabled-reason]:focus-within::after {
 
 /* ── Reader shell + foliate view ────────────────────────────────────── */
 body.sho .reader-shell {
-  height: calc(100vh - 56px);
+  position: relative;  /* 登入過期橫幅的定位基準 */
+  flex: 1 1 auto;      /* 視窗高度扣掉上方各列後剩下的空間（見 body.sho 的 flex） */
+  min-height: 0;
   width: 100%;
-  padding-bottom: 2.2rem;
+  padding-bottom: 2.2rem;   /* 讓出固定在底部的閱讀進度列 */
 }
 body.sho foliate-view {
   display: block;
@@ -375,6 +407,14 @@ body.sho .reader-progress-footer .rpf-chapter {
 }
 body.sho .reader-progress-footer .rpf-sep { opacity: 0.5; }
 body.sho .reader-progress-footer .rpf-percent { font-variant-numeric: tabular-nums; }
+/* ADR-072 D6：還沒送到伺服器的劃線與筆記。比其他字深一階、加粗，電子紙上也看得出來；
+   窄螢幕時章名先縮，這一段不縮。 */
+body.sho .reader-progress-footer .rpf-pending {
+  flex-shrink: 0;
+  color: var(--sho-text-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 
 /* ── Selection popup (H / A / C) ────────────────────────────────────── */
 body.sho .ann-popup {
@@ -408,6 +448,38 @@ body.sho .ann-popup button:focus-visible {
   border-color: var(--sho-accent);
   color: var(--sho-accent);
   outline: none;
+}
+
+/* Docked variant — 觸控／手寫筆選字（修修 2026-12-16，電子閱讀器）。
+   瀏覽器原生的選取工具列跟著選取範圍走，會蓋住浮在同一處的選單（Android Chrome
+   實機回報）；選單改停靠在畫面下緣，蓋在閱讀進度列上（選字的當下不需要看進度）。
+   何時停靠由 book_reader.js 的 shouldDockPopup() 決定。髮絲線分層、不靠陰影；
+   按鈕 48px 高，手指按得準。 */
+body.sho .ann-popup.is-docked {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto;
+  justify-content: center;
+  gap: var(--sho-s-3);
+  padding: var(--sho-s-2) var(--sho-s-4);
+  padding-bottom: calc(var(--sho-s-2) + env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-top: 1px solid var(--sho-line-2);
+  border-radius: 0;
+  box-shadow: none;
+}
+body.sho .ann-popup.is-docked button {
+  flex: 1 1 0;
+  max-width: 240px;
+  min-height: 48px;
+  padding: var(--sho-s-2) var(--sho-s-4);
+  font-size: 15px;
+  border-color: var(--sho-line-2);
+}
+body.sho .ann-popup.is-docked button:active {
+  background: var(--sho-accent-soft);
+  border-color: var(--sho-accent);
 }
 
 /* ── Native <dialog> — annotation / comment / reflection ────────────── */
@@ -444,6 +516,64 @@ body.sho dialog.ann-dialog .excerpt {
   border-radius: 0 var(--sho-r-1) var(--sho-r-1) 0;
 }
 body.sho dialog.ann-dialog .excerpt[hidden] { display: none; }
+/* ADR-072 Fork B1（修修 2026-12-22）：這則在別處也改過時，列出另一個版本。
+   說明在框外（它講的是框下面的文字框）；另一個版本放在髮絲線外框裡，跟上面的摘錄
+   （灰底加橘色左線）分開，裡面的字跟文字框同一個字級，兩個版本比得起來。 */
+body.sho dialog.ann-dialog .ann-other {
+  margin-bottom: var(--sho-s-3);
+}
+body.sho dialog.ann-dialog .ann-other-box {
+  border: 1px solid var(--sho-line);
+  border-radius: var(--sho-r-1);
+  padding: 8px 10px;
+}
+body.sho dialog.ann-dialog .ann-other[hidden],
+body.sho dialog.ann-dialog .ann-other-text[hidden] { display: none; }
+body.sho dialog.ann-dialog .ann-other-why {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--sho-text-2);
+  margin: 0 0 var(--sho-s-2);
+}
+body.sho dialog.ann-dialog .ann-other-head {
+  display: flex;
+  flex-wrap: wrap;            /* 窄螢幕放不下時，按鈕換到下一行，標籤不被擠斷 */
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sho-s-1) var(--sho-s-2);
+}
+body.sho dialog.ann-dialog .ann-other-label {
+  font-family: var(--sho-font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  color: var(--sho-muted);
+}
+body.sho dialog.ann-dialog .ann-other-use {
+  flex-shrink: 0;
+  font-family: var(--sho-font-sans);
+  font-size: 12.5px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: var(--sho-r-1);
+  border: 1px solid var(--sho-line);
+  background: var(--sho-bg);
+  color: var(--sho-text);
+  cursor: pointer;
+}
+body.sho dialog.ann-dialog .ann-other-use:hover,
+body.sho dialog.ann-dialog .ann-other-use:focus-visible {
+  outline: none;
+  border-color: var(--sho-accent);
+}
+body.sho dialog.ann-dialog .ann-other-text {
+  margin-top: var(--sho-s-1);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--sho-text);
+  white-space: pre-wrap;
+  max-height: 9rem;
+  overflow: auto;
+}
 body.sho dialog.ann-dialog .row {
   display: flex;
   flex-direction: column;
@@ -729,6 +859,10 @@ body.sho #ann-toast.show {
   opacity: 1;
   transform: translateY(0);
 }
+/* 告知狀態用（例如「目前連不上網路」「已存到這台裝置」）：墨色底，不借用錯誤的紅色。 */
+body.sho #ann-toast.info {
+  background: var(--sho-ink);
+}
 
 /* ── Reduced motion ─────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
@@ -913,4 +1047,155 @@ body.sho .reader-theme-slot .sho-theme-toggle {
 @media (max-width: 768px) {
   body.sho .ann-popup { gap: 8px; padding: 8px; }
   body.sho .ann-popup button { min-height: 40px; padding: 8px 14px; font-size: 14px; }
+}
+
+/* ── 工具列排不下時（修修 2026-12-17）──────────────────────────────────────
+   769px 以上：右側控制項不縮、按鈕文字不折行。空間不夠時由書名與作者（ellipsis）
+   吸收 —— 原本是按鈕文字折成直排（首／頁、觀／看／筆／記），工具列長到 119px。
+   手機（≤768px）的版面不動。 */
+@media (min-width: 769px) {
+  body.sho .reader-bar .right { flex-shrink: 0; }
+  body.sho .reader-bar .icon-btn { white-space: nowrap; }
+  body.sho .reader-bar .meta {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* 字體下拉的外層 label：在工具列上只是透明的包裝（文字標籤藏著），搬進
+   「更多」選單後變成一列「字體 ［下拉］」。 */
+body.sho .type-font-row { display: inline-flex; align-items: center; }
+
+/* ── 工具列「更多」選單 ──────────────────────────────────────────────────
+   769–1279px（平板、電子閱讀器、小筆電）：字級／目錄／明暗 留在列上，其餘帶
+   data-overflow 的控制項由 book_reader.js 搬進這個面板。面板以 .reader-bar
+   （sticky = 定位基準）為準，貼在工具列下緣、讓開 3px 的進度細條。
+   沒有動畫：電子紙上任何過場都是殘影。 */
+body.sho .more-toggle { display: none; }
+body.sho .more-only { display: none; }          /* 只在選單裡出現的文字標籤 */
+body.sho .more-icon {
+  display: inline-block;
+  position: relative;
+  width: 14px;
+  height: 10px;
+  border-top: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+}
+body.sho .more-icon::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  border-top: 2px solid currentColor;
+}
+
+/* 開著的時候按鈕本身也要看得出來（不能只靠點完殘留的 hover） */
+body.sho .more-toggle[aria-expanded="true"] {
+  border-color: var(--sho-accent);
+  color: var(--sho-accent);
+}
+
+body.sho .reader-more {
+  position: absolute;
+  top: calc(100% + var(--sho-s-1));
+  right: var(--sho-s-5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 232px;
+  padding: var(--sho-s-1);
+  background: var(--sho-bg);
+  border: 1px solid var(--sho-line-2);
+  border-radius: var(--sho-r-2);
+  box-shadow: 0 6px 18px color-mix(in oklch, var(--sho-ink) 15%, transparent);
+}
+body.sho .reader-more[hidden] { display: none; }
+
+/* 選單裡的每一列：48px 高，手指按得準；圖示 + 文字靠左 */
+body.sho .reader-more .icon-btn,
+body.sho .reader-more .type-font-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sho-s-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--sho-s-2) var(--sho-s-3);
+  border: 1px solid transparent;
+  border-radius: var(--sho-r-1);
+  background: transparent;
+  color: var(--sho-text);
+  font-family: var(--sho-font-mono);
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  text-align: left;
+}
+body.sho .reader-more .ingest-wrap { display: flex; }
+body.sho .reader-more .btn-label,
+body.sho .reader-more .more-only { display: inline; }
+body.sho .reader-more .icon-btn:hover,
+body.sho .reader-more .icon-btn:focus-visible {
+  background: var(--sho-bg-2);
+  border-color: var(--sho-line);
+  color: var(--sho-text);
+}
+body.sho .reader-more .icon-btn:active {
+  background: var(--sho-accent-soft);
+  border-color: var(--sho-accent-line);
+}
+
+/* 字體那一列：標籤在左、下拉在右 */
+body.sho .reader-more .type-font-row {
+  justify-content: space-between;
+  padding-top: var(--sho-s-1);       /* 下拉本身 36px 高，上下收一點，整列維持 48px */
+  padding-bottom: var(--sho-s-1);
+}
+body.sho .reader-more .type-font-row .more-glyph {
+  flex: 0 0 18px;             /* 與其他列的 emoji 圖示同寬（14px 字級下實測 17.8px），文字才對得齊 */
+  font-size: 12px;
+  text-align: center;
+  color: var(--sho-text-2);
+}
+body.sho .reader-more .type-font-row .btn-label { margin-right: auto; }
+body.sho .reader-more .type-font {
+  min-height: 36px;
+  max-width: 150px;
+  padding: 6px var(--sho-s-2);
+  border: 1px solid var(--sho-line-2);
+  border-radius: var(--sho-r-1);
+  background: var(--sho-bg);
+  color: var(--sho-text);
+  font-family: var(--sho-font-mono);
+  font-size: 14px;
+  cursor: pointer;
+}
+body.sho .reader-more .type-font:focus-visible {
+  outline: none;
+  box-shadow: var(--sho-focus);
+}
+
+/* 刪除是破壞性動作：用一條髮絲線跟其他項目隔開 */
+body.sho .reader-more #deleteBookBtn {
+  position: relative;
+  margin-top: 9px;
+}
+body.sho .reader-more #deleteBookBtn::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  border-top: 1px solid var(--sho-line);
+}
+
+@media (min-width: 769px) and (max-width: 1279px) {
+  body.sho .more-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  /* JS 把項目搬進面板之前的那一瞬間，先別讓它們擠在列上閃一下 */
+  body.sho .reader-bar .right > [data-overflow],
+  body.sho .reader-type > [data-overflow] { display: none; }
 }

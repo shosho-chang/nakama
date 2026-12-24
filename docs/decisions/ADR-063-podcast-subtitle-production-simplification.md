@@ -265,6 +265,107 @@ What it does not change:
   Its `plan`／`run`／`emit` consumed a Verified Projection, so they now stop with a clear
   “字幕來源待重做” message until the owner decides the new subtitle source during that redesign.
 
+## Amendment — 2026-12-04: Release v2 — audio for every unresolved component, tolerant matching, unsupported Memo flagged
+
+**Problem.** Episode `20261128 毛巾` shipped Memo text that no source supported (cue 1750 Memo
+「我沒有醫生」, both audits「我們有醫生」, both engines heard「我们有医生」). Two causes:
+
+1. A latent matching bug. Faster-Whisper and Qwen3-ASR answer in Simplified Chinese; Memo and audit
+   candidates are Traditional. v1 compared them by NFKC + casefold equality only, and the target
+   observation concatenates every overlapping segment, so Faster's coarse segments add neighbouring words.
+   Across all eight production episodes, 88 major components were audited and **zero** were ever accepted.
+2. The rule itself. Non-major unresolved components never got audio, and every conflict silently retained
+   Memo — including Memo text that both audits flagged and neither engine heard.
+
+**Decision (owner, 2026-12-04).** New episodes use release policy `memo-dual-audit-release-v2`:
+
+- *Audio population.* `prepare-major-audio` (v2 plan, `schema_version: 2`, `component_count` = all jobs)
+  clips **every** unresolved component, major and non-major, with the unchanged padding/clip math.
+  `build-audio-decisions` checks the ASR manifests against the plan's jobs.
+- *Tolerant matching* (pure functions in `scripts/podcast_subtitle_release.py`).
+  `norm(s)` = OpenCC `s2tw` (character conversion, not `s2twp`) → NFKC → casefold → drop whitespace,
+  Unicode P*/S*, and the fillers `嗯呃啊哦喔欸誒齁`. `dist(R, X)` = semi-global Levenshtein between
+  `norm(R)` and any substring of `norm(X)`. `tol(R) = max(1, len(norm(R)) // 4)`. An observation whose
+  norm is empty has no opinion. Engine X *prefers* candidate C iff `dist(C,X) ≤ tol(C)`,
+  `dist(C,X) < dist(Memo,X)`, and `dist(C,X) < dist(C',X)` for every other candidate; X *supports Memo*
+  iff X is non-empty, `dist(Memo,X) ≤ tol(Memo)` and `dist(Memo,X) < dist(C,X)` for every candidate.
+  A tie is not support: an engine equally far from Memo and a candidate did not discriminate between
+  them (毛巾 cue 178: Taiwanese 看板 heard as 那邊行榜, distance 3 from both 那天航班 and 那個看板).
+- *Decision per component.* (1) `accept_replacement` / `dual_asr_consensus` — single-cue component and
+  both engines prefer the same audit candidate; release text = that exact candidate. (2) else
+  `flag_for_review` / `memo_unsupported` — audit A flagged it, audit B flagged it (proposal or risk), and
+  neither engine supports Memo; release text stays Memo but the component is listed for human review.
+  (3) else `retain_memo_original` / `dual_asr_conflict`. Multi-cue components never auto-accept.
+- *Artifacts.* Audio decisions `schema_version: 2` (`components[]`, each with `major_risk`). Release
+  ledger keeps its contract and `schema_version: 1` but carries `policy_version:
+  memo-dual-audit-release-v2`, the v2 `release_policy`, and a v2 `audio_audit` (`component_count`,
+  `audio_reviewed_count` = total, accepted / retained / review counts, major counts, changed cue ids,
+  `review_items` with Traditional-converted observations, per-component evidence). The Stage 5 handoff
+  keeps the same gate keys; in v2 `nonmajor_retained_original_count` means non-major components whose
+  release text is still Memo (retained or flagged).
+- *Human review is not a pipeline stop.* `scripts/build_resolve_project.py` adds a red clip marker
+  `字幕待確認 cue <n>` on the **main-video media-pool clip** (not the timeline, which the owner edits) for
+  every `review_items` entry, during the normal build or later with `--review-markers`. The owner resolves
+  them during the existing Resolve proofreading pass.
+
+**Compatibility.** `_apply_audio_decisions` dispatches on the audio-decisions `schema_version`: 1 runs the
+unchanged v1 logic, so finished v1 episodes finalize and replay byte-identically; 2 runs the v2 rules.
+`build-audio-decisions` follows the plan version; `prepare-major-audio --schema-version 1` still produces
+a legacy plan. `subtitle_handoff.py` accepts v1 ledgers exactly as before and v2 ledgers under their own
+strict schema. Production invariants 5, 6 and 9 above describe v1; for v2 read them as amended here.
+
+### Extension (same day): Release v3 — flagged items show the candidate, Reader C audio reading
+
+**Problem.** The owner wants manual subtitle fixing minimised: "anything we're highly confident about,
+just change it in the subtitles." v2 `flag_for_review` still shows the Memo text both audits rejected and
+neither engine heard, and components with no audit candidate never get a proposal at all.
+
+**Decision.** New requests (`init` default) declare an extra input role `audio_reading`
+(`subtitle-work/memo-dual-audit-v1/audio-reading.json`), which makes the release
+`memo-dual-audit-release-v3`. The audio-decisions file is unchanged (schema 2, ASR-only); v3 is applied at
+`build_release`/finalize time on top of it:
+
+- *Candidate default.* A `flag_for_review` single-cue component with ≥ 1 audit candidate shows the
+  candidate minimising `dist(C, Faster) + dist(C, Qwen)` over the target observations (an empty observation
+  costs `len(norm(C))`; ties keep `_audit_candidates` order, A before B). Multi-cue keeps Memo. It stays a
+  review item (red marker) with `shown_text` / `shown_source` (`audit_candidate` | `memo`).
+- *Reader C.* After `build-audio-decisions`, `prepare-audio-reading` writes a deterministic packet
+  (`podcast-subtitle-memo-dual-audit-audio-reading-input-v1`,
+  `subtitle-work/memo-dual-audit-v1/audio-reading-input.json`) for every component that is not
+  `accept_replacement`: Memo, ±3 neighbouring cues of the pre-reading release, candidates and the
+  arbitration's audit fields, both engines' full clip transcripts and target observations (s2tw), and the
+  evidence file refs; it binds the audio decisions by SHA-256. One subscription worker follows
+  `.claude/skills/podcast-pipeline/references/audio-reading-brief.md` and writes
+  `podcast-subtitle-memo-dual-audit-audio-reading-v1` (`schema_version: 1`, `input_packet_sha256`, `reader`,
+  `readings[]` of `{component_id, cue_numbers, proposed|null, confidence: high|medium|low, evidence,
+  reason}`). No LLM is called from code.
+- *Guard.* A reading is applied (`accept_audio_reading` / `reader_high_confidence`, no marker) only when
+  `confidence == "high"`, the component is one cue, and **at least one engine's full clip transcript T**
+  satisfies `dist(P,T) ≤ tol(P)` and (`dist(P,T) < dist(Memo,T)` or (`dist(P,T) == dist(Memo,T)` and
+  `dist(Memo,T) > tol(Memo)`)). The tie clause is needed for 毛巾 cue 2646: Faster heard 就很像念能力者一樣,
+  distance 3 from both the reading 就很像獵人的念能力者一樣 (tol 3) and Memo 就很像獵人的力者一樣 (tol 2) —
+  the engine heard the reading and did not hear Memo. Reader C cannot invent text no engine heard
+  (cue 302 什麼影視颶風: distance 4 from both transcripts, rejected). Everything else keeps the v2
+  outcome; a reader proposal on a flagged item is copied into the review item (`reading_proposed`,
+  `reading_confidence`) so the marker shows it.
+- *Validation.* Finalize re-derives the packet; the reading must match its SHA-256 and cover exactly its
+  components (no unknown/missing/duplicate ids, matching cue numbers, confidence enum, no multi-line
+  proposal for a single cue). Release status gains phase `awaiting_audio_reading` between
+  `awaiting_major_dual_asr` and `ready_to_finalize` for requests that declare the role.
+- *Artifacts.* Release ledger `policy_version: memo-dual-audit-release-v3`, `release_policy` with an
+  `audio_reading` clause, `inputs` include `audio_reading`; `audio_audit` = v2 fields plus
+  `reading_accepted_component_count`, `review_candidate_shown_count`, `audio_reading` (packet/reading
+  SHA-256, reader, per-component `{proposed, confidence, audio_supported, applied}`), evidence entries
+  with `reason_code`, and v3 review items. `changed_cue_count` = dual-ASR accepts + applied readings +
+  candidate-shown review items. `nonmajor_retained_original_count` = non-major components whose release
+  text is still Memo. Stage 5 gate keys are unchanged.
+
+**Compatibility.** Requests without the `audio_reading` role (`init --without-audio-reading`, and every
+request written before this extension) replay exactly as v1/v2; the finished v2 release of `20261128 毛巾`
+re-runs byte-identically and its handoff still validates. `subtitle_handoff.py` validates v3 ledgers under
+their own strict schema; `build_resolve_project.py` adds `畫面字幕：…` and `判讀：… (confidence)` to v3
+marker notes.
+
 ## Acceptance criteria
 
 - One supported production command runs from accepted Memo evidence to a valid Stage 5 handoff.

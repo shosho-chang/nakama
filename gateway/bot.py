@@ -166,6 +166,10 @@ def _make_mention_handler(agent_name: str) -> Callable:
             say(f"Agent `{agent_name}` 尚未上線。", thread_ts=msg_thread_ts)
             return
 
+        # 頻道裡 @Sanji「3 做完了」「待辦」：先給 handler 攔截，回在該則訊息的 thread
+        if _preempt_mention(agent_name, handler, text, user_id, say, msg_thread_ts or event_ts):
+            return
+
         # agent 已由 bot 身份決定，但仍用 router 做 intent 分類（例如 Nami 靠
         # intent="create_project" 進 bootstrap flow）；忽略 route.agent
         route = route_mention(text)
@@ -214,9 +218,12 @@ def _make_thread_message_handler(agent_name: str) -> Callable:
             f"user={user_id} channel={channel}"
         )
 
+        is_dm = event.get("channel_type") == "im"
         conv = get_store().get(thread_ts) if thread_ts else None
-        # DM 時 thread_ts 可能沒有；嘗試從 user_id + 本 bot 的 agent_name 找最新
-        if not conv and user_id:
+        # DM 時 thread_ts 可能沒有；嘗試從 user_id + 本 bot 的 agent_name 找最新。
+        # 只限私訊：頻道裡的話不在那個 thread 就不是在回 Sanji（2026-11-17 曉宣在頻道
+        # 問修修事情、附截圖，被接進她還沒結束的建活動流程，截圖變成封面主圖）
+        if not conv and user_id and is_dm:
             conv = get_store().get_latest_for_user_and_agent(user_id, agent_name)
             if conv:
                 logger.info(
@@ -225,8 +232,12 @@ def _make_thread_message_handler(agent_name: str) -> Callable:
                 )
                 thread_ts = conv.thread_ts
 
-        is_dm = event.get("channel_type") == "im"
         if (not thread_ts or thread_ts == msg_ts or conv is None) and not is_dm:
+            return
+
+        # 私訊先給 handler 攔截的機會（Sanji：會議紀錄核准／修改、行動項目「做完了」），
+        # 攔下來就不進多輪流程、也不當新請求
+        if is_dm and _preempt_dm(agent_name, event, say, conv):
             return
 
         if conv is None:
@@ -312,6 +323,44 @@ def _make_thread_message_handler(agent_name: str) -> Callable:
             get_store().update(thread_ts, result.continuation.state)
 
     return _handle
+
+
+def _preempt_mention(agent_name, handler, text, user_id, say, thread_ts) -> bool:
+    clean = _MENTION_TOKEN_RE.sub("", text or "").strip()
+    if not clean:
+        return False
+    try:
+        result = handler.preempt_mention(clean, user_id)
+    except Exception:
+        logger.exception(f"[{agent_name}] preempt_mention failed; falling back to normal routing")
+        return False
+    if result is None:
+        return False
+    fallback, blocks = format_agent_response(agent_name, result.text, "general")
+    say(text=fallback, blocks=blocks, thread_ts=thread_ts)
+    return True
+
+
+def _preempt_dm(agent_name: str, event: dict, say: Callable, conv) -> bool:
+    text = (event.get("text") or "").strip()
+    user_id = event.get("user", "")
+    if not text or not is_allowed(agent_name, user_id):
+        return False
+    handler = get_handler(agent_name)
+    if handler is None:
+        return False
+    in_flow = conv is not None and conv.agent_name == agent_name and conv.user_id == user_id
+    try:
+        result = handler.preempt_dm(text, user_id, in_flow=in_flow)
+    except Exception:  # noqa: BLE001 — 攔截失敗就照原本流程，不讓私訊沒回應
+        logger.exception(f"[{agent_name}] preempt_dm failed")
+        return False
+    if result is None:
+        return False
+    logger.info(f"[{agent_name}] DM preempted: user={user_id} text='{text[:50]}'")
+    fallback, blocks = format_agent_response(agent_name, result.text, "general")
+    say(text=fallback, blocks=blocks)
+    return True
 
 
 def _create_bot_app(agent_name: str, bot_token: str) -> App:
