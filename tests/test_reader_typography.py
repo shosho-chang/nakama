@@ -417,7 +417,11 @@ class TestLoginExpiryAndUnsavedWork:
         assert "position: absolute" in rule
 
     def test_failed_annotation_load_is_never_saved_over(self):
-        """儲存是整份覆寫。載入失敗的空殼若照樣 POST，伺服器上這本書原有的標註會被洗掉。"""
+        """以前儲存是整份覆寫，載入失敗的空殼若照樣 POST，原有的標註會被洗掉。
+
+        ADR-072 之後閱讀器只送逐筆的新增與修改（伺服器套在檔案當下的內容上），整份覆寫
+        的呼叫整個拿掉了；載入失敗或離線時拿到的副本只用來顯示，連上網路時重抓。
+        """
         js = self._js()
         fetch_fn = js[
             js.index("async function fetchAnnotations()") : js.index(
@@ -427,10 +431,8 @@ class TestLoginExpiryAndUnsavedWork:
         assert "currentSet = emptyAnnotationSet();\n      return;" not in fetch_fn
         # 2026-12-20 離線閱讀：裝置上的副本可能是舊的，不算「已載入」；只有伺服器的回應才算。
         assert "annotationsLoaded = !annotationsFromDevice;" in fetch_fn
-        persist = js[js.index("async function persistSet(") : js.index("function isReflection(")]
-        guard = persist[: persist.index("const prior = currentSet;")]
-        assert "if (!annotationsLoaded)" in guard
-        assert "await fetchAnnotations()" in guard and "return false" in guard
+        assert "async function persistSet(" not in js
+        assert "body: JSON.stringify(nextSet)" not in js
 
     def test_restore_prefers_the_newer_local_progress(self):
         """離開前最後幾次進度可能沒送達；伺服器有回應不代表它的位置比較新。"""

@@ -54,6 +54,10 @@
 |-----|------|------|----------|
 | `data/state.db` | VPS | ✅ R2 `nakama-backup/state/YYYY/MM/DD/state.db.gz` | R2 |
 | `data/nakama.db` | VPS | ✅（即使 0 bytes） | R2 |
+| `data/{conversations,home_watch,rental_watch}.db` | VPS | ✅ R2 `nakama-backup/<stem>/YYYY/MM/DD/<stem>.db.gz` | `restore_from_r2.py restore --db <stem>`（先停 `thousand-sunny`、`nakama-gateway`） |
+| `/var/lib/cake/cake.db` | VPS（CAKE） | ✅ R2 `nakama-backup/cake/…` | `restore_from_r2.py restore --db cake`（先停 `cake`；整台重建時還原後 `chown cake:cake`） |
+| `/home/freedom-fleet/data/fleet.db` | VPS（freedom-fleet） | ✅ R2 `nakama-backup/fleet/…` | `restore_from_r2.py restore --db fleet`（先停 `fleet-*` 服務） |
+| `data/books/` | VPS | ❌ | 無自動還原來源 |
 | `data/scimago_journals.csv` | VPS | ❌ | `python -m scripts.update_scimago` 重抓 |
 | `data/google_oauth_credentials.json` | VPS | ❌ | GCP console download |
 | `data/google_gmail_token.json` | VPS | ❌ | `python scripts/google_gmail_auth.py` 重跑 |

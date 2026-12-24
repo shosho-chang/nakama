@@ -407,6 +407,14 @@ body.sho .reader-progress-footer .rpf-chapter {
 }
 body.sho .reader-progress-footer .rpf-sep { opacity: 0.5; }
 body.sho .reader-progress-footer .rpf-percent { font-variant-numeric: tabular-nums; }
+/* ADR-072 D6：還沒送到伺服器的劃線與筆記。比其他字深一階、加粗，電子紙上也看得出來；
+   窄螢幕時章名先縮，這一段不縮。 */
+body.sho .reader-progress-footer .rpf-pending {
+  flex-shrink: 0;
+  color: var(--sho-text-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 
 /* ── Selection popup (H / A / C) ────────────────────────────────────── */
 body.sho .ann-popup {
@@ -508,6 +516,64 @@ body.sho dialog.ann-dialog .excerpt {
   border-radius: 0 var(--sho-r-1) var(--sho-r-1) 0;
 }
 body.sho dialog.ann-dialog .excerpt[hidden] { display: none; }
+/* ADR-072 Fork B1（修修 2026-12-22）：這則在別處也改過時，列出另一個版本。
+   說明在框外（它講的是框下面的文字框）；另一個版本放在髮絲線外框裡，跟上面的摘錄
+   （灰底加橘色左線）分開，裡面的字跟文字框同一個字級，兩個版本比得起來。 */
+body.sho dialog.ann-dialog .ann-other {
+  margin-bottom: var(--sho-s-3);
+}
+body.sho dialog.ann-dialog .ann-other-box {
+  border: 1px solid var(--sho-line);
+  border-radius: var(--sho-r-1);
+  padding: 8px 10px;
+}
+body.sho dialog.ann-dialog .ann-other[hidden],
+body.sho dialog.ann-dialog .ann-other-text[hidden] { display: none; }
+body.sho dialog.ann-dialog .ann-other-why {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--sho-text-2);
+  margin: 0 0 var(--sho-s-2);
+}
+body.sho dialog.ann-dialog .ann-other-head {
+  display: flex;
+  flex-wrap: wrap;            /* 窄螢幕放不下時，按鈕換到下一行，標籤不被擠斷 */
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sho-s-1) var(--sho-s-2);
+}
+body.sho dialog.ann-dialog .ann-other-label {
+  font-family: var(--sho-font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  color: var(--sho-muted);
+}
+body.sho dialog.ann-dialog .ann-other-use {
+  flex-shrink: 0;
+  font-family: var(--sho-font-sans);
+  font-size: 12.5px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: var(--sho-r-1);
+  border: 1px solid var(--sho-line);
+  background: var(--sho-bg);
+  color: var(--sho-text);
+  cursor: pointer;
+}
+body.sho dialog.ann-dialog .ann-other-use:hover,
+body.sho dialog.ann-dialog .ann-other-use:focus-visible {
+  outline: none;
+  border-color: var(--sho-accent);
+}
+body.sho dialog.ann-dialog .ann-other-text {
+  margin-top: var(--sho-s-1);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--sho-text);
+  white-space: pre-wrap;
+  max-height: 9rem;
+  overflow: auto;
+}
 body.sho dialog.ann-dialog .row {
   display: flex;
   flex-direction: column;

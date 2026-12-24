@@ -85,7 +85,7 @@
 
 ## 5. 白名單（hook 擋）
 
-- **寫檔**：只能寫 episode 資料夾，以及 `E:\Company\07_自由艦隊營運\recording\術語表.md`。
+- **寫檔**：只能寫 episode 資料夾，以及 `E:\Zoom recording\術語表.md`。
   SKILL 裡寫「存 scratchpad」「`<scratch>`」的檔（稽核 brief、重聽結果等）在背景模式一律放
   `<episode>\scratch\`。
 - **Bash** 只能用 `E:\nakama\.venv-v2\Scripts\python.exe` 跑這些 script：

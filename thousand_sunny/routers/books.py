@@ -42,6 +42,7 @@ from fastapi.responses import (
 )
 from fastapi.templating import Jinja2Templates
 
+from shared.annotation_ops import AnnotationOpsRequest, apply_ops
 from shared.annotation_store import (
     AnnotationSetV2,
     AnnotationSetV3,
@@ -238,6 +239,7 @@ _VERSIONED_ASSETS = (
     "books_library.js",
     "book_upload.js",
     "robin_offline.js",
+    "robin_annotation_queue.js",
     # Linked from the web app manifest below, not from a template.
     "shosho/brand/robin-app-192.png",
     "shosho/brand/robin-app-512.png",
@@ -720,17 +722,25 @@ async def get_annotations(book_id: str, _auth=Depends(require_auth_or_key)):
     store = get_annotation_store()
     ann_set = store.load(book_id)
     if ann_set is None:
-        # Fabricate a v3 set, not v2: the reader mutates this object in place and
-        # POSTs it back, and its action handlers build v3-shaped items (`text`,
-        # `speaker`). A v2 schema_version routed that POST to AnnotationSetV2
-        # validation, so the first save on a freshly uploaded book always 422'd.
-        ann_set = AnnotationSetV3(
-            slug=book_id,
-            base="books",
-            book_id=book_id,
-            book_version_hash=book.book_version_hash,
-            items=[],
-        )
+        ann_set = _empty_annotation_set(book)
+    return _annotations_response(book_id, ann_set)
+
+
+def _empty_annotation_set(book: Book) -> AnnotationSetV3:
+    # Fabricate a v3 set, not v2: the reader mutates this object in place and
+    # POSTs it back, and its action handlers build v3-shaped items (`text`,
+    # `speaker`). A v2 schema_version routed that POST to AnnotationSetV2
+    # validation, so the first save on a freshly uploaded book always 422'd.
+    return AnnotationSetV3(
+        slug=book.book_id,
+        base="books",
+        book_id=book.book_id,
+        book_version_hash=book.book_version_hash,
+        items=[],
+    )
+
+
+def _annotations_response(book_id: str, ann_set) -> dict:
     # ADR-044 §B8: surface Syncthing conflict copies of this annotation file so
     # the reader can warn the user to merge them, instead of losing edits silently.
     conflicts = [asdict(c) for c in list_annotation_conflicts(book_id)]
@@ -793,6 +803,37 @@ async def post_annotations(
     # N521: render the unified Literature Note (replaces the retired digest writer).
     background_tasks.add_task(_render_literature_in_background, v3_set.slug)
     return {"ok": True, "digest_status": "queued"}
+
+
+@router.post("/api/books/{book_id}/annotations/ops")
+async def post_annotation_ops(
+    book_id: str,
+    payload: AnnotationOpsRequest,
+    background_tasks: BackgroundTasks,
+    _auth=Depends(require_auth_or_key),
+):
+    """逐筆寫入（ADR-072）：一批「新增」或「修改」，套用在檔案當下的內容上。
+
+    上面的整份覆寫寫的是客戶端手上那一份；那份若是舊的（另一台裝置剛劃了線、或
+    這台離線了一陣子），別人寫的就被蓋掉。這裡在同一把鎖內讀檔、逐筆套用、寫回
+    一次，所以不會。每筆的結果見 ``shared.annotation_ops.OpResult``；``annotations``
+    與 GET 回的形狀相同，客戶端可以直接拿來換掉手上那份。
+    """
+    book = get_book(book_id)
+    if book is None:
+        raise HTTPException(404, detail=f"book not found: {book_id}")
+    ann_set, results, changed = get_annotation_store().mutate(
+        book_id,
+        lambda current: apply_ops(current, payload.ops),
+        create=lambda: _empty_annotation_set(book),
+    )
+    if changed:
+        background_tasks.add_task(_render_literature_in_background, ann_set.slug)
+    return {
+        "ok": True,
+        "results": [r.model_dump(exclude_none=True) for r in results],
+        "annotations": _annotations_response(book_id, ann_set),
+    }
 
 
 @router.get("/api/books/{book_id}/progress")

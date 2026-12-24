@@ -190,6 +190,30 @@ class AnnotationStore:
             return None
         return _parse(path.read_text(encoding="utf-8"), slug)
 
+    def mutate(self, slug, change, *, create):
+        """在這個 slug 的鎖內「讀檔 → 修改 → 寫檔」，一次做完（ADR-072）。
+
+        ``save`` 寫的是呼叫者手上的整份集合；呼叫者那份若是舊的，這期間別人寫進
+        檔案的內容就被蓋掉。這裡每次都從檔案的最新內容出發。
+
+        ``change(ann_set)`` 就地修改一份 v3 集合，回傳 ``(result, changed)``；
+        ``changed`` 為 False 時不寫檔。檔案不存在時用 ``create()`` 產生空集合，
+        舊版格式（v1、v2）先升級成 v3。回傳 ``(ann_set, result, changed)``。
+        """
+        with _lock_for(slug):
+            d = _annotations_dir()
+            path = d / f"{slug}.md"
+            if path.exists():
+                ann_set = upgrade_to_v3(_parse(path.read_text(encoding="utf-8"), slug))
+            else:
+                ann_set = create()
+            result, changed = change(ann_set)
+            if changed:
+                ann_set.updated_at = _now_iso()
+                d.mkdir(parents=True, exist_ok=True)
+                path.write_text(_serialize(ann_set), encoding="utf-8")
+            return ann_set, result, changed
+
     def delete(self, slug: str) -> None:
         lock = _lock_for(slug)
         with lock:

@@ -4,7 +4,7 @@ description: >
   自由艦隊主題直播／讀書會的 Zoom 錄影 → 校對字幕（Memo Dual-Audit）→ 剪頭尾與中場休息 →
   燒字幕 → 上傳 Bunny Stream → 社群「直播錄影」課程新增一課（草稿 → 修修核准介紹文 → 上線）。
   Use when 修修 says 「直播錄影上課程」「把這場直播做成字幕版」「直播字幕」「燒字幕上 Bunny」
-  「把 <日期> 直播放到課程區」，或指著 `E:\Company\07_自由艦隊營運\recording\<資料夾>` 要處理直播。
+  「把 <日期> 直播放到課程區」，或指著 `E:\Zoom recording\<資料夾>` 要處理直播。
   也是 Slack 私訊 Sanji「直播做成字幕版」後，freedom-fleet 背景 Claude 讀的流程（背景模式另讀
   references/unattended.md）。
   不要用在：內部會議（那是 freedom-fleet 的 fleet.minutes 會議紀錄）、podcast 訪談集（podcast-pipeline）。
@@ -45,7 +45,7 @@ description: >
 
 ## 0. 素材與參考資料
 
-錄影資料夾（Zoom 本機錄影）：`E:\Company\07_自由艦隊營運\recording\<YYYY-MM-DD HH.MM.SS 主題>\`
+錄影資料夾（Zoom 本機錄影）：`E:\Zoom recording\<YYYY-MM-DD HH.MM.SS 主題>\`
 — `video*.mp4`（Zoom 畫面，例：2144×1200 25fps）、`audio*.m4a`（單軌混音）、`chat.txt`、`zoom-transcript.vtt`。
 
 - 這個資料夾**就是 episode 根目錄**，`episode_id` ＝資料夾名稱原字（含空格、點）。
@@ -68,7 +68,7 @@ description: >
     **會員名字是個資，只放錄影資料夾，不進 git。**
   - `terms.txt`：每次出現都要加「」的術語（一行一個）。先放投影片上的概念名，S4 仲裁後再補稽核標過「」的詞。
     Agent、Context 這種常當一般名詞用的單字不收。
-- 共用術語表 `E:\Company\07_自由艦隊營運\recording\術語表.md`：新出現的人名、產品名、被聽錯的字追加一列，回報時列出新增了哪些。
+- 共用術語表 `E:\Zoom recording\術語表.md`：新出現的人名、產品名、被聽錯的字追加一列，回報時列出新增了哪些。
 - `zoom-transcript.vtt` 的時間軸跟錄影不同（11-19 那場差 +367 s），只能當文字旁證。用開場第一句與中場回來第一句兩點對齊算出差值。
 
 ## 1. 音檔

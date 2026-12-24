@@ -78,6 +78,7 @@ def _upload_authed(tc: TestClient, cookie: str, book_id: str = "alpha") -> None:
         ("GET", "/robin/api/books/alpha/cover"),
         ("GET", "/robin/api/books/alpha/annotations"),
         ("POST", "/robin/api/books/alpha/annotations"),
+        ("POST", "/robin/api/books/alpha/annotations/ops"),
         ("GET", "/robin/api/books/alpha/progress"),
         ("PUT", "/robin/api/books/alpha/progress"),
     ],

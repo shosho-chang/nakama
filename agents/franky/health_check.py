@@ -460,7 +460,9 @@ def probe_r2_backup_nakama(
         )
 
     try:
-        objects = client.list_objects(prefix="", max_keys=50)
+        # state.db only: the bucket also holds other DBs, whose fresh snapshots would
+        # hide a stale state.db. The daily tier keeps 30 days, so one page covers it.
+        objects = client.list_objects(prefix="state/", max_keys=1000)
     except R2Unavailable as exc:
         latency_ms = int((time.monotonic() - started) * 1000)
         return (
