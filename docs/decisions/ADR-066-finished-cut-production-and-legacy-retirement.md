@@ -8,6 +8,50 @@
 - **Preserves**: ADR-051 Director creative ownership; ADR-064 Editorial Master truth root
 - **Does not supersede**: ADR-051 standalone `storyboard.yaml` workflow
 
+## Phase 7 程式刪除 — 2026-12-24
+
+本決策〈Phase 7〉的 *"physically delete ADR-065 modules/CLIs … remove all production route branches and
+skill commands"* 於 2026-12-24 執行。
+
+**刪除**（9 個檔 15,181 行，加上只測它們的 5 個測試檔 11,297 行）：
+`agents/brook/script_video/` 的 `highlight_visual_pipeline.py`、`highlight_candidate_renderer.py`、
+`long_highlight_orchestrator.py`、`long_highlight_materializer.py`；`scripts/` 的
+`podcast_highlight_visual_orchestrator.py`、`podcast_highlight_visual_pipeline.py`、
+`podcast_highlight_candidate_renderer.py`、`run_long_highlight_materializer.py`、
+`run_long_highlight_orchestrator.py`。
+
+**改成 fail-closed**：`highlight_broll.py` 的三個收據鏈入口（`verify_visual_recipe_lineage`、
+`build_authoritative_broll_receipt`、`verify_broll_receipt`）一律丟同一句固定訊息並指向
+`scripts/run_finished_cut_production.py`。因此 `run_short_titles.py` 的 CLI、`run_short_broll.py` 的
+`--validate-only` 與完整疊軌、`run_short_review.py` 的長片模式、`build_finished_review_manifest.py` 都只會
+報錯。短片線（ADR-067）走 `run_shortform_titles.py`／`run_shortform_broll.py`，不經過這些入口，行為不變。
+
+**Gate 的紀錄**：〈Phase 7〉把刪除綁在 `phase6_at + 14 天`，但 repo 裡找不到任何 `phase6_at` 的紀錄。
+能確定的是：ADR-069 在 2026-09-12 刪掉了 `_cutover.py` 與 `cutover` 子命令；production skills 裡的
+ADR-065 指令在 2026-11-14 清掉（`docs/archive/2026-11-14-adr-065-skill-sections.md`）。Owner 於
+2026-12-24 裁決「整條退役」，前提是：長精華只走本決策的 Finished Cut Production，用舊流程做過的長片
+不再回頭用程式重驗或修改。
+
+**後果**：用 ADR-065 產物做的舊片不能再用這些 script 重驗或重套，需要時 checkout 這次變更之前的
+commit。這也包含 ADR-067 之前走同一條鏈的短片，以及「需要創作性文字（概念卡、標語）的短片」——
+後者原本指向 ADR-065 的視覺產線，現在沒有對應的路線。
+
+**刻意沒做的**：
+
+- `scripts/build_long_highlight_playback_manifest.py` 保留。Bridge 的
+  `highlight_review._load_finished_manifest` 無條件讀 `finished_review_manifest_current.json`。repo 內
+  寫這個檔的只有兩支 script：它，以及 `build_finished_review_manifest.py`；後者要先過 ADR-065 的收據
+  檢查，現在只會報錯，所以它是唯一還寫得出這個檔的程式。
+- `highlight_broll.receipt_identity` 仍帶 `visual_pipeline_lineage` 欄位。拿掉會讓磁碟上既有的短片
+  收據驗不過，所以〈Terminal deletion gate〉「production code 對 `visual_pipeline_lineage` 零引用」這一條
+  沒有達成。
+- 兩支 `apply()` 的 orchestrated 參數、`run_short_review.py` 的長片分支、`build_finished_review_manifest.py`
+  整支：正式流程已走不到或只會報錯，但還有測試經 monkeypatch 進得去，留待下一輪清理。
+- 〈Terminal deletion gate〉裡關於 episode 資料的條件（active episode JSON、current Release 的綁定等）
+  在 owner 的機器上，這次沒有檢查。`heavy_delete_at` 的影音 blob 刪除不在這次範圍。
+
+ADR-065 依〈Phase 6〉第 6 點標為 Superseded by ADR-066。
+
 ## Amended 2026-09-12 by ADR-069 — 實作回到本文件說的 inexpensive structural gates
 
 本決策的核心（一個深模組、一條 `AcceptedStage` 權威鏈、Long/Short 分家）不變，但

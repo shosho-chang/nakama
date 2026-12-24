@@ -229,7 +229,7 @@ python scripts/build_brand_logo_badge.py "<episode>" --source "E:/data/animation
 就開始（耳機頂端約 y=980）。`--seam-offset 30` 是修修調定的值，實測疊上開場幀
 剛好擦過他的髮際線上方。
 
-badge 進 recipe 是一筆 **structural row**（`emit_audited_recipe` 重生 recipe 時會保留）：
+badge 進 recipe 是一筆 **structural row**：
 
 ```json
 {"kind": "badge", "slug": "brand-logo-opener", "t0": 0.0, "t1": 2.933}
