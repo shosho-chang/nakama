@@ -53,7 +53,7 @@ def test_to_utc_iso_rejects_naive():
 TARGET = {
     "title": "腦科學家的腦腐自救 3 步",
     "description": "hook…\n\n00:00 開場",
-    "publish_at": "2026-08-10T20:00:00+08:00",
+    "publish_at": "2099-08-10T20:00:00+08:00",
 }
 RELEASE = {"cut_id": "punch-L5"}
 
@@ -61,8 +61,30 @@ RELEASE = {"cut_id": "punch-L5"}
 def test_build_insert_body_private_with_schedule():
     body = build_insert_body(TARGET, RELEASE)
     assert body["status"]["privacyStatus"] == "private"
-    assert body["status"]["publishAt"] == "2026-08-10T12:00:00Z"
+    assert body["status"]["publishAt"] == "2099-08-10T12:00:00Z"
     assert body["snippet"]["defaultAudioLanguage"] == "zh-TW"
+
+
+def test_publish_now_waits_for_cover_and_captions_before_going_public():
+    """「現在發布」：上傳時不帶過去的 publishAt（YouTube 會立刻公開），都處理完才公開。"""
+    from unittest.mock import MagicMock
+
+    from scripts.publish_upload import _go_public
+
+    now = {**TARGET, "publish_at": "2026-01-01T00:00:00+00:00", "video_id": "v1"}
+    assert build_insert_body(now, RELEASE)["status"] == {
+        "privacyStatus": "private",
+        "selfDeclaredMadeForKids": False,
+    }
+    yt = MagicMock()
+    assert _go_public(yt, RELEASE, now) is None
+    assert yt.videos().update.call_args.kwargs["body"]["status"]["privacyStatus"] == "public"
+    yt = MagicMock()
+    for later in (None, "2099-01-01T00:00:00+00:00"):
+        assert _go_public(yt, RELEASE, {**now, "publish_at": later}) is None
+    yt.videos.assert_not_called()
+    yt.videos().update().execute.side_effect = TimeoutError("x")
+    assert "沒有設成公開" in _go_public(yt, RELEASE, now)
 
 
 def test_build_insert_body_no_schedule_stays_private():

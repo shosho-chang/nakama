@@ -16,6 +16,7 @@
 - ``GET  /bridge/social-post/{episode}/publish/preview`` — 確認視窗要的東西：發到哪個粉專、哪幾張圖
 - ``POST /bridge/social-post/{episode}/publish``   — 發到粉專（修修 2026-12-21），在背景做，
                                                      發完自動標記已發布並記下網址
+- ``POST /bridge/social-post/{episode}/publish/time`` — 排定之後改時間、取消，或再問一次 FB
 - ``GET  /bridge/social-post/{episode}/publish/state``   — 發到哪一步了
 
 自己手貼的照舊用「複製全文」和「已發布」。會對外送東西的只有 ``publish`` 那一條。
@@ -30,6 +31,7 @@ import hashlib
 import json
 import os
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
@@ -45,12 +47,20 @@ from fastapi.responses import (
 from fastapi.templating import Jinja2Templates
 
 from agents.brook.podcast_carousel_agent import NotReady
+from shared import comment_dm
 from shared.comment_keyword import comment_keyword
 from shared.config import get_vault_path
 from shared.log import get_logger
 from shared.markdown import render_markdown
 from shared.project_index import list_projects
-from thousand_sunny import acceptance, episode_deliverables, ig_cards_autostart
+from shared.publish_plan import get_plans, set_plan
+from thousand_sunny import (
+    acceptance,
+    comment_dm_view,
+    episode_deliverables,
+    ig_cards_autostart,
+    publish_time,
+)
 from thousand_sunny import fb_post_publish as fbp
 from thousand_sunny import social_post_images as spi
 from thousand_sunny import social_post_review as spr
@@ -75,6 +85,8 @@ def _shosho_asset_version() -> str:
         "tokens.css",
         "bridge.css",
         "bridge-pages.css",
+        "publish-time.css",
+        "comment-dm.css",
         "bridge-projects.css",
         "bridge-social-post.css",
         "bridge-social-post-images.js",
@@ -102,7 +114,9 @@ _ERRORS = {
     "write": "沒有存成功——檔案可能正被別的程式佔用，請再按一次儲存。",
     "ep": "EP 編號要填 1 到 4 位數字，這次沒有定稿。",
     "publishing": "貼文正在發到粉專，等它發完再改。",
+    "scheduled": "貼文已經排定了，FB 上那一份不會跟著改。要改先取消排定。",
 }
+PLAN_KEY = "fb-post"  # 發布排程上這一列的 key
 ACCEPTANCE_REASON = "這是驗收站，不會真的發到粉專。"
 _SAVED = {
     "final": "已定稿，IG 圖卡開始做了，做好會出現在工作台。",
@@ -207,6 +221,7 @@ def _render(
     row = episode_deliverables.fb_post(episode_dir)
     draft = spr.read_draft(episode_dir)
     ctx["row"] = row
+    ctx["comment_dm"] = comment_dm_view.for_episode(episode_dir)
     ctx["draft"] = draft
     if draft is not None:
         ctx["diff"] = spr.diff(spr.read_baseline(episode_dir), draft.text)
@@ -222,11 +237,31 @@ def _render(
             "url": episode_deliverables.read_mark_links(episode_dir).get(MARK_KEY, ""),
         }
     else:
-        ctx["publish"] = fbp.state(episode_dir)
+        job = fbp.state(episode_dir)
+        at = fbp.scheduled_at(job)
+        ctx["publish"] = job
+        ctx["scheduled"] = {
+            "when": publish_time.stamp(at),
+            "at": publish_time.to_input(at),
+            "due": bool(at and at <= datetime.now(UTC)),
+        }
+        ctx["planned_at"] = _planned(episode)
         ctx["page_link"] = f"https://www.facebook.com/{os.environ.get('META_PAGE_ID', '').strip()}"
     return _templates.TemplateResponse(
         request, "social_post_review.html", ctx, status_code=status_code
     )
+
+
+def _locked(episode_dir: Path) -> str:
+    """正在發、或已經排定：字和圖都不能再改。回 :data:`_ERRORS` 的 key，沒鎖就空字串。"""
+    status = (fbp.state(episode_dir) or {}).get("status")
+    return {fbp.RUNNING: "publishing", fbp.SCHEDULED: "scheduled"}.get(str(status), "")
+
+
+def _planned(episode: str) -> str:
+    """排程頁上排給這篇的時間，帶進「發布時間」那一格；過了就不帶。"""
+    at = get_plans(episode).get((episode, PLAN_KEY))
+    return publish_time.to_input(at) if at and at > datetime.now(UTC) else ""
 
 
 @page_router.get("/{episode}", response_class=HTMLResponse)
@@ -266,8 +301,8 @@ async def social_post_save(
     back = _page_url(episode)
     if MARK_KEY in episode_deliverables.read_marks(episode_dir):
         return RedirectResponse(f"{back}?err=published", status_code=303)
-    if fbp.is_running(episode_dir):
-        return RedirectResponse(f"{back}?err=publishing", status_code=303)
+    if locked := _locked(episode_dir):
+        return RedirectResponse(f"{back}?err={locked}", status_code=303)
     try:
         spr.save_draft(episode_dir, content, base_sha)
     except spr.SaveError as error:
@@ -301,8 +336,8 @@ async def social_post_finalize(
     if episode_dir is None:
         raise HTTPException(status_code=404, detail="episode not found")
     back = _page_url(episode)
-    if fbp.is_running(episode_dir):
-        return RedirectResponse(f"{back}?err=publishing", status_code=303)
+    if locked := _locked(episode_dir):
+        return RedirectResponse(f"{back}?err={locked}", status_code=303)
     number: Optional[int] = None
     draft = spr.read_draft(episode_dir)
     if draft is not None and spr.EP_PLACEHOLDER in draft.text:
@@ -370,8 +405,8 @@ async def social_post_mark(
         link = episode_deliverables.clean_link(url)
     except ValueError:
         return RedirectResponse(f"{back}?err=url", status_code=303)
-    if fbp.is_running(episode_dir):
-        return RedirectResponse(f"{back}?err=publishing", status_code=303)
+    if locked := _locked(episode_dir):
+        return RedirectResponse(f"{back}?err={locked}", status_code=303)
     try:
         episode_deliverables.write_mark(episode_dir, MARK_KEY, bool(done), url=link)
     except OSError:
@@ -416,7 +451,7 @@ def social_post_publish_preview(episode: str, nakama_auth: str | None = Cookie(N
     """確認視窗：會發到哪個粉專、幾個字、哪幾張圖。``reason`` 有字就是現在不能發。"""
     episode_dir = _api_dir(episode, nakama_auth)
     payload: dict = {"reason": "", "page": None, "images": [], "lead": "", "chars": 0, "sha": ""}
-    payload["keyword"] = ""
+    payload["dm"] = comment_dm.note(episode_dir, "")
     try:
         text, images = fbp.check_ready(episode_dir, marked=_marked(episode_dir))
     except fbp.NotReady as error:
@@ -426,7 +461,7 @@ def social_post_publish_preview(episode: str, nakama_auth: str | None = Cookie(N
         sha=draft.sha,
         chars=draft.chars,
         lead=(spr.paragraphs(text) or [""])[0],
-        keyword=comment_keyword(text) or "",
+        dm=comment_dm.note(episode_dir, comment_keyword(text) or ""),
         images=[{"id": i.id, "label": i.label, "v": i.version} for i in images],
     )
     job = fbp.state(episode_dir) or {}
@@ -455,6 +490,8 @@ def social_post_publish(
     final_sha: str = Form(""),
     images: list[str] = Form([]),
     again: int = Form(0),
+    op: str = Form("now"),
+    at: str = Form(""),
     nakama_auth: str | None = Cookie(None),
 ):
     if not check_auth(nakama_auth):
@@ -467,14 +504,17 @@ def social_post_publish(
         error = ACCEPTANCE_REASON
     else:
         try:
+            moment = publish_time.parse_local(at) if op == "schedule" else None
             fbp.start(
                 episode_dir,
                 marked=_marked(episode_dir),
                 final_sha=final_sha,
                 images=images,
                 again=bool(again),
+                at=moment,
             )
-        except fbp.NotReady as not_ready:
+            set_plan(episode, PLAN_KEY, None)  # 時間已經交給 FB 了，不留第二個
+        except ValueError as not_ready:  # 含 fbp.NotReady：訊息就是給他看的
             error = str(not_ready)
         except OSError:
             logger.exception("fb post receipt write failed: %s", episode_dir)
@@ -482,6 +522,51 @@ def social_post_publish(
     if error:
         return _render(request, episode, episode_dir, error_msg=error, status_code=409)
     return RedirectResponse(_page_url(episode), status_code=303)
+
+
+@page_router.post("/{episode}/publish/time")
+def social_post_publish_time(
+    request: Request,
+    episode: str,
+    op: str = Form(""),
+    at: str = Form(""),
+    nakama_auth: str | None = Cookie(None),
+):
+    if not check_auth(nakama_auth):
+        return _login(episode)
+    episode_dir = _episode_dir(episode)
+    if episode_dir is None:
+        raise HTTPException(status_code=404, detail="episode not found")
+    try:
+        change_schedule(episode, episode_dir, op, at)
+    except ValueError as error:
+        return _render(request, episode, episode_dir, error_msg=str(error), status_code=409)
+    return RedirectResponse(_page_url(episode), status_code=303)
+
+
+def change_schedule(episode: str, episode_dir: Path, op: str, at: str) -> None:
+    """改時間（``set``）、取消排定（``clear``）、再問一次 FB（``check``）。
+
+    排程頁改這一列的時間也走這裡。做不到就丟 ValueError，訊息直接給他看。
+    """
+    if acceptance.blocks("fb_post"):
+        raise ValueError(ACCEPTANCE_REASON)
+    try:
+        if op == "set":
+            fbp.reschedule(episode_dir, publish_time.parse_local(at))
+        elif op == "clear":
+            before = fbp.cancel(episode_dir)
+            if before and before > datetime.now(UTC):
+                set_plan(episode, PLAN_KEY, before)  # 取消後時間還留在格子裡，不用重選
+        elif op == "check":
+            fbp.recheck(episode_dir)
+        else:
+            raise ValueError("不認得這個動作。")
+    except ValueError:
+        raise
+    except Exception as error:  # noqa: BLE001 — token 失效、斷線、Meta 拒絕，都直接講
+        logger.exception("fb schedule change failed: %s", episode_dir)
+        raise ValueError(f"FB 沒有收到這次的修改：{str(error)[:200]}") from error
 
 
 # ── 圖片區（JS 呼叫，回 JSON；沒登入回 401 而不是轉去登入頁） ────────────────────
@@ -576,6 +661,8 @@ async def _json_body(request: Request) -> dict:
 
 def _change(episode_dir: Path, action) -> JSONResponse:
     """改清單的動作共用的收尾：做不了就把原因跟現在的清單一起回去，頁面照它重畫。"""
+    if locked := _locked(episode_dir):
+        return _gallery(episode_dir, status_code=409, errors=[_ERRORS[locked]])
     try:
         action()
     except spi.ImageError as error:

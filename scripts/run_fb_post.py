@@ -5,6 +5,9 @@
 
 順序：圖轉成 JPG → 暫存到 R2（Meta 只收網址）→ 傳成粉專上不公開的相片 → 用這些相片發一則
 貼文 → 刪掉暫存 → 標記已發布。前三步失敗，粉專上什麼都看不到，可以放心重來。
+
+receipt 裡有 ``scheduled_at`` 時，那一則是交給 FB 排程：做完是 ``scheduled``，不標記發布
+（到點之後由 ``fb_post_publish.recheck`` 確認）。
 """
 
 from __future__ import annotations
@@ -97,6 +100,7 @@ def run(
 ) -> int:
     checkpoint: dict[str, Any] = {}
     posting = False
+    at: Optional[datetime] = None
 
     def fail(message: str) -> int:
         receipt.update(
@@ -106,6 +110,7 @@ def run(
 
     try:
         job = receipt.job()
+        at = fbp.scheduled_at(job)
         text, images = fbp.check_ready(
             episode_dir, marked=MARK_KEY in episode_deliverables.read_marks(episode_dir)
         )
@@ -133,7 +138,7 @@ def run(
             except Superseded:  # 已經發出去了，下面照樣要標記
                 logger.warning("superseded after posting: %s", episode_dir)
         elif done == total:
-            receipt.update(phase=fbp.POSTING, step="發布")
+            receipt.update(phase=fbp.POSTING, step="排定" if at else "發布")
             posting = True
         else:
             receipt.update(step=f"傳圖 {done}/{total}")
@@ -149,6 +154,7 @@ def run(
                 message=text.strip(),
                 checkpoint={},
                 save_checkpoint=save,
+                scheduled_at=at,
             )
             post_id, permalink = result.external_id, result.permalink
     except Superseded:
@@ -161,7 +167,7 @@ def run(
             if posting and _may_have_posted(exc):
                 receipt.update(
                     status=fbp.UNKNOWN,
-                    error=fbp.UNSURE,
+                    error=fbp.unsure_text(job),
                     detail=str(exc)[:400],
                     exit_code=1,
                     finished_at=_now(),
@@ -175,6 +181,20 @@ def run(
             stager.cleanup(item.key for item in staged)
         except Exception:  # noqa: BLE001 — 暫存沒刪掉不影響貼文，網址 15 分鐘就過期
             logger.exception("staging cleanup failed: %s", episode_dir)
+
+    if at:
+        try:
+            receipt.update(
+                status=fbp.SCHEDULED,
+                post_id=post_id,
+                error=None,
+                exit_code=0,
+                finished_at=_now(),
+                step="",
+            )
+        except Superseded:
+            logger.warning("superseded after scheduling: %s %s", episode_dir, post_id)
+        return 0
 
     url = _link(post_id, permalink)
     done_fields = {

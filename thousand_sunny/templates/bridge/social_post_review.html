@@ -17,11 +17,15 @@
 <link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version | default('') }}">
 <link rel="stylesheet" href="/static/shosho/bridge-projects.css?v={{ asset_version | default('') }}">
 <link rel="stylesheet" href="/static/shosho/bridge-social-post.css?v={{ asset_version | default('') }}">
+<link rel="stylesheet" href="/static/shosho/publish-time.css?v={{ asset_version | default('') }}">
+<link rel="stylesheet" href="/static/shosho/comment-dm.css?v={{ asset_version | default('') }}">
 </head>
 <body class="sho bridge-page bridge-page--scroll">
   {% from "_chassis_nav.html" import chassis_nav %}
   {{ chassis_nav(nav_active='projects') }}
   {% from "_episode_bar.html" import episode_bar %}
+  {% import "_publish_time.html" as pt %}
+  {% import "_comment_dm.html" as cdm %}
 
   <main class="pjd-main">
   <section class="pjd-screen spr" data-spr data-spr-episode="{{ episode }}"{{ ' data-spr-unsaved' if unsaved is not none }}>
@@ -43,7 +47,8 @@
     </header>
 
     {% if row %}
-    {#-- 發到粉專走到哪：running／failed／unknown（可能已經發出去了）；發完就是 published --#}
+    {#-- 發到粉專走到哪：running／scheduled（FB 排著）／failed／unknown（可能已經發出去了）；
+         發完就是 published --#}
     {% set pub = publish.status if publish and not published else '' %}
     <div class="spr-grid">
 
@@ -69,10 +74,22 @@
           <div data-spr-missing-row{{ ' hidden' if not draft.missing }}><dt>待補</dt><dd class="spr-warn" data-spr-missing>{{ draft.missing | join('・') }}</dd></div>
         </dl>
 
-        {% set can_final = not published and final_state != 'final' and pub != 'running' %}
-        {% set can_post = not published and final_state == 'final' and pub not in ('running', 'unknown') %}
+        {% set locked = pub in ('running', 'scheduled') %}
+        {% set can_final = not published and final_state != 'final' and not locked %}
+        {% set can_post = not published and final_state == 'final' and not locked and pub != 'unknown' %}
+        {% if pub == 'scheduled' %}
+          {{ pt.scheduled(scheduled.when, scheduled.at, '/bridge/social-post/' ~ (episode | urlencode) ~ '/publish/time',
+                          note='時間到了，正在跟 FB 確認' if scheduled.due else '', editable=not scheduled.due) }}
+        {% elif can_post %}
+          <div data-spr-when{{ ' hidden' if unsaved is not none }}>
+          {% call pt.pick(planned_at) %}
+            <button class="sho-btn" type="button" data-spr-post="schedule">排定發布</button>
+            <button class="sho-btn sho-btn--ghost" type="button" data-spr-post="now">現在發布</button>
+          {% endcall %}
+          </div>
+        {% endif %}
         <div class="spr-acts">
-          {% if not published and pub != 'running' %}
+          {% if not published and not locked %}
             <button class="sho-btn" type="submit" form="spr-save" data-spr-save{{ ' hidden' if unsaved is none }}>儲存</button>
           {% endif %}
           {% if can_final %}
@@ -86,12 +103,15 @@
               <button class="sho-btn" type="submit">定稿</button>
             </form>
           {% endif %}
-          {% if can_post %}
-            <button class="sho-btn" type="button" data-spr-post{{ ' hidden' if unsaved is not none }}>{{ '再發一次' if pub == 'failed' else '發到粉專' }}</button>
+          {% if pub == 'unknown' and publish.scheduled_at and not publish.post_id and not scheduled.due %}
+            {#-- 排的時候斷線：FB 上有沒有這一則，問它就知道 --#}
+            <form method="post" action="/bridge/social-post/{{ episode | urlencode }}/publish/time">
+              <button class="sho-btn" type="submit" name="op" value="check">再確認一次</button>
+            </form>
           {% elif pub == 'unknown' %}
             <a class="sho-btn" href="{{ publish.url or page_link }}" target="_blank" rel="noopener">{{ '看貼文' if publish.url else '看粉專' }}</a>
             <button class="sho-btn sho-btn--ghost" type="button" data-spr-publish>已經發出去了</button>
-            {% if not publish.url %}<button class="sho-btn sho-btn--ghost" type="button" data-spr-post data-again="1">沒有，再發一次</button>{% endif %}
+            {% if not publish.url %}<button class="sho-btn sho-btn--ghost" type="button" data-spr-post="now" data-again="1">沒有，再發一次</button>{% endif %}
           {% endif %}
           <button class="sho-btn{{ ' sho-btn--ghost' if unsaved is not none or not published }}" type="button" data-spr-copy>複製全文</button>
           {% if published %}
@@ -99,11 +119,13 @@
               <input type="hidden" name="done" value="0">
               <button class="sho-btn sho-btn--ghost" type="submit">取消標記</button>
             </form>
-          {% elif pub not in ('running', 'unknown') %}
+          {% elif pub not in ('running', 'scheduled', 'unknown') %}
             <button class="sho-btn sho-btn--ghost" type="button" data-spr-publish>已發布</button>
           {% endif %}
         </div>
         {% endif %}
+
+        {{ cdm.block(comment_dm) }}
 
         <dl class="spr-angle">
           {% if brief %}
@@ -129,7 +151,7 @@
                 action="/bridge/social-post/{{ episode | urlencode }}/save">
             <input type="hidden" name="base_sha" value="{{ draft.sha }}">
             <textarea class="spr-text" name="content" aria-label="FB 宣傳貼文草稿" spellcheck="false"
-                      data-spr-text{{ ' readonly' if published or pub == 'running' }}>{{ draft.text if unsaved is none else unsaved }}</textarea>
+                      data-spr-text{{ ' readonly' if published or pub in ('running', 'scheduled') }}>{{ draft.text if unsaved is none else unsaved }}</textarea>
           </form>
 
           <div class="spr-pane spr-diff" data-spr-pane="diff" hidden>
@@ -252,13 +274,15 @@
       <form method="post" action="/bridge/social-post/{{ episode | urlencode }}/publish" data-spr-postform>
         <input type="hidden" name="final_sha" value="">
         <input type="hidden" name="again" value="0">
-        <div class="modal-header">發到粉專</div>
+        <input type="hidden" name="op" value="now">
+        <input type="hidden" name="at" value="">
+        <div class="modal-header" data-spr-posthead>現在發布</div>
         <div class="modal-body">
           <p class="spr-post-page" data-spr-postpage></p>
           <p class="spr-post-lead" data-spr-postlead></p>
           <ol class="spr-post-imgs" data-spr-postimgs aria-label="要發的圖"></ol>
           <p class="spr-post-meta" data-spr-postmeta></p>
-          <p class="spr-post-dm" data-spr-postdm hidden>讀者會留言「<b data-spr-postkey></b>」，發之前 Meta 的<a class="sho-lk" href="https://business.facebook.com/latest/inbox/automated_responses" target="_blank" rel="noopener">自動私訊</a>要先打開</p>
+          <p class="spr-post-dm" data-spr-postdm hidden></p>
           <p class="spr-imgs-msg" role="alert" data-spr-postmsg hidden></p>
         </div>
         <div class="modal-footer">
@@ -300,7 +324,8 @@
     var save = q('[data-spr-save]');
     var copy = q('[data-spr-copy]');
     var fin = q('[data-spr-final]');
-    var post = q('[data-spr-post]');
+    var posts = root.querySelectorAll('[data-spr-post]');
+    var when = q('[data-spr-when]');
 
     // 輸入框跟著內容長高：瀏覽器內建（CSS field-sizing）。沒生效的才自己量，量完把捲動位置放回去，
     // 不然每打一個字，框先縮成一小格再撐開，畫面就往下跳（修修 2026-12-23）
@@ -325,7 +350,7 @@
       if (save) save.hidden = !dirty;
       // 定稿的是存好的那一版：有沒存的修改時先存，主要動作讓給「儲存」；還沒定稿時讓給「定稿」
       if (fin) fin.hidden = dirty;
-      if (post) post.hidden = dirty;
+      if (when) when.hidden = dirty;
     }
     text.addEventListener('input', function () { fit(); count(); });
     window.addEventListener('resize', fit);
@@ -363,14 +388,24 @@
     // 發到粉專：開窗時跟伺服器要「真的會發出去的那一版」，照它畫；送出時把看到的那一版一起送回去比
     var base = '/bridge/social-post/' + encodeURIComponent(root.dataset.sprEpisode);
     // 沒發成時畫面是 /publish 那個 POST 回來的：網址換回來，重新整理才不會又送一次
-    if (/\/publish$/.test(location.pathname)) history.replaceState(null, '', base);
+    if (/\/publish(\/time)?$/.test(location.pathname)) history.replaceState(null, '', base);
     var pd = q('[data-spr-postdlg]');
-    if (pd && post) {
+    if (pd && posts.length) {
       modal(pd);
       var pq = function (s) { return pd.querySelector(s); };
       var pf = pq('[data-spr-postform]'), go = pq('[data-spr-postgo]'), pm = pq('[data-spr-postmsg]');
       var say = function (t) { pm.textContent = t || ''; pm.hidden = !t; };
-      post.addEventListener('click', function () {
+      posts.forEach(function (post) { post.addEventListener('click', function () {
+        // 排定發布：先要有時間；標題就寫會在什麼時候發，按下去之前看得到
+        var at = q('#pt-at'), later = post.dataset.sprPost === 'schedule';
+        if (later && !at.reportValidity()) return;
+        var d8 = later ? new Date(at.value) : null;
+        pq('[data-spr-posthead]').textContent = d8
+          ? (d8.getMonth() + 1) + '/' + d8.getDate() + '（' + '日一二三四五六'[d8.getDay()] + '）' + at.value.slice(11, 16) + ' 發布'
+          : '現在發布';
+        go.textContent = later ? '排定發布' : '發布';
+        pf.elements.op.value = later ? 'schedule' : 'now';
+        pf.elements.at.value = later ? at.value : '';
         go.disabled = true; say('');
         pf.elements.again.value = post.dataset.again || '0';
         pq('[data-spr-postpage]').textContent = '…';
@@ -384,8 +419,9 @@
             pq('[data-spr-postpage]').textContent = d.page ? d.page.name : '';
             pq('[data-spr-postlead]').textContent = d.lead;
             pq('[data-spr-postmeta]').textContent = d.sha ? d.chars.toLocaleString('en-US') + ' 字・' + d.images.length + ' 張圖' : '';
-            pq('[data-spr-postkey]').textContent = d.keyword;
-            pq('[data-spr-postdm]').hidden = !d.keyword;
+            var dm = pq('[data-spr-postdm]');
+            dm.textContent = d.dm.text; dm.hidden = !d.dm.text;
+            dm.classList.toggle('is-off', !d.dm.on);
             if (d.before) {
               var a = document.createElement('a');
               a.className = 'sho-lk'; a.href = d.before; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '之前發過一次';
@@ -402,7 +438,7 @@
             go.disabled = !!d.reason;
           })
           .catch(function () { pq('[data-spr-postpage]').textContent = ''; say('連不上 Bridge，重新整理再試一次。'); });
-      });
+      }); });
       pf.addEventListener('submit', function () { go.disabled = true; go.textContent = '送出中'; });
     }
 

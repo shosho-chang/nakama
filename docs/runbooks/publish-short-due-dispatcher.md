@@ -1,5 +1,9 @@
 # Short Due Dispatcher Runbook
 
+**2026-12-24 起不用手動跑。** 正式站的 Bridge 啟動時帶 `NAKAMA_DUE_PUBLISH=1`（`scripts/start_thousand_sunny.ps1`），
+`thousand_sunny/due_publish.py` 每分鐘看一次 IG Reels 和 IG 圖卡，到時間就發；晚了一小時以上不自動補發，
+在工作台和發布頁寫「過了時間沒發」，等修修按。下面的指令只用來診斷，或在隔離的資料庫裡測試。
+
 Stage 6 only. The worker reads the existing Release/Release Target state; it does not create a second schedule. Commands below use the repository virtualenv and never require secrets for dry-run or isolated no-work verification.
 
 ## Read-only one-shot (default)
@@ -42,7 +46,7 @@ $env:DB_PATH = $testState
 E:\nakama\.venv-v2\Scripts\python.exe scripts\publish_due.py --watch --execute --poll-seconds 60
 ```
 
-Stop with `Ctrl+C`. The process handles `KeyboardInterrupt` and exits cleanly. This task does not install Task Scheduler entries, services, autostart, or a background daemon.
+Stop with `Ctrl+C`. The process handles `KeyboardInterrupt` and exits cleanly. Never run it against production state while Bridge is running: Bridge already does this.
 
 ## Confirm worker readiness
 
@@ -63,7 +67,7 @@ Print only operational fields (no captions, tokens, signed URLs, or media):
 E:\nakama\.venv-v2\Scripts\python.exe -c "from shared.release_store import get_release; r=get_release('EPISODE','CUT'); print([(t['platform'],t['status'],t['updated_at'],bool(t['checkpoint_json']),t['error']) for t in r['targets']])"
 ```
 
-- `failed`: the worker reports it but will not auto-retry. Open `/bridge/publish/EPISODE/CUT` and use **只重試此平台**. That control resets only the selected failed Target to `approved` and starts its single-platform dispatcher; successful siblings stay closed.
+- `failed`: the worker reports it but will not auto-retry. Open `/bridge/publish/EPISODE/CUT` and press **再發一次**. That control resets only the selected failed Target to `approved` and starts its single-platform dispatcher; successful siblings stay closed.
 - fresh `uploading`: leave it alone; checkpoint writes refresh the lease.
 - stale `uploading`: the next live due cycle may atomically reclaim it and resume from its existing checkpoint. First confirm no supervised dispatcher is still actively uploading.
 - repeated failure: inspect the per-Release progress log under `data/upload_progress/` and the Calendar failure streak. Never paste tokens or signed URLs into tickets/log summaries.

@@ -1167,10 +1167,11 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  ├─【標題定了就派·平行】FB 宣傳貼文 —— 一路跑到審核頁，中間不要停下來問
  │     run_transcript_prose → social-post（方向從他定的標題與片頭講稿取）
  │     ⇒ 到 `/bridge/social-post/<集數資料夾名>` **為止**；主軸、要發哪幾張圖，他在那一頁看和選
- │     ■ 他在那一頁按「定稿」→ carousel（`skills/ig-cards/SKILL.md`，從 `repurpose/.final/fb.md` 做）
+ │     ■ 他在那一頁按「定稿」→ carousel（`skills/ig-cards/SKILL.md`，從 `repurpose/.final/fb.md` 做），
+ │       發 IG 的文案也一起寫好（`references/caption.md`），圖卡的發布頁會帶入
  │       他按定稿＝Bridge 背景開工（ig_cards_autostart），session 不派；Bridge 沒做成，
        fan-out 清單才會列出 carousel，那時由 session 接手
- │     ■ 完整節目公開後、他發貼文之前：設這一集的 Meta 自動私訊（見〈留言轉私訊〉）
+ │     ■ 完整節目傳上 YouTube、貼文有關鍵字之後：設這一集的 Meta 自動私訊（見〈留言轉私訊〉）
  │
  ├─ [第二批·序列·Resolve] publish_prep.py --cut full
  │     ⇒ final\<episode>.mp4（Shosho YT 字幕燒入）＋ <episode>.srt（上傳 CC）
@@ -1396,6 +1397,18 @@ agent 執行**（修修 2026-11-14 裁決；ADR-070〈修修裁決（2026-11-14�
 
 完整節目的描述在 Editorial Master seal 後就平行寫好（見〈完整節目描述不等 packaging〉）；精華 cut 仍由 Packaging 核准後自動產生可編輯 description 草稿。兩者都不能覆蓋非空人工稿；空白稿不能進 publish。
 
+**發布時間**（修修 2026-12-24）：IG 圖卡、FB 貼文、完整版、長精華、短片，都在自己的發布頁選時間按
+「排定發布」，或按「現在發布」；`/bridge/publish` 排程頁改的是同一個時間。agent 不自己按這兩顆。
+
+| 內容 | 時間到誰發 | 電腦要開著嗎 |
+|---|---|---|
+| YouTube 完整版、長精華、Shorts | YouTube（上傳時帶 `publishAt`） | 不用 |
+| FB 貼文、FB Reels | FB 內建排程 | 不用 |
+| IG 圖卡、IG Reels | Bridge（`thousand_sunny/due_publish.py`，每分鐘看一次） | 要 |
+| YouTube 社群貼文、Spotify | 沒有 API，他自己發；排程頁只記時間 | — |
+
+晚了一小時以上就不自動補發，工作台寫「過了時間沒發」，等他按。
+
 YouTube upload 必須取得針對 exact episode/cut 的明確核准。Worker 執行 OAuth preflight、進度落盤、
 resumable session、video-ID 去重、縮圖、zh-TW CC 與 reconciliation。影片存在但 CC 失敗只補字幕，
 禁止重傳影片：
@@ -1412,33 +1425,24 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\youtube_publish_reconcile.py --epi
 上傳之後公開了沒，Bridge 自己問 YouTube（2026-12-22 修修：「我 YouTube 早就已經設公開，
 為什麼這邊還是顯示還沒排？」）：Bridge 開著時每 30 分鐘一次問所有「已上傳、還沒公開」的
 影片（一批一次 `videos.list`，只讀；`thousand_sunny/youtube_status.py`），工作台與發布頁
-另有「現在確認」。修修在 Studio 設公開、排時間都不用回來標記。上傳後要換標題或封面：
+另有「現在確認」。公開時間在發布頁改（傳上去之後長片也能改、
+取消、現在公開）；他在 Studio 改也可以，不用回來標記。上傳後要換標題或封面：
 在標題與封面頁選好、按「用這組標題和封面」記下，再按「把新⋯換到 YouTube」（先確認），
 描述與公開設定不動。agent 不自己按這顆。
 
-### 留言轉私訊（每一集，完整節目公開之後、貼文發出去之前）
+### 留言轉私訊（每一集，完整節目傳上 YouTube 之後自己設好）
 
 貼文結尾請讀者留言一個關鍵字，Meta 內建的「Comment to message」就把節目連結傳給他（修修 2026-12-24：
-「每集都加」）。每一集要在他的 Meta 帳號新增一組；貼文先發、這一組還沒開，讀者留了言會收不到。
+「每集都加」「你就要自動去做這件事情」）。**不問他、不等他說「打開」、不等影片公開**：上傳一完成就有連結，
+貼文也有關鍵字了就設。Claude 桌面版的排程任務 `podcast-comment-dm` 每天凌晨跑一次，用 `scripts/comment_dm.py due`
+找出該設的集數，進 Meta 後台設好、打開、記下來。步驟在 [references/comment-dm.md](references/comment-dm.md)。
 
-**什麼時候做**：貼文定稿了、完整節目也在 YouTube 公開了，就跟他說這一組可以設了，問要不要現在做。
-他說「幫我設定」「設自動私訊」就做。登入由他自己來，密碼和驗證碼都不碰。
+登入由他自己來，密碼和驗證碼都不碰；登入過期時記下原因、請他登入一次。貼文先發、這一組還沒開，讀者留了言會
+收不到連結，所以工作台的「社群」、FB 貼文頁、圖卡審核頁與發布頁、短片發布頁都有「自動私訊」那一塊：開了沒、讀者
+留什麼、會收到什麼。發布頁的確認視窗也會再說一次。
 
-在內建瀏覽器開 `https://business.facebook.com/latest/inbox/automated_responses`（視窗太窄會切掉按鈕，先放大到
-1440 寬）→ Create automation → Comment to message：
-
-1. **先把最上面的開關切成 Off**，它預設是開的。
-2. Name 填 `EP137 傑克飛` 這種格式；Messenger、Instagram 都勾。
-3. 關鍵字照定稿貼文（`repurpose/.final/fb.md`）裡那一個，不加 #，從跳出來的選單點選才會加進去。
-   先看清單上他原本的那幾組，名稱看起來會撞到的就點開看關鍵字，看完按 Cancel。
-4. Private message：`謝謝你的留言！這是我跟<來賓>的完整節目： <YouTube 連結>`。連結用這一集 `full` 的 YouTube
-   video id，先確認是公開的、標題對得上。
-5. Comment reply 預設是一句英文，換成 `謝謝你的留言，節目連結傳到你的私訊囉！`。
-6. 存檔，重新載入，確認清單上有這一組、是關的。把關鍵字、私訊、公開回覆列給他看，**他說「打開」才打開**，
-   再重新載入確認是開的、別組沒變。
-7. 請他用另一個帳號留言試一次，收到了再發貼文。
-
-這個範本不能只套用在某一則貼文，粉專和 IG 每一則都算，所以每一集的關鍵字要不同。別組自動化是他的，不改也不刪。
+短片的描述照舊寫，不用自己加請人留言那一句：按下發布時，程式把這一集貼文裡的那一句放進 IG、FB 的描述（介紹後面、
+連結前面），YouTube Shorts 不加，因為「留言轉私訊」只在 Meta 上有用。
 
 ## Explicit legacy forensic only
 

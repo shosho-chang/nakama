@@ -184,6 +184,13 @@ class TestSmallEditOfTheFinalPost:
         assert agent.review_edits(episode)[("point-a", "body")].count("\n") == 1
         assert "他有目標。 ⏎ 他都一直緊盯著目標。" in self._text(episode, work)
 
+    def test_the_caption_he_used_last_time_is_handed_over(self, episode):
+        work = self._done(episode, "r001")
+        assert "caption.md" in self._text(episode, work)
+        assert agent.PREVIOUS_CAPTION not in self._text(episode, work)
+        _write(work / agent.PREVIOUS_CAPTION, "他改過的文案")
+        assert f"/r009/{agent.PREVIOUS_CAPTION}" in self._text(episode, work)
+
 
 class TestPolicy:
     @pytest.fixture
@@ -233,7 +240,7 @@ class TestPolicy:
             path = str(policy.work_dir / name)
             return policy.decide("Write", {"file_path": path}, subagent=subagent)
 
-        for name in ("draft.json", "decisions.json", "blocked.md"):
+        for name in ("draft.json", "decisions.json", "blocked.md", "caption.txt"):
             assert write(name, subagent=False) is None
             assert write(name, subagent=True)
         for name in ("review_brand_evidence.json", "recheck_1.json"):
@@ -242,7 +249,7 @@ class TestPolicy:
         for name in ("copy_spec.v1.json", "panel_result.v1.json", "recheck_1.input.json"):
             assert write(name, subagent=True) and write(name, subagent=False)
 
-    def test_bash_allows_exactly_the_three_commands(self, policy):
+    def test_bash_allows_exactly_the_four_commands(self, policy):
         ep = policy.episode_dir.as_posix()
         work = policy.work_dir.as_posix()
         assert (
@@ -253,7 +260,10 @@ class TestPolicy:
             )
             is None
         )
-        assert self._bash(policy, f'scripts/ig_cards_tools.py panel "{ep}" --revision r001') is None
+        for tool in ("panel", "caption"):
+            command = f'scripts/ig_cards_tools.py {tool} "{ep}" --revision r001'
+            assert self._bash(policy, command) is None
+            assert self._bash(policy, command.replace("r001", "r002"))
         render = (
             f'scripts/run_podcast_carousel.py "{ep}" --copy-spec "{work}/copy_spec.v1.json" '
             f'--panel-result "{work}/panel_result.v1.json"'

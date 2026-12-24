@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -171,6 +172,27 @@ def test_cut_page_still_opens_with_the_episode_bar(env):
     assert "還沒上傳" in r.text
 
 
+def test_auto_message_shows_on_reels_only(env):
+    """Reels 也在 FB、IG 上；橫式只發 YouTube，用不到自動私訊。"""
+    from shared import release_store
+
+    clip = release_store.get_release(EP_A, "punch-L03")["file_path"]
+    short = release_store.register_release(EP_A, "punch-S01", "short", clip, work_title="短片")
+    target = release_store.ensure_target(short, "youtube")
+    block = 'aria-label="自動私訊"'
+    assert block in env.get(f"/bridge/publish/{EP_A}/punch-S01").text
+    # IG、FB 的描述會多的那一句，發之前就看得到
+    ask = "在底下留言「安全感」，我把連結傳給你。"
+    post = Path(clip).parents[2] / "repurpose" / "fb.md"
+    post.parent.mkdir()
+    post.write_text(f"貼文\n\n{ask}\n", encoding="utf-8")
+    release_store.update_target(target, title="短片", description="介紹")
+    html = env.get(f"/bridge/publish/{EP_A}/punch-S01").text
+    assert f"<b>IG、FB 多這一句</b>{ask}" in html
+    assert "「安全感」的自動私訊還沒設好" in html
+    assert block not in env.get(f"/bridge/publish/{EP_A}/punch-L03").text
+
+
 def test_cut_page_shows_a_utc_publish_time_in_taipei_time(env):
     """排程頁寫的是 UTC（Campaign Anchor）；單支發布頁要換成台北時間，不能直接切字串。"""
     from shared import release_store
@@ -179,64 +201,93 @@ def test_cut_page_shows_a_utc_publish_time_in_taipei_time(env):
     release_store.set_release_campaign_anchor(
         EP_A,
         "punch-L03",
-        datetime(2026, 9, 8, 1, 0, tzinfo=timezone.utc),
+        datetime(2099, 9, 8, 1, 0, tzinfo=timezone.utc),
         expected_anchor_token=anchor.expected_token,
     )
     html = env.get(f"/bridge/publish/{EP_A}/punch-L03").text
-    assert '<span class="sho-mono">2026-09-08 09:00</span>' in html
-    assert 'name="at" required value="2026-09-08T09:00"' in html
+    assert 'name="at" value="2099-09-08T09:00"' in html
 
 
 def test_cut_page_takes_the_time_planned_on_the_schedule(env):
     from shared.publish_plan import set_plan
 
-    set_plan(EP_A, "long:punch-L02", datetime(2026, 9, 10, 12, 0, tzinfo=timezone.utc))
-    html = env.get(f"/bridge/publish/{EP_A}/punch-L02").text
-    assert 'value="2026-09-10T20:00"' in html
-    assert "排程頁排的，上傳時套用" in html
+    set_plan(EP_A, "long:punch-L02", datetime(2099, 9, 10, 12, 0, tzinfo=timezone.utc))
+    assert 'value="2099-09-10T20:00"' in env.get(f"/bridge/publish/{EP_A}/punch-L02").text
+    # 已經過了的時間不帶入，讓他重選
+    set_plan(EP_A, "long:punch-L02", datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc))
+    assert 'name="at" value=""' in env.get(f"/bridge/publish/{EP_A}/punch-L02").text
 
 
-def test_cut_page_only_shows_the_copy_and_uploads_with_one_confirmed_button(env):
-    """2026-12-21：標題、描述在「標題與封面」改，時間跟排程頁同一個視窗；
-    這一頁沒有文案輸入框，唯一會做事的是上傳鈕，按了先確認。"""
+def test_cut_page_shows_the_copy_and_the_same_publish_time_block(env):
+    """2026-12-21：標題、描述在「標題與封面」改，這一頁沒有文案輸入框。
+    2026-12-24：發布時間跟圖卡、FB 貼文同一塊，按了先確認。"""
     html = env.get(f"/bridge/publish/{EP_A}/punch-L03").text
     assert 'name="title"' not in html and 'name="description"' not in html
     assert '<p class="pcu-title">退休不會解脫的幻覺</p>' in html
     assert '<div class="pcu-desc-ro">描述在這裡</div>' in html
-    assert 'data-open="pcu-upload"' in html and '<dialog class="pcu-dlg" id="pcu-upload"' in html
+    assert ">排定發布</button>" in html and ">現在發布</button>" in html
     assert "上傳之後描述就鎖定了" in html
-    # 同一個排時間視窗：寫 Campaign Anchor，存完回到這一頁
-    assert '<form method="post" action="/bridge/publish/time">' in html
-    assert 'name="kind" value="release"' in html
-    assert 'name="key" value="long:punch-L03"' in html
-    # 沒有描述：上傳鈕停用並說缺什麼
+    assert "Campaign Anchor" not in html and "Dispatcher" not in html
+    # 沒有描述：按鈕停用並說缺什麼
     missing = env.get(f"/bridge/publish/{EP_A}/punch-L02").text
-    assert "先寫描述" in missing
+    assert "先寫描述" in missing and "disabled>排定發布</button>" in missing
 
 
-def test_the_time_dialog_on_the_cut_page_comes_back_to_the_cut_page(env):
-    from urllib.parse import quote
+@pytest.fixture
+def uploads(monkeypatch, tmp_path):
+    import thousand_sunny.routers.publish_review as pub_module
 
+    (tmp_path / "rt").mkdir()
+    (tmp_path / "rt" / "youtube_token.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(pub_module, "_upload_data_dir", lambda: tmp_path / "rt")
+    spawned = []
+    monkeypatch.setattr(
+        pub_module, "_spawn_upload_worker", lambda *a: spawned.append(a) or tmp_path / "log"
+    )
+    return spawned
+
+
+def _target() -> dict:
     from shared import release_store
 
-    here = f"/bridge/publish/{quote(EP_A)}/punch-L03"
-    token = release_store.get_release_campaign_anchor(EP_A, "punch-L03").expected_token
-    r = env.post(
-        "/bridge/publish/time",
-        data={
-            "episode": EP_A,
-            "key": "long:punch-L03",
-            "kind": "release",
-            "id": "punch-L03",
-            "token": token,
-            "at": "2026-09-12T20:00",
-            "op": "set",
-            "back": here,
-        },
-    )
-    assert r.status_code == 303 and r.headers["location"] == here
-    target = release_store.get_release(EP_A, "punch-L03")["targets"][0]
-    assert target["publish_at"].startswith("2026-09-12T12:00")
+    return release_store.get_release(EP_A, "punch-L03")["targets"][0]
+
+
+def test_choosing_a_time_uploads_now_and_gives_youtube_that_time(env, uploads):
+    from shared.publish_plan import get_plans, set_plan
+
+    set_plan(EP_A, "long:punch-L03", datetime(2099, 1, 1, 0, 0, tzinfo=timezone.utc))
+    url = f"/bridge/publish/{EP_A}/punch-L03/approve-upload"
+    r = env.post(url, data={"op": "schedule", "at": "2099-01-02T12:00"})
+    assert r.status_code == 303 and len(uploads) == 1
+    target = _target()
+    assert target["status"] == "approved"
+    assert target["publish_at"].startswith("2099-01-02T04:00")
+    assert get_plans(EP_A) == {}  # 排程頁先記的時間換成這一個，不留兩個
+
+
+def test_publish_now_means_public_once_it_is_ready(env, uploads):
+    from scripts.publish_upload import build_insert_body, publish_time_reached
+
+    r = env.post(f"/bridge/publish/{EP_A}/punch-L03/approve-upload", data={"op": "now"})
+    assert r.status_code == 303 and len(uploads) == 1
+    target = _target()
+    assert publish_time_reached(target)
+    body = build_insert_body(target, {"cut_id": "punch-L03"})
+    assert body["status"]["privacyStatus"] == "private" and "publishAt" not in body["status"]
+
+
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        ({"op": "schedule", "at": ""}, "還沒選時間"),
+        ({"op": "schedule", "at": "2026-01-02T12:00"}, "15 分鐘以後"),
+    ],
+)
+def test_a_bad_time_uploads_nothing(env, uploads, data, why):
+    r = env.post(f"/bridge/publish/{EP_A}/punch-L03/approve-upload", data=data)
+    assert r.status_code == 409 and why in r.json()["detail"]
+    assert uploads == [] and _target()["status"] == "draft"
 
 
 def test_the_old_copy_save_route_is_gone(env):
@@ -322,24 +373,62 @@ def _uploaded(env_client, **fields) -> None:
     release_store.update_target(t["id"], status="uploaded", video_id="vid123", **fields)
 
 
-def test_uploaded_private_cut_says_so_and_points_to_studio(env):
+def test_uploaded_private_cut_can_be_scheduled_from_here(env):
     """修修 2026-12-22：YouTube 早就設公開，這邊還寫「還沒排」。上傳之後這一區講的是
-    YouTube 上的真相；還沒公開就給 Studio 的連結和「現在確認」。"""
+    YouTube 上的真相；還沒公開就在這裡排時間或公開。"""
     _uploaded(
         env, platform_privacy_status="private", last_reconciled_at="2026-12-18T15:44:37+00:00"
     )
     html = env.get(f"/bridge/publish/{EP_A}/punch-L03").text
-    assert "還沒公開" in html and "還沒排" not in html
-    assert 'href="https://studio.youtube.com/video/vid123/edit"' in html
+    assert "影片在 YouTube 上了，目前是私人" in html and "還沒排" not in html
+    assert "/punch-L03/youtube-time" in html and ">現在發布</button>" in html
     assert "/punch-L03/check" in html and "現在確認" in html
     assert "2026-12-18 23:44" in html  # 最後確認寫台北時間，不是 UTC
+
+
+def test_uploaded_and_scheduled_cut_shows_the_time_and_can_change_it(env, monkeypatch):
+    import thousand_sunny.routers.publish_review as pub_module
+
+    _uploaded(
+        env, platform_privacy_status="private", platform_publish_at="2099-12-25T12:00:00+00:00"
+    )
+    html = env.get(f"/bridge/publish/{EP_A}/punch-L03").text
+    assert "12/25" in html and "20:00<em>已排定</em>" in html and "取消排定" in html
+    asked = []
+    monkeypatch.setattr(
+        pub_module.youtube_status,
+        "change_time",
+        lambda ep, cut, at, *, public: asked.append((cut, at, public)),
+    )
+    url = f"/bridge/publish/{EP_A}/punch-L03/youtube-time"
+    assert env.post(url, data={"op": "set", "at": "2099-12-26T20:00"}).status_code == 303
+    assert env.post(url, data={"op": "clear"}).status_code == 303
+    assert env.post(url, data={"op": "now"}).status_code == 303
+    later = datetime(2099, 12, 26, 12, 0, tzinfo=timezone.utc)
+    assert asked == [
+        ("punch-L03", later, False),
+        ("punch-L03", None, False),
+        ("punch-L03", None, True),
+    ]
+
+
+def test_youtube_not_answering_is_said_in_words(env, monkeypatch):
+    import thousand_sunny.routers.publish_review as pub_module
+
+    def offline(*_a, **_k):
+        raise TimeoutError("timed out")
+
+    _uploaded(env, platform_privacy_status="private")
+    monkeypatch.setattr(pub_module.youtube_status, "change_time", offline)
+    r = env.post(f"/bridge/publish/{EP_A}/punch-L03/youtube-time", data={"op": "now"})
+    assert r.status_code == 409 and "YouTube 沒有收到" in r.json()["detail"]
 
 
 def test_published_cut_says_published(env):
     _uploaded(env, platform_privacy_status="public")
     html = env.get(f"/bridge/publish/{EP_A}/punch-L03").text
-    assert '<span class="pcu-when-ok">已公開</span>' in html
-    assert "到 YouTube Studio 設公開" not in html
+    assert "已公開" in html
+    assert ">現在發布</button>" not in html and ">排定發布</button>" not in html
 
 
 def test_check_asks_youtube_and_goes_back(env, monkeypatch):
@@ -370,3 +459,17 @@ def test_check_asks_youtube_and_goes_back(env, monkeypatch):
 def test_check_needs_an_uploaded_video(env):
     r = env.post(f"/bridge/publish/{EP_A}/punch-L03/check", data={})
     assert r.status_code == 409
+
+
+def test_right_after_pressing_the_buttons_give_way_to_the_time(env, uploads):
+    """按了排定發布、背景程式還沒接手：兩顆按鈕還在的話，看起來像沒按到。"""
+    from shared import release_store
+
+    page = f"/bridge/publish/{EP_A}/punch-L03"
+    env.post(f"{page}/approve-upload", data={"op": "schedule", "at": "2099-01-02T12:00"})
+    html = env.get(page).text
+    assert "12:00<em>上傳中</em>" in html and ">排定發布</button>" not in html
+    # 兩分鐘還沒接手＝背景程式沒跑起來，按鈕放回來讓他再按
+    with release_store._get_conn() as conn:
+        conn.execute("UPDATE release_targets SET updated_at = '2026-01-01T00:00:00+00:00'")
+    assert ">排定發布</button>" in env.get(page).text

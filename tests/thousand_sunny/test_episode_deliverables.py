@@ -7,9 +7,8 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -64,14 +63,13 @@ def _release(cut_id: str, fmt: str = "long", duration: float = 4476.0, **targets
 
 
 def _collect(episode: Path, vault: Path | None = None, **kw) -> dict[str, ed.Deliverable]:
-    kw.setdefault("carousel_lookup", lambda _ep: None)
     kw.setdefault("finished_lookup", lambda _dir: {})
     result = ed.collect(episode, vault=vault, now=NOW, **kw)
     return {d.key: d for d in result.items}
 
 
 class TestFullEpisode:
-    def test_uploaded_private_without_schedule_is_your_move_in_studio(self, episode, vault):
+    def test_uploaded_private_without_schedule_is_your_move(self, episode, vault):
         """毛巾 12/05 的真實狀態：已上傳、私人、YouTube 處理中、沒排公開時間。"""
         _approve_packaging(vault, "full")
         _release(
@@ -88,7 +86,7 @@ class TestFullEpisode:
         )
         d = _collect(episode, vault)["full-youtube"]
         assert d.stages[d.at] == "公開"
-        assert (d.who, d.action) == ("you", "到 YouTube Studio 設公開")
+        assert (d.who, d.action) == ("you", "設公開時間")
         assert d.title == "AI 時代除了工作"
         assert d.targets[0].text == "已上傳・私人・處理中"
         assert "74.6 分" in d.meta and "字幕 CC 已上" in d.meta and "封面已設" in d.meta
@@ -163,7 +161,7 @@ class TestFullEpisode:
             episode / "highlights" / "exports" / ".publish_prep_full.json",
             new_job(status="rendering", timeout_seconds=7200, episode=EP, cut_id="full"),
         )
-        result = ed.collect(episode, vault=vault, now=NOW, carousel_lookup=lambda _ep: None)
+        result = ed.collect(episode, vault=vault, now=NOW)
         d = {x.key: x for x in result.items}["full-youtube"]
         assert (d.stages[d.at], d.who, d.action, d.export) == (
             "輸出",
@@ -320,9 +318,7 @@ class TestCarousel:
             started_at="2026-12-22T02:05:00+00:00",
             deadline_at="2099-01-01T00:00:00+00:00",
         )
-        result = ed.collect(
-            episode, now=NOW, carousel_lookup=lambda _ep: None, finished_lookup=lambda _d: {}
-        )
+        result = ed.collect(episode, now=NOW, finished_lookup=lambda _d: {})
         d = {x.key: x for x in result.items}["carousel"]
         assert (d.who, d.action, d.note, d.start) == ("me", "做圖卡", "盲審・10:05 開始", None)
         assert result.running == "Claude：做 IG 圖卡，10:05 開始"
@@ -344,12 +340,7 @@ class TestCarousel:
 
     def test_fb_post_is_listed_above_the_cards(self, episode):
         """修修 2026-12-22：圖卡是從定稿的貼文做的，貼文要排在上面。"""
-        keys = [
-            d.key
-            for d in ed.collect(
-                episode, now=NOW, carousel_lookup=lambda _e: None, finished_lookup=lambda _d: {}
-            ).items
-        ]
+        keys = [d.key for d in ed.collect(episode, now=NOW, finished_lookup=lambda _d: {}).items]
         assert keys.index("fb-post") < keys.index("carousel")
 
     def test_rendered_waits_for_your_review(self, episode):
@@ -362,25 +353,13 @@ class TestCarousel:
         self._rendered(episode, "draft")
         assert _collect(episode)["carousel"].who == "me"
 
-    def test_published_job_finishes_it(self, episode):
-        self._rendered(episode, "approved")
-        item = SimpleNamespace(
-            phase="published",
-            calendar_at=None,
-            targets=(
-                SimpleNamespace(platform="instagram", status="published"),
-                SimpleNamespace(platform="facebook_page", status="published"),
-            ),
-        )
-        d = _collect(episode, carousel_lookup=lambda _ep: item)["carousel"]
-        assert d.who == "done" and d.at == len(d.stages)
-        assert [t.text for t in d.targets] == ["已發布", "已發布", "手動"]
-
-    def test_approved_without_job_asks_you_to_create_one(self, episode):
+    def test_approved_cards_wait_for_you_to_publish(self, episode):
         self._rendered(episode, "approved")
         d = _collect(episode)["carousel"]
-        assert (d.who, d.action) == ("you", "建立發布")
+        assert (d.who, d.action) == ("you", "發布")
         assert d.href.endswith("/publish")
+        # FB 粉專有自己的貼文，沒勾就不列
+        assert [t.label for t in d.targets] == ["IG 輪播", "YT 社群"]
 
 
 class TestFbPost:
@@ -447,7 +426,7 @@ class TestFiltersAndMarks:
                 "platform_publish_at": "2026-12-07T12:00:00+00:00",
             },
         )
-        result = ed.collect(episode, vault=vault, now=NOW, carousel_lookup=lambda _ep: None)
+        result = ed.collect(episode, vault=vault, now=NOW)
         counts = {f["key"]: f["count"] for f in result.filters}
         assert counts["all"] == len(result.items) == 6
         assert counts["doing"] >= 1  # 排程中的完整節目算在「進行中」
@@ -621,18 +600,17 @@ class TestWatchFinishedCuts:
 
 
 class TestYouTubeNextStep:
-    """修修 2026-12-22：YouTube 沒有「標記已公開」的鈕——Bridge 自己問 YouTube。
-    設公開那一步直接開 Studio；剛設完不想等定時檢查，按「現在確認」。"""
+    """修修 2026-12-22：YouTube 沒有「標記已公開」的鈕——Bridge 自己問 YouTube；
+    不想等定時檢查就按「現在確認」。公開時間在發布頁設（2026-12-24）。"""
 
     def _full(self, episode, vault, **youtube):
         _approve_packaging(vault, "full")
         _release("full", youtube={"status": "uploaded", "video_id": "bwTXdVCqgCE", **youtube})
         return _collect(episode, vault)["full-youtube"]
 
-    def test_private_without_schedule_opens_studio_and_offers_a_check(self, episode, vault):
+    def test_private_without_schedule_asks_for_a_time_and_offers_a_check(self, episode, vault):
         d = self._full(episode, vault, platform_privacy_status="private")
-        assert (d.who, d.action) == ("you", "到 YouTube Studio 設公開")
-        assert d.action_href == "https://studio.youtube.com/video/bwTXdVCqgCE/edit"
+        assert (d.who, d.action) == ("you", "設公開時間")
         assert d.check == "full"
         assert d.href == "/bridge/publish/20261128%20%E6%AF%9B%E5%B7%BE/full"  # 整列還是進發布頁
 
@@ -643,14 +621,31 @@ class TestYouTubeNextStep:
             platform_privacy_status="private",
             platform_publish_at="2026-12-07T12:00:00+00:00",
         )
-        assert d.who == "wait" and d.action_href is None and d.check == "full"
+        assert d.who == "wait" and d.check == "full"
 
     def test_public_needs_nothing(self, episode, vault):
         d = self._full(episode, vault, platform_privacy_status="public")
-        assert d.who == "done" and d.action_href is None and d.check is None
+        assert d.who == "done" and d.check is None
 
     def test_not_uploaded_has_no_check(self, episode, vault):
         _approve_packaging(vault, "full")
         _release("full", youtube={"title": "x"})
         d = _collect(episode, vault)["full-youtube"]
-        assert d.check is None and d.action_href is None
+        assert d.check is None
+
+
+def test_a_reel_missed_while_the_computer_was_off_says_so(episode):
+    """YouTube、FB 自己公開了，IG 那則過了時間沒發：不自己補發，寫出來等他按。"""
+    due = NOW - timedelta(hours=3)
+    release = {
+        "duration_sec": 50,
+        "targets": [
+            {"platform": "youtube", "status": "published"},
+            {"platform": "facebook_reels", "status": "published"},
+            {"platform": "instagram_reels", "status": "approved"},
+        ],
+    }
+    state = ed.short_release_state(release, NOW, lambda: due)
+    assert (state.who, state.action) == ("stuck", "IG 過了時間沒發")
+    just_now = ed.short_release_state(release, NOW, lambda: NOW - timedelta(minutes=5))
+    assert just_now.who == "me"

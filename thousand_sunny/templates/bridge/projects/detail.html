@@ -13,10 +13,12 @@
 <link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version | default('') }}">
 <link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version | default('') }}">
 <link rel="stylesheet" href="/static/shosho/bridge-projects.css?v={{ asset_version | default('') }}">
+<link rel="stylesheet" href="/static/shosho/comment-dm.css?v={{ asset_version | default('') }}">
 </head>
 <body class="sho bridge-page bridge-page--scroll">
   {% from "_chassis_nav.html" import chassis_nav %}
   {{ chassis_nav(nav_active='projects') }}
+  {% import "_comment_dm.html" as cdm %}
 
   {# The tick box is its own form and must sit OUTSIDE the row's <a> — a button
      nested in a link is invalid HTML and the click would follow the link.
@@ -92,8 +94,7 @@
       </span>
       <span class="pjd-dl-nx">
         <span class="pjd-who pjd-tone--{{ d.who }}">{{ d.who_label }}</span>
-        {% if d.action and d.action_href %}<a class="pjd-dl-act pjd-dl-act--out" href="{{ d.action_href }}" target="_blank" rel="noopener noreferrer">{{ d.action }}{{ icon('out') }}</a>
-        {% elif d.action %}<span class="pjd-dl-act">{{ d.action }}{% if d.href %}{{ icon('arrow') }}{% endif %}</span>{% endif %}
+        {% if d.action %}<span class="pjd-dl-act">{{ d.action }}{% if d.href %}{{ icon('arrow') }}{% endif %}</span>{% endif %}
         {% if d.note %}<span class="pjd-dl-note">{{ d.note }}</span>{% endif %}
         {% if d.mark %}
           <form class="pjd-dl-mark" method="post" action="/bridge/projects/{{ p.name | urlencode }}/mark">
@@ -157,6 +158,7 @@
         {% for g in deliverables.groups %}
           <div class="pjd-dl-grp">
             <p class="pjd-dl-gh">{{ g.name }}</p>
+            {% if g.name == '社群' and comment_dm %}{{ cdm.block(comment_dm, wide=true) }}{% endif %}
             {% for d in g.items %}{{ dl_row(d) }}{% endfor %}
           </div>
         {% endfor %}

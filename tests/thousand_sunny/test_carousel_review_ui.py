@@ -65,10 +65,10 @@ def test_approved_revision_is_rendered_and_kept_read_only() -> None:
     assert "label.textContent = '修改意見 · 已鎖定'" in TEMPLATE
     assert "#review-action-help" not in CSS
     assert '.carousel-actions p[data-state="approved"]' in CSS
-    assert 'aria-label="Stage 6 發布狀態"' in TEMPLATE
-    assert "latest_publish_status_label" in TEMPLATE
+    assert 'aria-label="發布狀態"' in TEMPLATE
+    assert "publishing_label" in TEMPLATE
     assert 'href="{{ publish_url }}"' in TEMPLATE
-    assert '.carousel-publish-status[data-state="completed"]' in CSS
+    assert '.carousel-publish-status[data-state="done"]' in CSS
 
 
 def test_manifest_scoped_draft_and_job_survive_refresh() -> None:

@@ -58,6 +58,10 @@ if ($listening) {
     exit 0
 }
 
+# 時間到了由這台自己發 IG 圖卡與 Reels（thousand_sunny/due_publish.py）。
+# 只在這裡設：同一則不能有兩台在發，VPS 與開發用的 Bridge 都不設。
+$env:NAKAMA_DUE_PUBLISH = '1'
+
 # Use Start-Process so uvicorn stderr is written to file directly, not interpreted as
 # PowerShell error (which would abort the wrapper). RedirectStandardOutput + RedirectStandardError
 # require separate paths, so use stdout for both via cmd-style merge.

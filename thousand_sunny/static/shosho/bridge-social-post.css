@@ -153,7 +153,7 @@ body.sho .spr-post-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 
 body.sho .spr-post-imgs img { display: block; height: 72px; width: auto; border: 1px solid var(--sho-line); background: var(--sho-bg-2); }
 body.sho .spr-post-meta { font-size: 12.5px; color: var(--sho-muted); font-variant-numeric: tabular-nums; }
 body.sho .spr-post-dm { font-size: 13.5px; line-height: 1.7; color: var(--sho-text-2); text-wrap: pretty; }
-body.sho .spr-post-dm b { font-weight: 700; color: var(--sho-ink); }
+body.sho .spr-post-dm.is-off { color: var(--sho-warning); }
 body.sho .spr-post .btn-modal-primary:disabled { background: transparent; border-color: var(--sho-line); color: var(--sho-muted); cursor: default; }
 body.sho .spr-modal .modal-footer button:focus-visible { outline: none; box-shadow: var(--sho-focus); }
 body.sho .spr-acts a.sho-btn { text-decoration: none; }

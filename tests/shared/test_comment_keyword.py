@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from shared.comment_keyword import clashing_episode, comment_keyword
+from shared.comment_keyword import clashing_episode, comment_ask, comment_keyword, with_ask
+
+ASK = "想聽完整節目的話，在底下留言「第二曲線」，我把連結傳給你。"
 
 
 @pytest.mark.parametrize(
@@ -18,6 +20,16 @@ from shared.comment_keyword import clashing_episode, comment_keyword
 )
 def test_comment_keyword_is_read_from_the_post(line, keyword):
     assert comment_keyword(f"EP127｜標題\n{line}\n") == keyword
+
+
+def test_reels_get_his_own_sentence_before_the_links():
+    assert comment_ask(f"EP127｜標題\n\n這集很適合你。{ASK}\n") == ASK
+    assert comment_ask("這集沒有請人留言。") == ""
+    hook, links = "第一段。\n\n第二段。", "完整訪談：標題\nhttps://youtu.be/x\n\n#張修修 #podcast"
+    assert with_ask(f"{hook}\n\n{links}", ASK) == f"{hook}\n\n{ASK}\n\n{links}"
+    assert with_ask(hook, ASK) == f"{hook}\n\n{ASK}"
+    already = with_ask(hook, ASK)
+    assert with_ask(already, ASK) == already and with_ask(hook, "") == hook
 
 
 def _episode(root, name, keyword, *, final=False):
