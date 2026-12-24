@@ -305,16 +305,16 @@ class TestVerify:
         path.parent.mkdir(parents=True, exist_ok=True)
         Image.new("RGB", size).save(path)
 
-    def test_done_only_when_current_points_here_and_every_page_is_square(self, episode):
+    def test_done_only_when_current_points_here_and_every_page_is_portrait(self, episode):
         root = episode / "ig-carousel"
         ok, error, _ = agent.verify_render(episode, "r001")
         assert not ok and "current.json" in error
         _write(root / "current.json", json.dumps({"revision": "r001"}))
-        self._page(root / "revisions" / "r001" / "pages" / "01.png", (1080, 1080))
-        self._page(root / "revisions" / "r001" / "pages" / "02.png", (1080, 1350))
+        self._page(root / "revisions" / "r001" / "pages" / "01.png", (1080, 1350))
+        self._page(root / "revisions" / "r001" / "pages" / "02.png", (1080, 1080))
         ok, error, _ = agent.verify_render(episode, "r001")
         assert not ok and "02.png" in error
-        self._page(root / "revisions" / "r001" / "pages" / "02.png", (1080, 1080))
+        self._page(root / "revisions" / "r001" / "pages" / "02.png", (1080, 1350))
         assert agent.verify_render(episode, "r001") == (True, "", 2)
 
     def test_blocked_note_is_the_reason(self, episode):

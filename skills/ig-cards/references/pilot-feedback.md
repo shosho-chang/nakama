@@ -4,13 +4,13 @@ Read this reference when composing, rendering, correcting, or visually reviewing
 
 ## Page-by-page checklist
 
-- Render every page at exactly 1080×1080 and inspect the full-resolution PNG. Square is the canonical cross-platform master because YouTube community image posts require a square-safe asset.
+- Render every page at exactly 1080×1350 (4:5) and inspect the full-resolution PNG. 修修 chose portrait on 2026-12-24: the cards are read on Instagram on a phone, and the extra height keeps the body text at 40px or larger.
 - Confirm the sequence is `cover → one hook → ordered points → quote → CTA`; reject Re-hooks.
 - Confirm no visible string came from a template placeholder.
 - Use the frozen typography hierarchy. The cover title must be at least as large as a content-page title; Hook/point headline and body retain their assigned roles. Fit must not shrink body far below its role—crossing the readable floor is `needs_review`.
 - Give multiline titles breathing line-height. Headline frames must not feel cramped, and optical padding must match on all four sides.
-- A square migration is a real recomposition, not a crop. Rebalance the cover and both quote variants for 1:1; retain a large guest presence without uncontrolled cutout/copy overlap. On point pages, keep the oversized numeral in a clearly subordinate background layer.
-- The Carousel Review Grid must use the same aspect ratio as the canonical render. A 1080×1080 master is previewed in a 1:1 container; never preserve a stale 4:5 CSS frame.
+- Changing the canvas is a real recomposition, not a crop or a stretch. Rebalance the cover, both quote variants and the last card; retain a large guest presence without uncontrolled cutout/copy overlap. On point pages, keep the oversized numeral in a clearly subordinate background layer.
+- The Carousel Review Grid must use the same aspect ratio as the canonical render. Unsent edits are previewed in a 4:5 frame; finished images keep their own ratio, so older square revisions are never cropped.
 - Treat the point numeral as a cropped background object: slight clipping at the top and right is intentional. Calibrate it behind the headline rather than forcing the whole glyph inside the canvas.
 - Cover cutouts need visible shoulder mass, not only a large face. It is acceptable for a smaller cover title to overlap the transparent/top edge of the cutout or lightly touch the hair, but record a bounded overlap metric so it cannot drift into covering the face.
 - Check the Hook→point logic and semantic entailment on every page. Preserve subject, stance, and causality; never turn productive AI use into fear of replacement or swap `收入交給流量` for `內容交給流量`.

@@ -68,15 +68,17 @@ CAROUSEL_TEXT_LAYOUT_REGIONS: dict[str, tuple[str, ...]] = {
     "quote": ("text", "host_question"),
     "cta": ("episode_topic",),
 }
+#: 圖卡的寬與高。2026-12-24 起是 4:5 直式（ADR-064），在那之前做好的版本是 1080×1080。
+CAROUSEL_CANVAS = (1080, 1350)
 CAROUSEL_TEXT_SAFE_RECTS: dict[tuple[str, str], tuple[int, int, int, int]] = {
-    ("cover", "headline"): (48, 120, 1040, 760),
-    ("hook", "question"): (48, 160, 1032, 820),
-    ("hook", "bridge"): (48, 400, 1032, 980),
-    ("point", "headline"): (48, 160, 1032, 760),
-    ("point", "body"): (48, 400, 1032, 980),
-    ("quote", "text"): (48, 160, 1032, 980),
-    ("quote", "host_question"): (448, 180, 992, 460),
-    ("cta", "episode_topic"): (48, 540, 1032, 864),
+    ("cover", "headline"): (48, 120, 1040, 960),
+    ("hook", "question"): (48, 160, 1032, 1040),
+    ("hook", "bridge"): (48, 400, 1032, 1250),
+    ("point", "headline"): (48, 160, 1032, 960),
+    ("point", "body"): (48, 400, 1032, 1250),
+    ("quote", "text"): (48, 160, 1032, 1250),
+    ("quote", "host_question"): (448, 180, 992, 500),
+    ("cta", "episode_topic"): (48, 700, 1032, 1120),
 }
 
 
@@ -127,11 +129,11 @@ class EpisodeMetadata(CarouselModel):
 
 
 class CoverLayoutOverride(CarouselModel):
-    """Deterministic cover geometry in the 1080px render coordinate system."""
+    """Deterministic cover geometry in the 1080px-wide render coordinate system."""
 
-    guest_right_px: int = Field(default=-260, ge=-540, le=240)
-    guest_bottom_px: int = Field(default=-130, ge=-400, le=240)
-    guest_height_px: int = Field(default=900, ge=480, le=1400)
+    guest_right_px: int = Field(default=-332, ge=-720, le=240)
+    guest_bottom_px: int = Field(default=-166, ge=-520, le=240)
+    guest_height_px: int = Field(default=1150, ge=480, le=1800)
     title_font_size_px: int = Field(default=106, ge=72, le=160)
 
 
@@ -149,9 +151,9 @@ class GuestLayoutOverride(CarouselModel):
     量到的基準值帶進來，講清楚是誰決定的。
     """
 
-    guest_right_px: int = Field(ge=-540, le=240)
-    guest_bottom_px: int = Field(ge=-400, le=240)
-    guest_height_px: int = Field(ge=200, le=1000)
+    guest_right_px: int = Field(ge=-720, le=240)
+    guest_bottom_px: int = Field(ge=-520, le=240)
+    guest_height_px: int = Field(ge=200, le=1250)
 
 
 class TextLayoutOverrideV1(CarouselModel):
@@ -160,7 +162,7 @@ class TextLayoutOverrideV1(CarouselModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
 
     x_px: int = Field(ge=0, le=1000)
-    y_px: int = Field(ge=0, le=1080)
+    y_px: int = Field(ge=0, le=CAROUSEL_CANVAS[1])
     width_px: int = Field(ge=80, le=1080)
     font_start_px: int = Field(ge=24, le=160)
     lines: list[str] | None = Field(default=None, min_length=1, max_length=20)

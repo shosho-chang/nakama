@@ -488,8 +488,8 @@ def test_structured_editor_layout_bounds_and_payload_roundtrip():
         ),
     )
     assert CarouselEditorApplyRequest.model_validate_json(edit.model_dump_json()) == edit
-    with pytest.raises(ValidationError, match="less than or equal to 1400"):
-        CoverLayoutOverride(guest_height_px=1401)
+    with pytest.raises(ValidationError, match="less than or equal to 1800"):
+        CoverLayoutOverride(guest_height_px=1801)
     with pytest.raises(ValidationError, match="at least one structured"):
         CarouselEditorApplyRequest(manifest_sha256=SHA)
 

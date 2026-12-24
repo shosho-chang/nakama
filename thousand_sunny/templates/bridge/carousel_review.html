@@ -182,27 +182,27 @@
           {% endif %}
           <div id="carousel-editor-fields"></div>
           <fieldset id="carousel-cover-layout" class="carousel-layout" hidden>
-            <legend>封面版面 · 1080 px 座標</legend>
+            <legend>封面版面 · 1080×1350 px 座標</legend>
             <p>可直接拖動來賓；拖動左上角控制點可調整尺寸。這些數值會固定套用至新版。</p>
-            <label>來賓右側位置（px）<input data-layout-field="guest_right_px" type="number" min="-540" max="240" step="1" required></label>
-            <label>來賓底部位置（px）<input data-layout-field="guest_bottom_px" type="number" min="-400" max="240" step="1" required></label>
-            <label>來賓高度（px）<input data-layout-field="guest_height_px" type="number" min="480" max="1400" step="1" required></label>
+            <label>來賓右側位置（px）<input data-layout-field="guest_right_px" type="number" min="-720" max="240" step="1" required></label>
+            <label>來賓底部位置（px）<input data-layout-field="guest_bottom_px" type="number" min="-520" max="240" step="1" required></label>
+            <label>來賓高度（px）<input data-layout-field="guest_height_px" type="number" min="480" max="1800" step="1" required></label>
             <label>標題字級（px）<input data-layout-field="title_font_size_px" type="number" min="72" max="160" step="1" required></label>
           </fieldset>
           <fieldset id="carousel-quote-layout" class="carousel-layout" hidden>
-            <legend>金句版面 · 1080 px 座標</legend>
+            <legend>金句版面 · 1080×1350 px 座標</legend>
             <p>可直接拖動來賓；拖動左上角控制點可調整尺寸。這些數值會固定套用至新版。</p>
-            <label>來賓右側位置（px）<input data-quote-layout-field="guest_right_px" type="number" min="-540" max="240" step="1" required></label>
-            <label>來賓底部位置（px）<input data-quote-layout-field="guest_bottom_px" type="number" min="-400" max="240" step="1" required></label>
-            <label>來賓高度（px）<input data-quote-layout-field="guest_height_px" type="number" min="200" max="1000" step="1" required></label>
+            <label>來賓右側位置（px）<input data-quote-layout-field="guest_right_px" type="number" min="-720" max="240" step="1" required></label>
+            <label>來賓底部位置（px）<input data-quote-layout-field="guest_bottom_px" type="number" min="-520" max="240" step="1" required></label>
+            <label>來賓高度（px）<input data-quote-layout-field="guest_height_px" type="number" min="200" max="1250" step="1" required></label>
           </fieldset>
           <fieldset id="carousel-text-layout" class="carousel-layout">
-            <legend>文字版面 · 1080 px 座標</legend>
+            <legend>文字版面 · 1080×1350 px 座標</legend>
             <p>選取文字區塊後可直接拖曳；右側控制點只調整寬度，高度會依內容自動延伸。方向鍵移動 4 px，Shift＋方向鍵移動 16 px。</p>
             <label>文字區塊<select id="carousel-text-region"></select></label>
             <div class="carousel-layout__grid">
               <label>X（px）<input data-text-layout-field="x_px" type="number" min="0" max="1080" step="4" required></label>
-              <label>Y（px）<input data-text-layout-field="y_px" type="number" min="0" max="1080" step="4" required></label>
+              <label>Y（px）<input data-text-layout-field="y_px" type="number" min="0" max="1350" step="4" required></label>
               <label>寬度（px）<input data-text-layout-field="width_px" type="number" min="80" max="1080" step="4" required></label>
               <label>字級（px）<input data-text-layout-field="font_start_px" type="number" min="24" max="160" step="2" required></label>
             </div>

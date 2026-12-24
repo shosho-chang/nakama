@@ -4,6 +4,18 @@
 **Status:** Accepted
 **Amends:** ADR-014 RepurposeEngine Plug-in Interface
 
+## 版面改成 4:5 直式（2026-12-24，修修裁決）
+
+Canonical master 從 1080×1080 改成 **1080×1350**。他在審核頁改第 7 張時字超出版面，問正方形是不是因為 YouTube 才定的、IG 可以長一點；確認之後裁決「改成 4:5」。4:5 是 Instagram 發文 API 能收的最長比例。
+
+- 設計系統的模板檔不動（其他站台仍用它出正方形），4:5 的高度與重新構圖寫在 `agents/brook/podcast_carousel_render.py` 的 `_CANVAS_STYLE`；尺寸只寫在 `shared/schemas/podcast_carousel.py` 的 `CAROUSEL_CANVAS`。
+- 封面的人放大、金句 A 的對話框與人放大、金句 B 的回答框橫跨整格而來賓在下方、最後一張的節目封面放大並下移。
+- 以前做好的正方形版本不變；還沒送出的草稿預覽用 4:5，跟送出後出的圖一樣。
+- YouTube 社群貼文仍用同一組圖：動態牆會裁成正方形，讀者點開看得到整張。
+- 送 Instagram 之前轉成 JPEG（發文 API 只收 JPEG），集數資料夾裡的 PNG 不動。
+
+下面兩段的 1080×1080 是當時的決定，已由這一段取代。
+
 ## Decision chronology clarification (2026-08-19)
 
 The early workshop preference for an Instagram-first 1080x1350 canvas is superseded. Since the v15 cross-platform decision, the canonical master is 1080x1080 because the same artifact serves Instagram and YouTube Community. `PodcastCarouselRender.html`, the immutable Template Snapshot, render receipts, fit coordinates, and Review Gate editor must all use that square contract; a future 4:5 derivative would be a separate downstream asset, not a silent change to this flow.
@@ -18,7 +30,7 @@ The Review Gate now supports deterministic per-page text layout overrides in add
 **Contract update (2026-08-18):** 本 ADR workshop 早期允許 Re-hook 的決定，已被同日真實
 EP120 review 的使用者決策取代；下列 fixed structure 是目前有效契約。
 
-Podcast Carousel 的 canonical entrypoint 是獨立 `/ig-cards` Skill：從 episode folder 讀乾淨逐字稿與選填 `social_brief.md`，產生 Podcast Carousel Copy Spec、1080×1080 cross-platform square renders 與 Carousel Review Gate。Square master 同時服務 Instagram 與 YouTube community post；不得再把 4:5 當 canonical。它不綁定 ADR-014 的 Blog／FB／IG multi-channel fan-out，也不使用舊 `episode_type` card-count routing。這個偏離是刻意的：Podcast Carousel 有自己的結構、episode-local assets 與 per-card revision workflow；觸發 Carousel 不應重跑或覆蓋其他 channel。
+Podcast Carousel 的 canonical entrypoint 是獨立 `/ig-cards` Skill：從 episode folder 讀乾淨逐字稿與選填 `social_brief.md`，產生 Podcast Carousel Copy Spec、1080×1350（4:5）renders 與 Carousel Review Gate。同一組圖服務 Instagram 與 YouTube community post。它不綁定 ADR-014 的 Blog／FB／IG multi-channel fan-out，也不使用舊 `episode_type` card-count routing。這個偏離是刻意的：Podcast Carousel 有自己的結構、episode-local assets 與 per-card revision workflow；觸發 Carousel 不應重跑或覆蓋其他 channel。
 
 Skill 的可維護規格位於 repo-neutral `skills/ig-cards/`。Claude Code 的 `.claude/skills/ig-cards/` 與 Codex 的 `.agents/skills/ig-cards/` 都是薄入口，只負責 discovery 並要求讀取同一 canonical `SKILL.md`；不得各自複製 workflow。
 

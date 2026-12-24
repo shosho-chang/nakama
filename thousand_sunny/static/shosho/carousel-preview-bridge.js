@@ -8,9 +8,9 @@
     cover: {
       selector: '#canvas.cover .guest',
       bounds: {
-        guest_right_px: [-540, 240],
-        guest_bottom_px: [-400, 240],
-        guest_height_px: [480, 1400],
+        guest_right_px: [-720, 240],
+        guest_bottom_px: [-520, 240],
+        guest_height_px: [480, 1800],
         title_font_size_px: [72, 160],
       },
       // 封面比金句多一個標題字級。它不在去背照身上，量不到的話整組 layout
@@ -26,9 +26,9 @@
     quote: {
       selector: '#canvas.quote-a .guest, #canvas.quote-b .guest-panel img',
       bounds: {
-        guest_right_px: [-540, 240],
-        guest_bottom_px: [-400, 240],
-        guest_height_px: [200, 1000],
+        guest_right_px: [-720, 240],
+        guest_bottom_px: [-520, 240],
+        guest_height_px: [200, 1250],
       },
     },
   };
@@ -299,7 +299,7 @@
     if (!handle) return;
     const rect = guest.getBoundingClientRect();
     const canvas = document.getElementById('canvas');
-    const bounds = canvas ? canvas.getBoundingClientRect() : {left: 0, top: 0, width: 1080, height: 1080};
+    const bounds = canvas ? canvas.getBoundingClientRect() : {left: 0, top: 0, width: 1080, height: 1350};
     // 控制點貼在**圖片外框**左上角，而去背照是靠右定位、寬度常常超過畫布：
     // 往右推到底時左緣會算出負數，控制點就跑到畫布外被 overflow:hidden 裁掉，
     // 於是「縮放」整個點不到。夾回畫布內，讓它永遠抓得到。
@@ -471,7 +471,7 @@
   }
 
   function boundedTextLayout(item) {
-    const rect = textSafeRects[`${item.role}.${item.region}`] || [48, 48, 1032, 1032];
+    const rect = textSafeRects[`${item.role}.${item.region}`] || [48, 48, 1032, 1302];
     const values = {...item.values};
     values.x_px = Math.max(rect[0], Math.min(rect[2] - 80, snap(values.x_px, 4)));
     values.y_px = Math.max(rect[1], Math.min(rect[3], snap(values.y_px, 4)));

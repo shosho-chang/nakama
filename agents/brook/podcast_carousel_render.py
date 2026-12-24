@@ -16,8 +16,11 @@ from urllib.parse import urlencode
 from PIL import Image
 
 from shared.schemas.podcast_carousel import (
+    CAROUSEL_CANVAS,
+    CAROUSEL_TEXT_SAFE_RECTS,
     CarouselReviewManifestV1,
     CarouselReviewPage,
+    CoverLayoutOverride,
     PageFitDiagnostic,
     PodcastCarouselCopySpecV1,
     TemplateSnapshot,
@@ -97,6 +100,31 @@ def _data_uri(path: Path) -> str:
     return f"data:{media_type};base64,{encoded}"
 
 
+_COVER = CoverLayoutOverride()
+# 設計系統的模板是 1080×1080；4:5 的高度與重新構圖寫在這裡，跟程式一起進版控。封面的人放大、
+# 金句的對話框和人一起放大（尾巴仍指著他）、結尾的節目封面放大並往下移。
+_CANVAS_STYLE = f"""<style data-carousel-canvas>
+html,body,#canvas{{height:{CAROUSEL_CANVAS[1]}px}}
+.cover .guest{{right:{_COVER.guest_right_px}px;bottom:{_COVER.guest_bottom_px}px;
+  height:{_COVER.guest_height_px}px}}
+.hook .question-mark{{font-size:800px;bottom:-130px}}
+.point-body{{max-height:640px}}
+.quote-a .dots{{height:520px}}
+.bubble{{top:200px;height:540px}}.bubble:after{{right:345px}}
+.quote-a-copy{{top:255px;height:390px}}.quote-a-text{{max-height:380px}}
+.quote-a .guest{{right:-72px;bottom:-14px;height:600px}}
+.quote-a .quote-by{{bottom:130px;font-size:56px}}
+.host-panel{{height:340px}}.host-panel img{{height:340px}}
+.guest-panel{{height:790px}}.guest-panel img{{height:390px;right:40px}}
+.guest-answer{{right:34px;top:34px;bottom:380px;padding:0 30px;align-items:safe center}}
+.guest-answer p{{padding:26px 0}}
+:root{{--cta-logo-top:232px}}
+.podcast-cover{{left:325px;width:430px;height:430px}}
+.cta-copy{{top:756px}}.search{{font-size:34px}}
+</style>"""
+_CANVAS_STYLE_RE = re.compile(r"<style data-carousel-canvas>.*?</style>", re.DOTALL)
+
+
 def _layout_override_markup(spec: PodcastCarouselCopySpecV1) -> str:
     cover = spec.layout_overrides.cover
     legacy = ""
@@ -129,12 +157,7 @@ def _layout_override_markup(spec: PodcastCarouselCopySpecV1) -> str:
 
 
 _EDITOR_PATCH_SCRIPT = r"""
-  const canonicalTextSafeRects={
-    "cover.headline":[48,120,1040,760],"hook.question":[48,160,1032,820],
-    "hook.bridge":[48,400,1032,980],"point.headline":[48,160,1032,760],
-    "point.body":[48,400,1032,980],"quote.text":[48,160,1032,980],
-    "quote.host_question":[448,180,992,460],"cta.episode_topic":[48,540,1032,864]
-  };
+  const canonicalTextSafeRects={};
   const canonicalTextLayouts=()=>spec.layout_overrides?.text_regions||[];
   let activeEditorPatch=canonicalTextLayouts();
   const applyManualLines=(region,lines)=>{
@@ -566,21 +589,49 @@ _LAYOUT_BLOCK_RE = re.compile(
     r"[^{}]*?window\.applyEditorPatch\?\.\(\);",
     re.DOTALL,
 )
+#: 文字能放的範圍只寫在 schema 一處，出圖與預覽時帶進來
+_SAFE_RECTS_RE = re.compile(r"const canonicalTextSafeRects=\{.*?\};", re.DOTALL)
+_SAFE_RECTS = "const canonicalTextSafeRects={};".format(
+    json.dumps(
+        {f"{role}.{region}": rect for (role, region), rect in CAROUSEL_TEXT_SAFE_RECTS.items()}
+    )
+)
+#: 模板的檢查寫死了 1080 的高度；置中的內容在 4:5 會往下移高度差的一半
+_CANVAS_CHECKS = {
+    "1080-contentBottom": f"{CAROUSEL_CANVAS[1]}-contentBottom",
+    "hookContentTop>464": "hookContentTop>600",
+    "below the y=464 balance": "below the y=600 balance",
+    "contentTop>380": "contentTop>516",
+    "below the y=380 balance": "below the y=516 balance",
+}
+
+
+def _with_canvas(rendered: str) -> str:
+    """把 1080×1080 的模板換成現在的尺寸與構圖；換過的不會換第二次。"""
+
+    for old, new in _CANVAS_CHECKS.items():
+        rendered = rendered.replace(old, new, 1)
+    rendered = _SAFE_RECTS_RE.sub(lambda _: _SAFE_RECTS, rendered, count=1)
+    rendered = _CANVAS_STYLE_RE.sub("", rendered)
+    # 放在修修調過的位置前面，他調的才蓋得過
+    marker = "<style data-carousel-layout-overrides>"
+    marker = marker if marker in rendered else "</head>"
+    return rendered.replace(marker, _CANVAS_STYLE + marker, 1)
 
 
 def with_current_layout(render_input: str) -> str:
-    """審核頁的預覽換成現在的排版程式，跟送出之後出的圖一樣。
+    """審核頁的預覽換成現在的尺寸與排版程式，跟送出之後出的圖一樣。
 
-    每一版圖卡存著它當時的排版程式；排版改過之後，舊版本的預覽會跟新出的圖不一樣
+    每一版圖卡存著它當時的模板與排版程式；改過之後，舊版本的預覽會跟新出的圖不一樣
     （2026-12-24 傑克飛：預覽第 2 頁空一整行、第 3 頁完全不留空，出圖兩頁都不是那樣）。
-    還沒有這段程式的更舊版本原樣回傳。
+    還沒有這段排版程式的更舊版本只換尺寸。
     """
 
     current = (
         f"{_WORD_WRAP_SCRIPT}{_BUBBLE_FIT_SCRIPT}\n  const fit=window.__carouselRefit=()=>{{"
         f"{_LAYOUT_PROLOGUE}window.applyEditorPatch?.();"
     )
-    return _LAYOUT_BLOCK_RE.sub(lambda _: current, render_input, count=1)
+    return _with_canvas(_LAYOUT_BLOCK_RE.sub(lambda _: current, render_input, count=1))
 
 
 def _write_render_input(
@@ -736,6 +787,7 @@ def _write_render_input(
     if "</head>" not in rendered:
         raise ValueError("render template must contain a closing head tag")
     rendered = rendered.replace("</head>", f"{_layout_override_markup(spec)}</head>", 1)
+    rendered = _with_canvas(rendered)
     destination.write_text(rendered, encoding="utf-8", newline="\n")
 
 
@@ -764,7 +816,14 @@ def _render_page(*, chrome: Path, url: str, screenshot: Path) -> PageFitDiagnost
         raise FileNotFoundError(f"Playwright render helper missing: {_PLAYWRIGHT_HELPER}")
     node, env = _playwright_environment()
     completed = subprocess.run(
-        [str(node), str(_PLAYWRIGHT_HELPER), str(chrome), url, str(screenshot)],
+        [
+            str(node),
+            str(_PLAYWRIGHT_HELPER),
+            str(chrome),
+            url,
+            str(screenshot),
+            *map(str, CAROUSEL_CANVAS),
+        ],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -789,6 +848,7 @@ def _content_sha(
     point_number = sum(value.role == "point" for value in spec.pages[: page_index + 1])
     payload = {
         "template_sha256": template_sha,
+        "canvas": CAROUSEL_CANVAS,
         "episode": spec.episode.model_dump(mode="json"),
         "page": page.model_dump(mode="json"),
         "page_number": page_index + 1,
@@ -885,7 +945,7 @@ def render_carousel(
                 screenshot=image_path.resolve(),
             )
             with Image.open(image_path) as image:
-                if image.size != (1080, 1080):
+                if image.size != CAROUSEL_CANVAS:
                     raise ValueError(f"rendered page has wrong dimensions: {image.size}")
         image_receipt = receipt_for(image_path)
         next_state["pages"][page.page_id] = {

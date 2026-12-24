@@ -464,7 +464,9 @@ def dispatch_carousel(args: argparse.Namespace) -> int:
                 )
             else:
                 assert client is not None and stager is not None
-                staged = stager.stage_files([Path(asset.image.path) for asset in job.assets])
+                staged = stager.stage_images_as_jpeg(
+                    [Path(asset.image.path) for asset in job.assets]
+                )
                 checkpoint: dict[str, Any] = {}
                 try:
                     if platform == "instagram":

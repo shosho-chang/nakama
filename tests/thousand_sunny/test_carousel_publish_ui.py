@@ -18,13 +18,13 @@ def test_publish_page_is_explicit_stage6_not_approve_side_effect() -> None:
     assert "window.location.assign(sameOriginUrl(payload.publish_url))" in REVIEW_TEMPLATE
 
 
-def test_publish_page_shows_square_assets_caption_and_capabilities() -> None:
-    assert "aspect-ratio:1/1" in CSS
+def test_publish_page_shows_assets_caption_and_capabilities() -> None:
+    # 圖照自己的比例放：舊的正方形、新的 4:5 都不裁
+    assert "aspect-ratio" not in CSS and "object-fit:cover" not in CSS
     assert 'name="caption"' in TEMPLATE
     assert 'name="platforms"' in TEMPLATE
     assert "capability.strategy" in TEMPLATE
     assert "capability.required_executor_capabilities" in TEMPLATE
-    assert "1080 × 1080" in TEMPLATE
     assert "var(--sho-font-zh)" in CSS
     assert "#ff" not in CSS.lower()
     assert 'disabled aria-disabled="true"' in TEMPLATE

@@ -330,7 +330,7 @@ def test_render_outputs_exact_images_and_reuses_unchanged_pages(tmp_path: Path):
         assert receipt_for(image_path) == page.image
         assert image_path.stat().st_mtime_ns == mtimes[page.page_id]
         with Image.open(image_path) as image:
-            assert image.size == (1080, 1080)
+            assert image.size == (1080, 1350)
     assert receipt_for(package / "revisions" / "r001" / "render_input.html") == second.render_input
     current = json.loads((package / "current.json").read_text(encoding="utf-8"))
     assert current["revision"] == "r001"
@@ -376,7 +376,7 @@ def test_real_design_system_template_renders_every_page_role(tmp_path: Path):
     assert manifest.pages[1].fit.regions["hook.background_is_orange"] == 1
     assert manifest.pages[1].fit.regions["hook.emphasis_fill_is_white"] == 1
     assert manifest.pages[1].fit.regions["hook.emphasis_lines"] == 1
-    assert manifest.pages[1].fit.regions["hook.content_top"] <= 464
+    assert manifest.pages[1].fit.regions["hook.content_top"] <= 600
     assert manifest.pages[2].fit.regions["emphasis.rotation_deg"] == -1.5
     assert manifest.pages[2].fit.regions["point.body"] >= 40
     assert manifest.pages[2].fit.regions["point.emphasis_lines"] == 1
@@ -384,7 +384,7 @@ def test_real_design_system_template_renders_every_page_role(tmp_path: Path):
     assert manifest.pages[2].fit.regions["point.emphasis_padding_bottom"] == 12
     assert manifest.pages[2].fit.regions["point.emphasis_padding_left"] == 18
     assert manifest.pages[2].fit.regions["point.emphasis_padding_right"] == 18
-    assert manifest.pages[2].fit.regions["point.content_top"] <= 380
+    assert manifest.pages[2].fit.regions["point.content_top"] <= 516
     assert manifest.pages[3].fit.regions["quote.answer_cutout_overlap"] == 0
     assert manifest.pages[3].fit.regions["quote.question_divider_gap"] >= 24
     assert manifest.pages[4].fit.regions["cta.logo_gap_delta"] <= 16
@@ -582,7 +582,7 @@ def test_quote_a_words_stay_clear_of_the_bubble_outline(tmp_path: Path, text: st
     quote = next(page for page in manifest.pages if page.page_id == "quote")
     assert quote.fit.status == "fit", quote.fit.notes
     # 框線內側 8px 走一圈（避開右下角的尾巴）：全部是白的才算沒有字壓到邊
-    left, top, right, bottom = 62 + 18, 190 + 18, 1018 - 18, 690 - 18
+    left, top, right, bottom = 62 + 18, 200 + 18, 1018 - 18, 740 - 18
     rx, ry_top, ry_bottom = (right - left) * 0.48, (bottom - top) * 0.48, (bottom - top) * 0.44
     with Image.open(quote.image.path).convert("RGB") as image:
         for step in range(180, 360, 2):
@@ -673,12 +673,12 @@ def test_highlight_box_does_not_strand_the_words_before_it(tmp_path: Path, empha
         assert hook.fit.regions["hook.question"] >= 90
 
 
-def _dark_lines(path: Path, top: int = 640) -> list[tuple[int, int, int]]:
+def _dark_lines(path: Path, top: int = 680) -> list[tuple[int, int, int]]:
     """``top`` 以下、內文每一行的（上緣, 下緣, 最右邊），看深色字；背景的大問號比較淺，不算。"""
     with Image.open(path).convert("RGB") as image:
         rows = [
             [x for x in range(60, 1030) if max(image.getpixel((x, y))) < 90]
-            for y in range(top, 960)
+            for y in range(top, 1240)
         ]
     lines: list[list[int]] = []
     blank = True
@@ -717,7 +717,7 @@ def test_opening_promise_is_its_own_paragraph(tmp_path: Path):
         )
         hook = next(page for page in manifest.pages if page.role == "hook")
         assert hook.fit.status == "fit", hook.fit.notes
-        lines = _dark_lines(hook.image.path)
+        lines = _dark_lines(hook.image.path, top=760)
         return [after[0] - before[0] for before, after in zip(lines, lines[1:])]
 
     first = "傑克飛還在上班的時候，就利用下班時間幫客戶做網站，到現在已經服務超過三百家企業"
@@ -783,3 +783,18 @@ def test_preview_of_an_older_revision_uses_the_current_layout():
         "const diagnostics={};}</script>"
     )
     assert with_current_layout("<script>更舊的版本</script>") == "<script>更舊的版本</script>"
+
+
+def test_preview_of_a_square_revision_is_portrait_and_keeps_his_layout():
+    """修修 2026-12-24：「改成 4:5」。正方形那一版還沒送出的草稿，預覽要跟送出後的圖一樣。"""
+    old = (
+        "<html><head><style data-carousel-layout-overrides>.cover .guest{right:-9px!important}"
+        "</style></head><script>\n  const canonicalTextSafeRects={\n"
+        '    "point.body":[48,400,1032,980]\n  };const space=1080-contentBottom;</script></html>'
+    )
+    new = with_current_layout(old)
+    assert "html,body,#canvas{height:1350px}" in new
+    assert new.index("data-carousel-canvas") < new.index("data-carousel-layout-overrides")
+    assert '"point.body": [48, 400, 1032, 1250]' in new and "980]" not in new
+    assert "1350-contentBottom" in new
+    assert with_current_layout(new) == new

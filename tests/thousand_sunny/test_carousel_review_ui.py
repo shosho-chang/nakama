@@ -17,9 +17,12 @@ def test_each_card_has_feedback_only_and_no_decision_radios() -> None:
     assert "data-feedback-input" in TEMPLATE
 
 
-def test_review_grid_uses_square_carousel_previews() -> None:
-    assert "aspect-ratio:1/1" in CSS
-    assert "aspect-ratio:4/5" not in CSS
+def test_review_grid_shows_portrait_drafts_and_never_crops_old_square_cards() -> None:
+    assert "aspect-ratio:1" not in CSS
+    image = CSS[CSS.index(".carousel-image-button img {") :].split("}", 1)[0]
+    assert "object-fit" not in image and "height:auto" in image
+    assert ".carousel-image-button:has(.carousel-card-preview) { aspect-ratio:4/5; }" in CSS
+    assert CSS.count("width:1080px; height:1350px;") == 2
 
 
 def test_evidence_panel_closes_only_for_backdrop_clicks() -> None:
@@ -133,7 +136,7 @@ def test_card_editor_uses_real_dom_structured_edits_and_manifest_scoped_draft() 
     assert "copy_edits: copyEdits" in TEMPLATE
     assert "layout_overrides: editorState.layout" in TEMPLATE
     assert "published" not in TEMPLATE
-    assert "aspect-ratio:1" in CSS
+    assert "aspect-ratio:4/5" in CSS
     assert "width:1080px" in CSS
 
 
@@ -667,7 +670,7 @@ def test_board_thumbnails_show_pending_edits() -> None:
     assert "carousel-card-preview" in TEMPLATE
     assert ".carousel-card-preview" in CSS
     # 疊在 PNG 上但不可互動——點擊要落到底下的「查看逐字稿證據」按鈕
-    strip = CSS[CSS.index(".carousel-card-preview") :][:400]
+    strip = CSS[CSS.index("\n.carousel-card-preview {") :][:400]
     assert "pointer-events:none" in strip
     # 縮放後的 iframe 靠它定位；只能有一條 `.carousel-image-button` 規則。
     assert CSS.count(".carousel-image-button {") == 1

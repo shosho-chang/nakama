@@ -32,7 +32,7 @@ from typing import Any, Awaitable, Callable, Optional
 from agents.brook.podcast_carousel_copy import _build_prompt, build_transcript_index
 from agents.brook.podcast_carousel_panel import _LENS_BRIEFS
 from shared.episode_transcript import resolve_transcript_srt
-from shared.schemas.podcast_carousel import EpisodeMetadata
+from shared.schemas.podcast_carousel import CAROUSEL_CANVAS, EpisodeMetadata
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _PROMPT = Path(__file__).with_suffix(".md")
@@ -446,7 +446,7 @@ async def run_agent(
         agents={REVIEWER: reviewer()},
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook_for(policy)])]},
         max_turns=400,
-        # 第 8 步要用 Read 打開每一張 1080 方圖；一次讀幾張，CLI 的一則訊息就超過預設的 1 MB
+        # 第 8 步要用 Read 打開每一張 1080×1350 的圖；一次讀幾張，CLI 的一則訊息就超過預設的 1 MB
         max_buffer_size=MAX_BUFFER_BYTES,
     )
     last_text = ""
@@ -487,7 +487,7 @@ def _summary(text: str) -> dict[str, Any]:
 
 
 def verify_render(episode_dir: Path, revision: str) -> tuple[bool, str, int]:
-    """確認這一版真的出好了：current.json 指到它，每一張都是 1080×1080。"""
+    """確認這一版真的出好了：current.json 指到它，每一張都是 4:5 直式。"""
     from PIL import Image
 
     episode_dir = Path(episode_dir)
@@ -506,6 +506,7 @@ def verify_render(episode_dir: Path, revision: str) -> tuple[bool, str, int]:
         return False, "這一版沒有任何一張圖", 0
     for page in pages:
         with Image.open(page) as image:
-            if image.size != (1080, 1080):
-                return False, f"{page.name} 是 {image.size[0]}×{image.size[1]}，不是 1080×1080", 0
+            if image.size != CAROUSEL_CANVAS:
+                got, want = ("×".join(map(str, size)) for size in (image.size, CAROUSEL_CANVAS))
+                return False, f"{page.name} 是 {got}，不是 {want}", 0
     return True, "", len(pages)
