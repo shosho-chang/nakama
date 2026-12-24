@@ -30,6 +30,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
 
 from agents.usopp.publish_timeline import PublishTimelineError, plan_subtitle
+from shared import comment_dm
+from shared.comment_keyword import comment_keyword, with_ask
 from shared.config import get_runtime_data_dir, get_vault_path
 from shared.export_paths import FULL_CUT_ID, episode_dir_of_export
 from shared.log import get_logger
@@ -188,6 +190,17 @@ def _platform_targets(rel: dict) -> list[dict]:
             target["retryable"] = False
         rows.append(target)
     return rows
+
+
+def _reels_ask(rel: dict, target: dict) -> dict:
+    """短片頁：IG、FB 的描述會多哪一句、自動私訊開了沒。"""
+    episode_dir = _episode_dir(rel)
+    description, ask = str(target.get("description") or ""), comment_dm.ask(episode_dir)
+    return {
+        "comment_dm": comment_dm_view.for_episode(episode_dir),
+        "ask": ask if with_ask(description, ask) != description else "",
+        "dm": comment_dm.note(episode_dir, comment_keyword(with_ask(description, ask)) or ""),
+    }
 
 
 def _sending(target: dict, now: datetime) -> bool:
@@ -477,9 +490,7 @@ def publish_cut(
             "cc_policy": cc_policy,
             "platform_targets": _platform_targets(rel),
             # Reels 也在 FB、IG 上；橫式只發 YouTube，用不到
-            "comment_dm": comment_dm_view.for_episode(_episode_dir(rel))
-            if rel["format"] == "short"
-            else None,
+            **(_reels_ask(rel, t) if rel["format"] == "short" else {}),
             "ab_alternates": _ab_alternates(episode, cut_id, t.get("title"))
             if rel["format"] == "long"
             else [],
@@ -634,7 +645,7 @@ def publish_approve_upload(
             future_anchor = _has_future_campaign_anchor(t.get("publish_at"))
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-        targets = approve_short_targets(rel, t)
+        targets = approve_short_targets(rel, t, comment_dm.ask(_episode_dir(rel)))
         if future_anchor:
             native_platforms = tuple(
                 target["platform"]

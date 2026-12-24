@@ -95,6 +95,9 @@
   .pcu-title { margin: 0 0 10px; font-size: 17px; font-weight: 700; line-height: 1.5; color: var(--sho-ink); }
   .pcu-desc-ro { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.75;
     color: var(--sho-text-2); max-height: 22rem; overflow-y: auto; }
+  body.sho .pcu-ask { margin: 14px 0 0; font-size: 13.5px; line-height: 1.75; color: var(--sho-text); }
+  .pcu-ask b { display: block; font-size: 11.5px; font-weight: 400; color: var(--sho-muted); }
+  .pcu-dlg .is-off { color: var(--sho-warning); }
   .pcu-missing { margin: 0 0 8px; font-size: 13px; color: var(--sho-warning); }
   .pcu-when-ok { font-weight: 700; color: var(--sho-success); }
   .pcu-check { margin: 12px 0 0; }
@@ -175,6 +178,7 @@
         {% else %}<p class="pcu-missing">還沒選標題</p>{% endif %}
         {% if t.description %}<div class="pcu-desc-ro">{{ t.description }}</div>
         {% else %}<p class="pcu-missing">還沒有描述</p>{% endif %}
+        {% if ask and t.description %}<p class="pcu-ask"><b>IG、FB 多這一句</b>{{ ask }}</p>{% endif %}
       </section>
 
       {#-- 2026-12-24：發布時間跟圖卡、FB 貼文同一塊。還沒上傳：選了就上傳、到時候自己公開；
@@ -311,6 +315,7 @@
   {% elif rel.format == 'short' %}
   <p>{% for target in platform_targets if target.status != 'ineligible' %}{{ target.label }}{% if not loop.last %}、{% endif %}{% endfor %}</p>
   <p data-pcu-later>YouTube 和 FB 現在就傳上去，時間到自己公開。Instagram 到時候由這台電腦發，電腦要開著。</p>
+  {% if dm.text %}<p{% if not dm.on %} class="is-off"{% endif %}>{{ dm.text }}</p>{% endif %}
   {% else %}
   <p data-pcu-later>現在就傳到 YouTube，時間到自己公開，電腦不用開著。</p>
   <p data-pcu-now>傳到 YouTube，封面和字幕都好了就公開。</p>

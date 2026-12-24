@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Optional
 
-from shared.comment_keyword import comment_keyword
+from shared.comment_keyword import comment_ask, comment_keyword
 
 RECEIPT = Path("repurpose") / ".comment-dm.json"
 ON, PROBLEM, OFF = "on", "problem", "off"
@@ -64,6 +64,11 @@ def _post(episode_dir: Path) -> str:
     """定稿了就照定稿，還沒定稿先照草稿。"""
     paths = (Path(episode_dir) / name for name in _POSTS)
     return next((p.read_text("utf-8") for p in paths if p.is_file()), "")
+
+
+def ask(episode_dir: Path) -> str:
+    """這一集貼文請讀者留言的那一句；Reels 的描述照抄這一句。"""
+    return comment_ask(_post(episode_dir))
 
 
 def plan(episode_dir: Path, video_id: str) -> Optional[Setup]:

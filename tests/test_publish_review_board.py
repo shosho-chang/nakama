@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -177,9 +178,18 @@ def test_auto_message_shows_on_reels_only(env):
 
     clip = release_store.get_release(EP_A, "punch-L03")["file_path"]
     short = release_store.register_release(EP_A, "punch-S01", "short", clip, work_title="短片")
-    release_store.ensure_target(short, "youtube")
+    target = release_store.ensure_target(short, "youtube")
     block = 'aria-label="自動私訊"'
     assert block in env.get(f"/bridge/publish/{EP_A}/punch-S01").text
+    # IG、FB 的描述會多的那一句，發之前就看得到
+    ask = "在底下留言「安全感」，我把連結傳給你。"
+    post = Path(clip).parents[2] / "repurpose" / "fb.md"
+    post.parent.mkdir()
+    post.write_text(f"貼文\n\n{ask}\n", encoding="utf-8")
+    release_store.update_target(target, title="短片", description="介紹")
+    html = env.get(f"/bridge/publish/{EP_A}/punch-S01").text
+    assert f"<b>IG、FB 多這一句</b>{ask}" in html
+    assert "「安全感」的自動私訊還沒設好" in html
     assert block not in env.get(f"/bridge/publish/{EP_A}/punch-L03").text
 
 
