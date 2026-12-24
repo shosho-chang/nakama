@@ -29,6 +29,7 @@ from agents.usopp.meta_graph import (  # noqa: E402
     MetaGraphConfig,
     MetaGraphConfigurationError,
     MetaGraphError,
+    MetaGraphRejectedError,
 )
 from agents.usopp.social_publish import (  # noqa: E402
     SHORT_PLATFORMS,
@@ -36,7 +37,10 @@ from agents.usopp.social_publish import (  # noqa: E402
     dispatch_release,
     ensure_short_targets,
 )
+from shared.log import get_logger  # noqa: E402
 from shared.release_store import get_release  # noqa: E402
+
+logger = get_logger("nakama.publish_dispatch")
 
 
 def write_json_output(payload: Any, *, stream=None) -> None:
@@ -403,12 +407,40 @@ def _carousel_handoff(job) -> dict[str, Any]:
     }
 
 
+def _carousel_accepted(platform: str, checkpoint: Mapping[str, Any]) -> str:
+    """平台已經收下這一則了嗎：有編號就是發出去了，後面讀網址、清暫存失敗都不算沒發。"""
+    return str(checkpoint.get("media_id" if platform == "instagram" else "post_id") or "")
+
+
+def _carousel_unsure(
+    platform: str, checkpoint: Mapping[str, Any], images: int, error: Exception
+) -> bool:
+    """最後那一下「發布」送出去之後才斷掉：平台可能已經收下，不能當作沒發。"""
+    if isinstance(error, MetaGraphRejectedError) and not error.is_transient:
+        return False
+    if platform == "instagram":
+        return bool(checkpoint.get("parent_finished"))
+    return len(checkpoint.get("photo_ids") or []) >= images
+
+
+def _carousel_step(platform: str, checkpoint: Mapping[str, Any], images: int) -> tuple[str, float]:
+    """目前做到哪（給發布頁看的字）、這個平台完成的比例。"""
+    label = "Instagram" if platform == "instagram" else "FB 粉專"
+    sent = len(checkpoint.get("child_ids") or checkpoint.get("photo_ids") or [])
+    if sent < images:
+        return f"{label}：傳圖 {sent}/{images}", sent / (images + 1)
+    return f"{label}：發布", images / (images + 1)
+
+
 def dispatch_carousel(args: argparse.Namespace) -> int:
     from scripts.podcast_carousel_publish_job import (
+        UNSURE_STEP,
         checkpoint_publish_target,
         claim_publish_job,
         complete_publish_job,
+        fail_publish_job,
         load_publish_job,
+        progress_publish_job,
         start_publish_target,
         unfinished_publish_platforms,
     )
@@ -426,88 +458,127 @@ def dispatch_carousel(args: argparse.Namespace) -> int:
         write_json_output({"dry_run": True, "job_id": job.job_id, "targets": unfinished})
         return 0
 
-    capabilities = sorted(
-        {
-            capability
-            for target in job.targets
-            if target.platform in unfinished
-            for capability in target.required_executor_capabilities
-        }
-    )
-    job = claim_publish_job(
-        path,
-        executor="codex",
-        executor_id="publish_dispatch",
-        executor_capabilities=capabilities,
-    )
-    assert job.claim is not None
-    token = job.claim.claim_token
+    token = str(args.claim_token or "")
+    if token:  # Bridge 已經認領了（thousand_sunny/ig_cards_publish.py），接著做
+        if job.claim is None or job.claim.claim_token != token:
+            raise SystemExit("--claim-token does not own this publish job")
+    else:
+        capabilities = sorted(
+            {
+                capability
+                for target in job.targets
+                if target.platform in unfinished
+                for capability in target.required_executor_capabilities
+            }
+        )
+        job = claim_publish_job(
+            path,
+            executor="codex",
+            executor_id="publish_dispatch",
+            executor_capabilities=capabilities,
+        )
+        assert job.claim is not None
+        token = job.claim.claim_token
     meta_platforms = {"instagram", "facebook_page"}.intersection(unfinished)
-    client = build_meta_client() if meta_platforms else None
-    stager = MediaStager(MediaStagingConfig.from_env()) if meta_platforms else None
+    try:
+        client = build_meta_client() if meta_platforms else None
+        stager = MediaStager(MediaStagingConfig.from_env()) if meta_platforms else None
+    except Exception as exc:  # 設定不齊：還沒碰到任何平台
+        fail_publish_job(path, claim_token=token, error=str(exc)[:4000])
+        raise
 
-    for platform in unfinished:
+    caption = "\n".join(job.caption.splitlines())  # 表單送來的是 CRLF
+    images = len(job.assets)
+    unsure: list[str] = []
+
+    def progress(step: str, percent: float, message: str = "") -> None:
+        try:
+            progress_publish_job(
+                path,
+                claim_token=token,
+                step=step,
+                progress_percent=int(percent),
+                message=message[:1200],
+            )
+        except Exception:  # noqa: BLE001 — 進度只是給人看的，寫不進去不能讓發布失敗
+            logger.warning("carousel progress not recorded: %s", step, exc_info=True)
+
+    for index, platform in enumerate(unfinished):
         job = start_publish_target(path, claim_token=token, platform=platform)
         state = next(item for item in job.target_states if item.platform == platform)
         target = next(item for item in job.targets if item.platform == platform)
-        try:
-            if platform == "youtube_community":
-                receipt = args.youtube_community_post_id or args.youtube_community_permalink
-                result = CarouselPublishPlatformResult(
-                    platform=platform,
-                    strategy=target.strategy,
-                    status="published",
-                    receipt_id=receipt,
-                    permalink=args.youtube_community_permalink,
-                    idempotency_key=state.idempotency_key,
-                    attempt_id=state.attempt_id,
-                    completed_at=datetime.now(UTC),
-                )
-            else:
-                assert client is not None and stager is not None
+        binding = {
+            "platform": platform,
+            "strategy": target.strategy,
+            "idempotency_key": state.idempotency_key,
+            "attempt_id": state.attempt_id,
+        }
+        checkpoint: dict[str, Any] = {}
+
+        def save(value: Mapping[str, Any], index: int = index, platform: str = platform) -> None:
+            # checkpoint 由 client 直接改；拿 value（複本）蓋回去會讓它手上的清單脫鉤
+            step, share = _carousel_step(platform, value, images)
+            progress(step, 100 * (index + share) / len(unfinished))
+
+        error: Exception | None = None
+        if platform == "youtube_community":
+            receipt = args.youtube_community_post_id or args.youtube_community_permalink
+            permalink = args.youtube_community_permalink
+        else:
+            assert client is not None and stager is not None
+            staged: list[Any] = []
+            try:
                 staged = stager.stage_images_as_jpeg(
                     [Path(asset.image.path) for asset in job.assets]
                 )
-                checkpoint: dict[str, Any] = {}
-                try:
-                    if platform == "instagram":
-                        published = client.publish_instagram_carousel(
-                            image_urls=[item.url for item in staged],
-                            caption=job.caption,
-                            checkpoint=checkpoint,
-                            save_checkpoint=lambda value: checkpoint.update(value),
-                        )
-                    else:
-                        published = client.publish_facebook_multi_photo(
-                            image_urls=[item.url for item in staged],
-                            message=job.caption,
-                            checkpoint=checkpoint,
-                            save_checkpoint=lambda value: checkpoint.update(value),
-                        )
-                finally:
-                    stager.cleanup(item.key for item in staged)
-                result = CarouselPublishPlatformResult(
-                    platform=platform,
-                    strategy=target.strategy,
-                    status="published",
-                    receipt_id=published.external_id,
-                    permalink=published.permalink,
-                    idempotency_key=state.idempotency_key,
-                    attempt_id=state.attempt_id,
-                    completed_at=datetime.now(UTC),
-                )
-        except Exception as exc:
+                urls = [item.url for item in staged]
+                if platform == "instagram":
+                    client.publish_instagram_carousel(
+                        image_urls=urls,
+                        caption=caption,
+                        checkpoint=checkpoint,
+                        save_checkpoint=save,
+                    )
+                else:
+                    client.publish_facebook_multi_photo(
+                        image_urls=urls,
+                        message=caption,
+                        checkpoint=checkpoint,
+                        save_checkpoint=save,
+                    )
+            except Exception as exc:  # noqa: BLE001 — 每個平台各記各的結果
+                logger.exception("carousel publish stopped: %s", platform)
+                error = exc
+            try:
+                stager.cleanup(item.key for item in staged)
+            except Exception:  # noqa: BLE001 — 暫存檔一天後會自己過期
+                logger.warning("carousel staging cleanup failed", exc_info=True)
+            receipt = _carousel_accepted(platform, checkpoint)
+            permalink = str(checkpoint.get("permalink") or "") or None
+        if receipt:
             result = CarouselPublishPlatformResult(
-                platform=platform,
-                strategy=target.strategy,
+                **binding,
+                status="published",
+                receipt_id=receipt,
+                permalink=permalink,
+                completed_at=datetime.now(UTC),
+            )
+        elif error is not None and _carousel_unsure(platform, checkpoint, images, error):
+            unsure.append(f"{platform}: {error}")
+            continue  # 留在 in_progress：要有人到平台上看過才能決定
+        else:
+            result = CarouselPublishPlatformResult(
+                **binding,
                 status="failed",
-                error=str(exc)[:4000],
-                idempotency_key=state.idempotency_key,
-                attempt_id=state.attempt_id,
+                error=(str(error) or type(error).__name__)[:4000],
                 completed_at=datetime.now(UTC),
             )
         checkpoint_publish_target(path, claim_token=token, result=result)
 
+    if unsure:
+        progress(UNSURE_STEP, 100, "；".join(unsure))
+        write_json_output(load_publish_job(path).model_dump(mode="json"))
+        return 1
     job = load_publish_job(path)
     completed = complete_publish_job(path, claim_token=token, results=job.results)
     write_json_output(completed.model_dump(mode="json"))
@@ -530,6 +601,7 @@ def build_parser() -> argparse.ArgumentParser:
     execution = parser.add_mutually_exclusive_group()
     execution.add_argument("--execute", action="store_true", help="allow external writes")
     execution.add_argument("--dry-run", action="store_true", help="print the plan only (default)")
+    parser.add_argument("--claim-token", help="carousel job already claimed by the caller")
     parser.add_argument("--youtube-community-permalink")
     parser.add_argument("--youtube-community-post-id")
     return parser

@@ -112,17 +112,9 @@
   </form>
 
   {% if approved %}
-  <section class="carousel-publish-status"
-           data-state="{{ latest_publish_job.status if latest_publish_job else 'not_started' }}"
-           aria-label="Stage 6 發布狀態">
-    <div>
-      <div class="sho-mono sho-mono-up">STAGE 6 · 發布狀態</div>
-      <strong>{{ latest_publish_status_label }}</strong>
-      {% if latest_publish_job %}<span class="sho-mono">{{ latest_publish_job.job_id }}</span>{% endif %}
-    </div>
-    <a class="sho-btn sho-btn--ghost" href="{{ publish_url }}">
-      {{ '查看發布工作' if latest_publish_job else '前往發布設定' }}
-    </a>
+  <section class="carousel-publish-status" data-state="{{ publishing.state }}" aria-label="發布狀態">
+    <strong>{{ publishing_label }}</strong>
+    <a class="sho-btn sho-btn--ghost" href="{{ publish_url }}">{{ '發布' if publishing.state == 'new' else '看發布' }}</a>
   </section>
   {% endif %}
 
@@ -655,10 +647,10 @@ approveButton.addEventListener('click', async () => {
     if (!(payload.approved === true || String(payload.status).toLowerCase() === 'approved')) {
       throw new Error('伺服器沒有確認核准狀態。');
     }
-    if (!payload.publish_url) throw new Error('伺服器沒有回傳 Stage 6 publish_url。');
+    if (!payload.publish_url) throw new Error('伺服器沒有回傳發布頁的網址。');
     setApprovedState();
     approveButton.removeAttribute('aria-busy');
-    showJobState('completed', '這個 revision 已 Approve。正在前往 Stage 6 發布工作台。');
+    showJobState('completed', '已核准，正在打開發布頁。');
     window.setTimeout(() => window.location.assign(sameOriginUrl(payload.publish_url)), 350);
   } catch (error) {
     busy = false;

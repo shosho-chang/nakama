@@ -33,6 +33,8 @@ from shared.schemas.carousel_publish import (  # noqa: E402
 from shared.schemas.podcast_carousel import ArtifactReceipt, receipt_for  # noqa: E402
 
 DEFAULT_LEASE_SECONDS = 30 * 60
+# 最後一步的這個字代表：送出之後斷線，平台可能已經收下（scripts/publish_dispatch.py）
+UNSURE_STEP = "unsure"
 DEFAULT_FILE_LOCK_TIMEOUT_SECONDS = 10.0
 FILE_LOCK_RETRY_INTERVAL_SECONDS = 0.05
 
