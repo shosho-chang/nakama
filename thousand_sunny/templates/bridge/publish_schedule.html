@@ -101,7 +101,7 @@
   </div>
 
   {% if due_warning %}
-  <p class="ps-health"><b>需處理</b>桌機的到點發布{{ worker_state }}：排好的 IG、FB 圖卡與貼文，時間到不會自己發</p>
+  <p class="ps-health"><b>需處理</b>桌機的到點發布{{ worker_state }}：排好的 IG 內容，時間到不會自己發</p>
   {% endif %}
   {% for e in selected if e.error %}
   <p class="ps-health"><b>讀不到</b>{{ e.name }}：{{ e.error }}</p>

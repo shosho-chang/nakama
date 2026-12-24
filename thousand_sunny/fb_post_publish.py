@@ -280,7 +280,8 @@ def needs_recheck(job: Optional[dict], now: Optional[datetime] = None) -> bool:
         return False
     if job.get("status") == SCHEDULED:
         return at <= (now or datetime.now(UTC))
-    return job.get("status") == UNKNOWN
+    # 不知道有沒有排進去的，過了時間一天還問不到就算了，由他到粉專看
+    return job.get("status") == UNKNOWN and (now or datetime.now(UTC)) - at < timedelta(days=1)
 
 
 def recheck(episode_dir: Path, *, client: Any = None, now: Optional[datetime] = None) -> str:

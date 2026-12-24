@@ -101,7 +101,7 @@
               <button class="sho-btn" type="submit">定稿</button>
             </form>
           {% endif %}
-          {% if pub == 'unknown' and publish.scheduled_at and not publish.post_id %}
+          {% if pub == 'unknown' and publish.scheduled_at and not publish.post_id and not scheduled.due %}
             {#-- 排的時候斷線：FB 上有沒有這一則，問它就知道 --#}
             <form method="post" action="/bridge/social-post/{{ episode | urlencode }}/publish/time">
               <button class="sho-btn" type="submit" name="op" value="check">再確認一次</button>

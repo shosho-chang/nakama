@@ -65,9 +65,9 @@ _SHORT = {
     "FB Reels": "FB",
     "FB 相簿": "FB",
 }
-#: 時間到了要靠桌機「到點發布」去發的平台（YouTube 與 FB Reels 是平台自己排程，
-#: Spotify 與 YT 社群是手動）
-_DUE_DISPATCH = frozenset({"IG Reels", "IG 輪播", "FB 相簿", "FB 粉專"})
+#: 時間到了要靠桌機「到點發布」（due_publish.py）去發的平台：YouTube、FB Reels、FB 貼文是
+#: 平台自己排程，Spotify 與 YT 社群是手動
+_DUE_DISPATCH = frozenset({"IG Reels", "IG 輪播", "FB 相簿"})
 
 _EP_PREFIX = re.compile(r"^EP[^｜|]*[｜|]\s*")
 

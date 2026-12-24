@@ -126,6 +126,15 @@ def _start_youtube_status_checks() -> None:
     start_background_checks()
 
 
+def _start_due_publish() -> None:
+    """時間到了自己發 IG 圖卡、IG Reels（見 `due_publish`）；要設 NAKAMA_DUE_PUBLISH=1。"""
+    if not _serving_for_real():
+        return
+    from thousand_sunny.due_publish import start_background
+
+    start_background()
+
+
 @asynccontextmanager
 async def _lifespan(app_: FastAPI):
     """FastAPI lifespan that wires ADR-024 promotion surfaces at startup.
@@ -149,6 +158,7 @@ async def _lifespan(app_: FastAPI):
         wire_promotion_surfaces(config)
     _start_carousel_autorun_sweep()
     _start_youtube_status_checks()
+    _start_due_publish()
     yield
     # No teardown wired in N518 — services hold no per-request state.
 

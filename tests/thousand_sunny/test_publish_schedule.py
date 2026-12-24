@@ -287,7 +287,9 @@ class TestViews:
     def test_due_dispatcher_only_matters_for_future_ig_and_fb_page_posts(self):
         now = _tp(21, 12)
         assert ps.needs_due_dispatcher([_post("ig", _tp(23))], now)
-        assert ps.needs_due_dispatcher([_post("fb", _tp(23), labels=("FB 粉專",))], now)
+        assert ps.needs_due_dispatcher([_post("cards", _tp(23), labels=("FB 相簿",))], now)
+        # FB 貼文是 FB 自己排程，電腦關著也會發
+        assert not ps.needs_due_dispatcher([_post("fb", _tp(23), labels=("FB 粉專",))], now)
         assert not ps.needs_due_dispatcher([_post("yt", _tp(23), labels=("YouTube",))], now)
         assert not ps.needs_due_dispatcher([_post("past", _tp(20))], now)
         assert not ps.needs_due_dispatcher([_post("none", None)], now)
