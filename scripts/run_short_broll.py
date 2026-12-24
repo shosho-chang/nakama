@@ -41,8 +41,12 @@
   track 4 貼紙/概念卡。與 titles 相同的冪等清場（名稱前綴比對）
 - 執行順序：director → broll → titles（director 重建會洗掉上層軌）
 
-用法：
-    python scripts/run_short_broll.py <episode> --id punch-S1 [--stills <dir>]
+用法：短片走 `scripts/run_shortform_broll.py`（它帶 shortform context 呼叫這裡的
+`apply`／`validate_plan`）。這支自己的 CLI 只剩兩個不過 Stock Video gate 的窄模式：
+    python scripts/run_short_broll.py <episode> --id punch-S1 --structural-only
+    python scripts/run_short_broll.py <episode> --id punch-S1 --camera-corrections-only
+不帶旗標的完整疊軌與 `--validate-only` 走的是 ADR-065 的長片收據鏈，那條鏈已隨
+ADR-066 Phase 7 移除，會立刻報錯；長片走 `scripts/run_finished_cut_production.py`。
 """
 
 from __future__ import annotations
@@ -75,10 +79,10 @@ from run_short_tighten import (  # noqa: E402
 
 from agents.brook.script_video.editorial_master import EditorialMasterContractError  # noqa: E402
 from agents.brook.script_video.highlight_broll import (  # noqa: E402
+    LEGACY_RECEIPT_CHAIN_REMOVED,
     BrollContractError,
     build_authoritative_broll_receipt,
     receipt_path,
-    write_broll_receipt,
 )
 from agents.brook.script_video.identity_placement import (  # noqa: E402
     IdentityPlacementError,
@@ -481,11 +485,12 @@ def _broll_gate(
     editorial_master: object | None,
     shortform: dict | None,
 ) -> dict:
-    """素材授權：長片走 ADR-065 收據鏈，短片走 ADR-067 的短片線 gate。
+    """素材授權：短片走 ADR-067 的短片線 gate；沒有 shortform context 一律過不了。
 
-    短片不能走長片那條——`build_authoritative_broll_receipt` 沒有 title_items
-    就會去讀 `<cid>_titles.json` 並要求每張字卡都帶 DP materialization，
-    而短片的字卡是逐字稿保證（`run_shortform_titles`），一接上就全毀。
+    沒有 shortform context＝ADR-065 的長片收據鏈。那條鏈已隨 ADR-066 Phase 7
+    移除：`build_authoritative_broll_receipt` 現在只會丟
+    `LEGACY_RECEIPT_CHAIN_REMOVED`，所以這個分支一定以「Stock Video production
+    gate 失敗」收場，訊息指向 `scripts/run_finished_cut_production.py`。
     """
     if shortform is not None:
         from shared.shortform_broll import ShortformBrollError, verify_shortform_broll
@@ -545,91 +550,6 @@ def validate_plan(episode_dir: Path, cid: str, *, shortform: dict | None = None)
         "stock_videos": receipt["stock_videos"],
         "content_hash": receipt["content_hash"],
     }
-
-
-def emit_audited_recipe(
-    episode_dir: Path,
-    cid: str,
-    materializations: list[dict] | tuple[dict, ...],
-    *,
-    output_dir: Path | None = None,
-) -> Path:
-    """Deterministically project accepted DP rows into the B-roll renderer schema."""
-
-    from agents.brook.script_video.highlight_visual_pipeline import (
-        HighlightVisualContractError,
-        validate_materialization_projection,
-    )
-
-    structural: list[dict] = []
-    current = episode_dir / TIGHTEN_DIR / f"{cid}_broll.json"
-    if current.is_file():
-        try:
-            old_items = json.loads(current.read_text(encoding="utf-8"))["items"]
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
-            raise BrollContractError(
-                f"既有 B-roll recipe 無法保留 structural rows：{current}"
-            ) from exc
-        if not isinstance(old_items, list):
-            raise BrollContractError("既有 B-roll recipe items 必須是 array")
-        structural = [
-            dict(item)
-            for item in old_items
-            if isinstance(item, dict)
-            and (
-                str(item.get("kind") or "").strip().lower()
-                in {"camera-correction", "guest-namecard", "badge"}
-                or (
-                    str(item.get("kind") or "").strip().lower() == "concept"
-                    and str(item.get("slug") or "").strip().lower() == "guest-namecard"
-                )
-            )
-        ]
-    content: list[dict] = []
-    for index, raw in enumerate(materializations):
-        try:
-            projection = validate_materialization_projection(
-                raw, label=f"materializations[{index}]"
-            )
-        except HighlightVisualContractError as exc:
-            raise BrollContractError(f"DP materialization schema 不合法：{exc}") from exc
-        target = projection["target_lane"]
-        implementation = projection["implementation_kind"]
-        if target == "title_track3":
-            continue
-        if target == "broll_track2":
-            kind = "video" if implementation == "stock_video" else "photo"
-        elif target == "content_card_track4":
-            kind = "sticker" if implementation == "sticker_pair" else "concept"
-        else:
-            raise BrollContractError(f"DP materialization target_lane 不合法：{target}")
-        row = {
-            "kind": kind,
-            "slug": projection["materialization_id"],
-            "t0": projection["t0"],
-            "t1": projection["t1"],
-            "src_in": projection["source_range"]["start_sec"],
-            "source_range": projection["source_range"],
-            "media_path": projection["media"]["path"],
-            "on_screen_text": projection["on_screen_text"],
-            "provenance": projection["provenance"],
-            "render_spec": projection["render_spec"],
-            "visual_materialization": projection,
-        }
-        if target == "content_card_track4":
-            row["comp"] = implementation
-            row["vars"] = projection["render_spec"]["render_params"]
-        content.append(row)
-    destination_dir = output_dir or (episode_dir / TIGHTEN_DIR)
-    destination_dir.mkdir(parents=True, exist_ok=True)
-    destination = destination_dir / f"{cid}_broll.json"
-    temporary = destination.with_suffix(destination.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps({"items": [*structural, *content]}, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    os.replace(temporary, destination)
-    return destination
 
 
 def _camera_correction_job(episode_dir: Path, item: dict, *, index: int) -> dict:
@@ -1518,15 +1438,6 @@ def apply(
 
             write_shortform_broll_receipt(episode_dir, cid, post_apply_broll_receipt)
             committed_broll_receipt = post_apply_broll_receipt
-        else:
-            committed_broll_receipt = write_broll_receipt(
-                episode_dir,
-                cid,
-                str(c["format"]),
-                items,
-                master.identity(),
-                editorial_master=master,
-            )
 
     stills = []
     if stills_dir is not None:
@@ -1605,8 +1516,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"{'、'.join(exclusive)} 不可同時使用")
     if args.camera_corrections_only:
         result = apply_camera_corrections(Path(args.episode), args.id)
-    elif args.validate_only:
-        result = validate_plan(Path(args.episode), args.id)
+    elif args.validate_only or not args.structural_only:
+        # 這支 CLI 不帶 shortform context：--validate-only 與完整疊軌走的都是 ADR-065
+        # 的長片收據鏈，一定會被 Stock Video production gate 擋下。在這裡就講清楚，
+        # 不要讓人先撞到「_broll.json 不存在」之類的前置錯誤，才發現整條路已經退役。
+        raise SystemExit(LEGACY_RECEIPT_CHAIN_REMOVED)
     else:
         result = apply(
             Path(args.episode),

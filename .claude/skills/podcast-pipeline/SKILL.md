@@ -1202,7 +1202,7 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  │
  ├─【平行準備】6 支 cut 的語意工作
  │     長片：**ADR-066**（`run_finished_cut_production.py --semantic-worker handoff`）
- │           手冊＝`longform-cut/SKILL.md`。（ADR-065 的 `podcast_highlight_visual_orchestrator.py` 已刪除）
+ │           手冊＝`longform-cut/SKILL.md`。⛔ 不是 `podcast_highlight_visual_orchestrator.py`（已從 repo 移除）
  │     短片：緊湊化複審／字卡企劃／素材選型（`shortform-director` / `shortform-dp`）
  │     carousel 不在這一批：它等 FB 貼文定稿（見上面貼文那一條），跟選段、精華都沒有先後關係
  │  【序列上軌】每一支輪流進 Resolve
@@ -1297,7 +1297,7 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\run_podcast_carousel.py "<episode>
 
 > ## ⛔ 長片的視覺線走 ADR-066，不是本節底下那條 ADR-065 chain
 >
-> **`scripts/podcast_highlight_visual_orchestrator.py` 已刪除（2026-11-14）。**
+> **`scripts/podcast_highlight_visual_orchestrator.py` 已停用，程式已於 2026-12-24 從 repo 移除（ADR-066 Phase 7）。**
 > long 的生產唯一路線 = **ADR-066 Finished Cut Production**：
 > `scripts/run_finished_cut_production.py`，實跑手冊在
 > [`longform-cut/SKILL.md`](../longform-cut/SKILL.md) 的「ADR-066 實跑手冊」節
