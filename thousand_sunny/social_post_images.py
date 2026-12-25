@@ -10,6 +10,11 @@
 - 修修與來賓的全圖 ``packaging/cutouts/cutouts_manifest.json`` 指到的原始機位畫面，自動帶入
 - 合照            集數資料夾最上層的照片檔          他自己放進去的，自動帶入
 - 上傳的照片、訪談截圖 ``repurpose/images/*``        頁面上傳，或直接把檔案放進這個資料夾
+- 來賓的照片      上面兩個地方都可以             他寄來的，或從他公開的帳號找的
+
+照片的說明        ``repurpose/images/.notes.json`` ``{檔名: {"label", "note", "source", …}}``
+                                                  圖下面顯示 label 與 note（配的是哪個重點），
+                                                  沒有寫說明的照片照舊顯示「合照」與檔名
 
 要發哪幾張、順序  ``repurpose/images.json``         ``{"selected": [id, …]}``
                                                   （清單的順序就是發文順序）
@@ -50,6 +55,7 @@ logger = get_logger("nakama.web.social_post_images")
 IMAGES_DIR = Path("repurpose") / "images"
 REMOVED_DIR = IMAGES_DIR / ".removed"
 STATE_PATH = Path("repurpose") / "images.json"
+NOTES_PATH = IMAGES_DIR / ".notes.json"
 PODCAST_COVER = Path("final") / "cover-full.png"
 SQUARE_COVER = Path("social-cover") / "cover.png"
 CHAPTER_PATHS = (
@@ -205,7 +211,29 @@ def _frames(episode_dir: Path) -> list[Image]:
     return found
 
 
-def _own_photos(episode_dir: Path) -> tuple[list[Image], list[str]]:
+def _notes(episode_dir: Path) -> dict[str, tuple[str, str]]:
+    """照片說明：檔名 → (label, note)。說明壞了只是少了字，照片照樣要看得到。"""
+    try:
+        data = json.loads((episode_dir / NOTES_PATH).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        logger.exception("photo notes unreadable: %s", episode_dir)
+        return {}
+    found: dict[str, tuple[str, str]] = {}
+    for name, entry in data.items() if isinstance(data, dict) else ():
+        if isinstance(entry, dict):
+            label, note = (entry.get(key) for key in ("label", "note"))
+            found[name] = (
+                label if isinstance(label, str) and label else "合照",
+                note if isinstance(note, str) and note else name,
+            )
+    return found
+
+
+def _own_photos(
+    episode_dir: Path, notes: dict[str, tuple[str, str]]
+) -> tuple[list[Image], list[str]]:
     """他自己放進集數資料夾最上層的照片。只是指過去，不搬、不改名，也不能從頁面移除。"""
     found: list[Image] = []
     unsupported: list[str] = []
@@ -216,7 +244,8 @@ def _own_photos(episode_dir: Path) -> tuple[list[Image], list[str]]:
             continue
         image = None
         if suffix in EXTENSIONS:
-            image = _image(PHOTO_PREFIX + path.name, "photo", "合照", path.name, path)
+            label, note = notes.get(path.name, ("合照", path.name))
+            image = _image(PHOTO_PREFIX + path.name, "photo", label, note, path)
         if image is None:
             unsupported.append(path.name)
         else:
@@ -236,7 +265,8 @@ def _available(episode_dir: Path) -> tuple[list[Image], list[str]]:
             if image is not None:
                 found.append(_with_size_meta(image))
     found.extend(_frames(episode_dir))
-    photos, unsupported = _own_photos(episode_dir)
+    notes = _notes(episode_dir)
+    photos, unsupported = _own_photos(episode_dir, notes)
     found.extend(photos)
 
     folder = episode_dir / IMAGES_DIR
@@ -247,13 +277,10 @@ def _available(episode_dir: Path) -> tuple[list[Image], list[str]]:
         shot = _SHOT_NAME.match(path.name)
         image = None
         if path.suffix.lower() in EXTENSIONS:
-            image = _image(
-                FILE_PREFIX + path.name,
-                "shot" if shot else "photo",
-                "截圖" if shot else "合照",
-                timecode(int(shot.group(1))) if shot else path.name,
-                path,
-            )
+            label, note = notes.get(path.name, ("合照", path.name))
+            if shot:
+                label, note = "截圖", timecode(int(shot.group(1)))
+            image = _image(FILE_PREFIX + path.name, "shot" if shot else "photo", label, note, path)
         if image is None:
             unsupported.append(path.name)
         else:
