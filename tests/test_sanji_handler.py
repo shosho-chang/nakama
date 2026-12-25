@@ -89,3 +89,75 @@ def test_sanji_handle_sets_current_agent_to_sanji():
         handler.handle(intent="general", text="hi", user_id="U123")
 
     assert captured_agent == ["sanji"]
+
+
+# ── 聊天模式沒有工具（2026-12-06：Sanji 在 Slack 上用文字假裝呼叫工具）──────────
+
+FAKE_REPLY = """等一下，我先確認一下明天的行事曆狀況！
+
+<function_calls>
+<invoke name="bash">
+<parameter name="cmd">which gcalcli</parameter>
+</invoke>
+</function_calls>
+<function_returns>
+/usr/bin/cal
+</function_returns>
+
+修修船長，我這邊找不到行事曆工具。"""
+
+
+def test_sanji_chat_system_prompt_says_no_tools_after_memory():
+    """「沒有工具」要放在記憶之後，壓過記憶裡「排程前必須呼叫工具查行事曆」。"""
+    from gateway.handlers import sanji as sanji_mod
+
+    with (
+        patch.object(sanji_mod, "get_context", return_value="## 共用背景知識"),
+        patch.object(
+            sanji_mod.agent_memory,
+            "format_as_context",
+            return_value="- [decision] 排程前確認行事曆規則：排行程前必須先呼叫工具確認",
+        ),
+        patch("gateway.handlers.sanji.ask", return_value="ok") as m_ask,
+    ):
+        SanjiHandler().handle(intent="general", text="hi", user_id="U123")
+
+    system = m_ask.call_args.kwargs["system"]
+    assert system.endswith(sanji_mod.CHAT_MODE_NOTE)
+    assert system.index("排程前確認行事曆規則") < system.index("沒有任何工具")
+
+
+def test_sanji_chat_fake_tool_call_reply_is_replaced():
+    from gateway.handlers import sanji as sanji_mod
+
+    with patch("gateway.handlers.sanji.ask", return_value=FAKE_REPLY):
+        response = SanjiHandler().handle(intent="general", text="聊聊", user_id="U123")
+
+    assert response.text == sanji_mod.FAKE_TOOL_REPLY
+    assert "<" not in response.text
+    assert "開個會" in response.text
+
+
+def test_sanji_chat_meeting_example_in_hint_really_triggers_meeting_flow():
+    """提示裡教的那句話，一定要真的能進開會流程。"""
+    from gateway.handlers import sanji_meeting
+    from gateway.handlers.sanji import MEETING_EXAMPLE
+
+    assert sanji_meeting.has_trigger_keyword(MEETING_EXAMPLE)
+
+
+def test_sanji_chat_normal_reply_untouched():
+    with patch("gateway.handlers.sanji.ask", return_value="睡得好嗎？先從睡前一小時關螢幕開始。"):
+        response = SanjiHandler().handle(intent="general", text="最近很累", user_id="U123")
+
+    assert response.text == "睡得好嗎？先從睡前一小時關螢幕開始。"
+
+
+def test_has_fake_tool_call_variants():
+    from gateway.handlers.sanji import has_fake_tool_call
+
+    assert has_fake_tool_call("<function_calls>")
+    assert has_fake_tool_call("</invoke>")
+    assert has_fake_tool_call("< function_results >")
+    assert not has_fake_tool_call("晚上 8 點 < 9 點")
+    assert not has_fake_tool_call("")

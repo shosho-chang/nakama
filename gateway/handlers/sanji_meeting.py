@@ -7,7 +7,8 @@
 
 流程（多輪，flow_name = ``internal_meeting``）：
 
-1. 觸發：訊息含開會關鍵字（見 :data:`TRIGGER_KEYWORDS`）→ :func:`start_flow`
+1. 觸發：訊息含開會關鍵字（見 :data:`TRIGGER_KEYWORDS`）或一般說法（:func:`is_meeting_request`）
+   → :func:`start_flow`
 2. LLM 把訊息整理成 JSON（``prompts/sanji/meeting_parse.md``）→ 確認卡；缺主題、時間、
    與會者就只問缺的；講了但名冊上對不到的名字，列出來並附名冊上的名字追問
 3. :func:`continue_flow`：取消 → 結束；確認 → 執行；其他 → 當修改指示（含「加上 X」「拿掉 X」）
@@ -54,6 +55,39 @@ _MIN_LEAD_S = 60
 TRIGGER_KEYWORDS = ("內部會議", "開會議", "約會議", "開個會", "排個會", "開一場會")
 _TRIGGER_RE = re.compile("|".join(re.escape(k) for k in TRIGGER_KEYWORDS))
 
+# ── 一般說法（2026-12-06）──────────────────────────────────────────────────
+#
+# 只認上面六個詞時，「安排明天星期一下午 2 點的週會」「安排開會：12/7（一）14:00，與會者 曉宣、
+# 修修」都掉進聊天模式（沒有工具），Sanji 在 Slack 上用文字假裝呼叫工具。這裡補上一般說法：
+#
+# - 順序：排程動詞 → 會議名詞（同一句，中間不跨標點、不夾「了完滿得過好」這種講狀態的字）
+#   例：安排明天下午 2 點的週會、幫我排週三的例會、約曉宣明天開會、安排開會
+# - 「開」只認緊貼著的：開週會、開個例會（「開完會議」「開了一堆會議」不算）
+# - 倒裝：會議名詞 → 請託動詞（幫我安排／排一下／排進…）例：明天兩點的週會幫我排一下
+# - 寫了「與會者」又有日期／時間 例：12/7 14:00 開會，與會者 曉宣、修修
+#
+# 提到紀錄／逐字稿／摘要／筆記就不算（那是會議紀錄的事，交給 freedom-fleet）。
+# 只有六個明確觸發詞會讓私訊跳過 freedom-fleet 的會議紀錄判斷（見 sanji.preempt_dm）；
+# 一般說法要等 freedom-fleet 說「不是會議紀錄的事」才進開會流程，核准私訊不會被搶走。
+
+_NO_GAP = r"，。,.!?！？；;：:、\n了完滿得過好"
+_MEETING_NOUN = r"(?:會議|週會|周會|例會|月會|晨會|早會|討論會|檢討會|開會)"
+_BROAD_RE = re.compile(
+    "|".join(
+        (
+            rf"(?:安排|預約|召開|(?<!大)約|排|訂)[^{_NO_GAP}]{{0,15}}?{_MEETING_NOUN}",
+            r"開(?:個|一個|一場|場)?(?:週會|周會|例會|月會|晨會|早會|討論會|檢討會)",
+            rf"{_MEETING_NOUN}[^{_NO_GAP}]{{0,10}}?"
+            r"(?:幫我(?:安排|排|約)|(?:安排|排|約)一下|排進|排在|安排在)",
+        )
+    )
+)
+_TIME_CUE_RE = re.compile(
+    r"\d{1,2}\s*[:：點]|\d{1,2}\s*[/月]\s*\d{1,2}|[今明後]天|下[週周]|下禮拜|星期|禮拜"
+    r"|[週周][一二三四五六日天]|[早晚]上|中午|下午"
+)
+_NOT_MEETING_RE = re.compile(r"紀錄|記錄|逐字稿|摘要|筆記")
+
 _MISSING_LABELS = {
     "title": "會議主題",
     "start": "開會時間（哪一天、幾點開始）",
@@ -61,9 +95,22 @@ _MISSING_LABELS = {
 }
 
 
-def is_meeting_request(text: str) -> bool:
+def has_trigger_keyword(text: str) -> bool:
+    """有沒有六個明確觸發詞（:data:`TRIGGER_KEYWORDS`）。有就跳過 freedom-fleet 的會議紀錄判斷。"""
     body, _ = ev.extract_image_lines(text or "")
     return bool(_TRIGGER_RE.search(body))
+
+
+def is_meeting_request(text: str) -> bool:
+    """要不要進開會流程：明確觸發詞，或一般說法（見 :data:`_BROAD_RE`）。"""
+    if has_trigger_keyword(text):
+        return True
+    body, _ = ev.extract_image_lines(text or "")
+    if _NOT_MEETING_RE.search(body):
+        return False
+    if _BROAD_RE.search(body):
+        return True
+    return "與會者" in body and bool(_TIME_CUE_RE.search(body))
 
 
 # ── 團隊名冊 ────────────────────────────────────────────────────────────
