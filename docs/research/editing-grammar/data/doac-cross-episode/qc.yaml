@@ -1,0 +1,341 @@
+# 稽核紀錄：DOAC 四集報告、Podcast 自動剪輯範本 v2、參數檔的「數字前後一致」
+# 報告摘要見 ../../2026-12-05-doac-podcast-editing-analysis.md §11。這份檔只記位置與處理結果，不含逐字稿或畫面文字。
+audit:
+  date: 2026-12-06
+  lens: numeric_consistency # 同一個數字在報告內文、報告表格、範本文件、參數檔、統計 JSON 各處是否一致
+  auditor: "獨立稽核者（沒有參與這份研究）"
+  documents:
+    - docs/research/editing-grammar/2026-12-05-doac-podcast-editing-analysis.md
+    - docs/research/editing-grammar/2026-12-05-podcast-auto-edit-template-v2.md
+    - docs/research/editing-grammar/data/podcast_edit_template.v2.yaml
+    - docs/research/editing-grammar/data/doac-nate-soares/README.md
+    - docs/research/editing-grammar/data/doac-cross-episode/README.md
+  reference: "統計 JSON（data/doac-nate-soares/、data/doac-cross-episode/）。文件跟 JSON 不一樣就改文件；JSON、CSV、腳本沒有改"
+  quantities_checked: "約 700"
+  findings: {total: 35, major: 2, moderate: 6, minor: 27}
+  results: {fixed: 34, not_reproduced: 1, deferred: 0}
+  not_changed: "另有約 80 個數字在 repo 的資料檔裡對不到來源；查過本機後仍無法重現的列在 unverified_numbers，數字本身沒有改"
+  local_only_sources: # 下列修正用到的數字出自本機 E:\video example\<集>\analysis\，repo 的 JSON 算不出來
+    - item: 2
+      what: "逐格審查紀錄裡逐字的提前量"
+    - item: 5
+      what: "只算滑入的樣本數；個別事件落在 ±0.3 秒內的個數"
+    - item: 15
+      what: "逐秒比對的格數 3943；自動標的廣告鏡頭含 #636"
+    - item: 17
+      what: "說明框淡入與淡出的時間；#353 面板滑入的時間"
+    - item: 26
+      what: "另三集片尾卡的畫面描述；各集主持人呼籲的鏡頭長度"
+    - item: 29
+      what: "冷開場逐字稿的句數；另三集冷開場的非棚拍分組"
+
+items:
+  - id: 1
+    severity: major
+    where: "報告 TL;DR 10、13，§4.4，§8.4，§8.9，§9；範本 C3、§8、§9.2 E；YAML cameras.reaction；兩份 README"
+    result: fixed
+    note: "0.08／0.30／1.43／0.52 的分母是正片分鐘數，標籤與 YAML 鍵名改正（host_reactions_per_main_min）；§8.4 補「÷ 來賓講話分鐘數」0.10／0.39／1.83／0.69；跟現行做法的比較改成兩邊都只算來賓長講（0.09–1.23 對 2.6，2–29 倍）。門檻 0.6／1.5 沒動。"
+  - id: 2
+    severity: major
+    where: "報告 TL;DR 6、§8.6；範本 G6、§5；YAML graphics.motion.kinetic_caption_word"
+    result: not_reproduced
+    note: "稽核把 micro_summary.json 的 caption_word lead_s 讀成每個字的提前量；重驗後它量的是「一批字幕開始出現」減「審查者挑的觸發詞開口」。「早 0–6 格」出自本機逐格審查紀錄，數字不改，三處補上口徑說明。"
+  - id: 3
+    severity: moderate
+    where: "報告 TL;DR 7、§8.7；範本 §1、§5、A2、§7 EDL 範例；YAML structure.ident、audio.A2_ident_music"
+    result: fixed
+    note: "統一寫成「全音量 3.7–3.8 秒（含尾音的音樂床 5–7 秒）」。"
+  - id: 4
+    severity: moderate
+    where: "報告 §4.4、§8.4"
+    result: fixed
+    note: "「約每 6 分鐘 1 個」改成約每 10 分鐘（9 個 ÷ 來賓講話 87.5 分鐘）；原本指向 §4.4 的 0.09 改由 §8.4 的口徑說明交代。"
+  - id: 5
+    severity: moderate
+    where: "報告 TL;DR 6、§8.6、§8.9；範本 G9、§8；YAML graphics.entrance_vs_trigger_sec"
+    result: fixed
+    note: "統一用「全部元素出現」的口徑並標 n（−0.14 n=30／−0.10 n=9／+0.13 n=3／+0.13 n=4）；「只算滑入」降為附註（n=8／5／2／3）；寫出主樣本 p25–p75；±0.3 秒標為起點。"
+  - id: 6
+    severity: moderate
+    where: "範本 §4.1；YAML graphics.triggers"
+    result: fixed
+    note: "說明框、右側面板的時長改成各集鏡頭跨度的中位數，註明鏡頭跨度會高估。"
+  - id: 7
+    severity: moderate
+    where: "範本 §2.2、§3、§8；YAML cut_timing、cameras.wide_master_share_of_studio_time、graphics.entrance_vs_trigger_sec；報告 §8.9"
+    result: fixed
+    note: "規則表與驗收表分成「目標」與「驗收下限／範圍」兩欄；R3 拆出 R3a 切進反應鏡頭（目標 0.60、下限 0.55）；YAML 同時收 target 與 accept_*；都標為起點、非量測值。"
+  - id: 8
+    severity: moderate
+    where: "報告 §6.0、§8.5、§9；範本 G7、G8；YAML graphics.density"
+    result: fixed
+    note: "欄名改成「事件起點間隔」；最長無圖層改成正片內 16.5 分鐘並寫明口徑；並列「結束到下一個開始」的中位數 77.6 秒。"
+  - id: 9
+    severity: minor
+    where: "報告 §4.3、§5.2"
+    result: fixed
+    note: "註明 95 段含廣告 1 的業配口播（用鏡頭標記分段），94 段不含（用章節時間分段）；來賓的段數與刀數兩種算法相同。"
+  - id: 10
+    severity: minor
+    where: "報告 §3、§4.3"
+    result: fixed
+    note: "說明 797 與 798 個切點的差別，以及 798 鏡含片尾卡後的黑格 #945。重驗時補上稽核漏列的一刀（切進正片第一鏡 #82）。"
+  - id: 11
+    severity: minor
+    where: "報告 §3"
+    result: fixed
+    note: "「正片 41% 的時間在 ≥15 秒」改成 42%（41.7%）。"
+  - id: 12
+    severity: minor
+    where: "報告 §4.3"
+    result: fixed
+    note: "長講換畫面的表加「其他」欄（來賓 5、主持人 0），各列加總對得上 448 與 69。"
+  - id: 13
+    severity: minor
+    where: "報告 §4.4；範本 C4；YAML cameras.reaction.give_reaction_to_the_one_asked"
+    result: fixed
+    note: "改成 12 段中 9 段；原本的 13 段中 10 段把廣告口播算了進去。"
+  - id: 14
+    severity: minor
+    where: "報告 §4.6"
+    result: fixed
+    note: "註明 154 鏡、93 鏡含冷開場與廣告，補上只算正片的 83 鏡中 25 鏡。"
+  - id: 15
+    severity: minor
+    where: "報告 §1"
+    result: fixed
+    note: "3,943 是逐秒比對的格數，514 鏡合計 4,310 秒；57 鏡的口徑是併 11 組；「13 個自動標的廣告鏡頭」本機有出處（含回正片的第一鏡 #636），補上說明，數字不改。"
+  - id: 16
+    severity: minor
+    where: "報告 §2"
+    result: fixed
+    note: "廣告 1 改成 42:55–45:08、132 秒（逐鏡量），註明章節標的是 134 秒。"
+  - id: 17
+    severity: minor
+    where: "報告 §6.1、§6.2、§6.4、§6.5；範本 §4.1"
+    result: fixed
+    note: "起訖時間與長度照逐鏡資料改（28 秒、0.25 秒、鏡號）。說明框「停約 24 秒」本機逐格紀錄有出處，保留並註明兩個鏡頭本身跨 40.9 秒。"
+  - id: 18
+    severity: minor
+    where: "報告 §8.1"
+    result: fixed
+    note: "腦健康那集的開場段 126 秒不在四集的 129–147 秒內，句子改寫。"
+  - id: 19
+    severity: minor
+    where: "報告 §8.6"
+    result: fixed
+    note: "滑入格數的範本值 9–13 改成 9–12，跟其他各處一致。"
+  - id: 20
+    severity: minor
+    where: "報告 §7、§8.6"
+    result: fixed
+    note: "註明主樣本 19 例滑入裡從右 12、從下 6、從左 1。"
+  - id: 21
+    severity: minor
+    where: "報告 TL;DR 7、§8.7；範本 A1；YAML audio.A1_cold_open_music_bed"
+    result: fixed
+    note: "冷開場音樂佔比下限 64% 改成 65%（67.7 ÷ 104.5 秒）。"
+  - id: 22
+    severity: minor
+    where: "報告 §8.7"
+    result: fixed
+    note: "註明每集 25–61 個偏大聲事件裡，三集各含 2 聲進廣告前的快門聲，扣掉是 23–59 個。"
+  - id: 23
+    severity: minor
+    where: "報告 TL;DR 3、§5.3"
+    result: fixed
+    note: "「從主持人反應鏡頭切回」改成「從反應鏡頭切回」，統計含來賓的反應鏡頭。"
+  - id: 24
+    severity: minor
+    where: "報告 §9"
+    result: fixed
+    note: "最短鏡頭補上四集範圍（p10 1.67–2.45 秒，<2 秒的鏡頭 5.4–14.7%）；倍數改成同口徑算的 2–29 倍。"
+  - id: 25
+    severity: minor
+    where: "報告 §5.4"
+    result: fixed
+    note: "「觸發詞 −0.4 秒左右」標成主樣本用鏡頭起點量的粗估，指向 §8.6。"
+  - id: 26
+    severity: minor
+    where: "範本 §1、§5；YAML structure.host_ask、structure.end_card_sec"
+    result: fixed
+    note: "主持人呼籲 25 秒改成 23 秒；章節長度改成 1–8 分鐘（各集中位數 3.1–4.5）；片尾卡改成四集都是 17.5 秒（各集 stats_timing.json 最後兩個切點相減）。"
+  - id: 27
+    severity: minor
+    where: "範本 §6.1"
+    result: fixed
+    note: "廣告 ASL「約為正片的一半」改成正片的 0.46–0.75 倍。"
+  - id: 28
+    severity: minor
+    where: "範本 §9.0"
+    result: fixed
+    note: "「四集最常用的第二角度」改成三集；主樣本是側面略高於 3/4。"
+  - id: 29
+    severity: minor
+    where: "報告 TL;DR 8、§2、§6.1；範本 §5；YAML cold_open"
+    result: fixed
+    note: "「每一鏡都上大字幕」改成棚內鏡頭（主樣本 53 鏡裡 52 鏡，四集 63–69% 的鏡頭）；「15–25 句」「每 15–25 秒」沒有出處，改成量得到的值（逐字稿 27–44 句、7–14 組非棚拍、起點間隔中位數 5–14 秒）。"
+  - id: 30
+    severity: minor
+    where: "範本 §4.1；報告 §6.5"
+    result: fixed
+    note: "新聞片段的 15–50 秒改成約 45 秒（12 秒＋33 秒）。文件首頁的「右側 40%」有出處（shots_annotated.json 的 #345 逐鏡描述），不改。"
+  - id: 31
+    severity: minor
+    where: "範本 §7"
+    result: fixed
+    note: "EDL 範例的正片第一鏡改成 H_FRONT_MS（131.0–134.7），跟 C6 與主樣本 #82 一致。"
+  - id: 32
+    severity: minor
+    where: "YAML rhythm.main、structure.ads、ads.url_button_or_qr_on_spoken_url"
+    result: fixed
+    note: "evidence 標籤補註適用範圍；QR 有出處（Cembalest、Montgomery 的 stats_edit.json 有 other:qr_code），補註，不刪。"
+  - id: 33
+    severity: minor
+    where: "data/doac-cross-episode/README.md；YAML 檔頭註解"
+    result: fixed
+    note: "註明 xep_compare.json 的 studio_time_G_FRONT_MS、studio_time_H_FRONT_MS、guest_speaking_angle_G_FRONT_MS 已併入過肩構圖。JSON 的鍵名沒有改。"
+  - id: 34
+    severity: minor
+    where: "data/doac-nate-soares/README.md"
+    result: fixed
+    note: "xval_stats.json 的說明改正：含腦健康那集、不含 Eisman；Montgomery 是較早一版的切點（1,096 鏡）。"
+  - id: 35
+    severity: minor
+    where: "報告 §8.6；範本 G6；YAML graphics.motion.draw_line"
+    result: fixed
+    note: "Cembalest 畫線的緩動（先快後慢 2、ease-in-out 1）與小元素淡入 16 格補上；「畫線等速」限定為主樣本。"
+
+follow_ups: # 2026-12-06 稽核後，協調者裁決補改的三處
+  - id: F1
+    where: "報告 §1"
+    result: fixed
+    note: "「低於 0.94 的只有 8 秒」改成「8 處（共 9 秒）」；本機 overlay_cand_0.94.json 是 8 個事件、9 秒。"
+  - id: F2
+    where: "報告 §8.8、TL;DR 12；範本 §9.0；參數檔 cameras.over_the_shoulder 的註解"
+    result: fixed
+    note: "拿掉沒有出處的「#134 有 174 個牆面內點、縮放 0.977、構圖只寬 2%」，改寫成落檔查得到的值並寫明各自量的是什麼：camera_orb.json 的內點約 940、縮放 1.00 是自己比自己（#134 是 G_FRONT 的參考幀之一）；zoom_scale.json 的 0.98／286 是對過肩自己的參考幀 #596。另查到四集「過肩看來賓」的機位比對都用到過肩鏡頭自己當參考（Nate #134、Cembalest #75；Montgomery、Eisman 是過肩鏡頭自成參考組再併組），不是獨立證據；「過肩看主持人」在 Nate、Eisman 是獨立比對。結論句本身沒有改，只加註待重算（unverified_numbers 的 U16）。"
+  - id: F3
+    where: "data/doac-cross-episode/README.md"
+    result: fixed
+    note: "檔案表補 qc.yaml 一列。"
+
+# 這些數字是 2026-12-05 分析當時算的，中間結果沒有存檔；寫進標竿條目之前要重算並存進 data/。數字本身沒有改，也沒有刪。
+# checked 裡的重算值是稽核時臨時算的，同樣沒有存檔，只用來看量級。
+# status 用語：找不到／只有腳本 README 有同一句／可近似重算且量級相符／分母對不上／沒有逐一核對
+unverified_numbers:
+  - id: U1
+    where: "§1 鏡位驗證"
+    what: "分層抽 24 鏡「24/24 正確」"
+    checked: "本機 audit_cands.json 有 24 筆抽樣清單；判讀結果沒有落檔"
+    status: "找不到（只有抽樣清單）"
+  - id: U2
+    where: "§1 鏡位驗證"
+    what: "有疊加元素的鏡頭，逐秒最低相似度「最高只到 0.823」"
+    checked: "classify_auto.py（0.90 門檻在這裡）、本機 overlay_cand_*.json"
+    status: "找不到"
+  - id: U3
+    where: "§1 已知誤差"
+    what: "前 10 分鐘 147 個硬切有 142 個落在正確那一格；漸變起點約晚 6 格"
+    checked: "腳本 README.md；本機 cuts.json 沒有這項比對"
+    status: "只有腳本 README 有同一句"
+  - id: U4
+    where: "§1 已知誤差"
+    what: "假切點：Cembalest 8 處、Montgomery 3 處"
+    checked: "腳本 README.md 只有 Cembalest 8 處；本機 micro_review/micro_out*.yaml 的備註用關鍵字只找到 Montgomery 1 筆"
+    status: "Cembalest：只有腳本 README 有同一句；Montgomery：找不到"
+  - id: U5
+    where: "§4.4"
+    what: "來賓講話時主持人入鏡的時間比例，五個時長級距（0%、2.3%、1.2%、0.1%、0.3%）"
+    checked: "stats_edit.json、stats_timing.json 的所有鍵"
+    status: "找不到"
+  - id: U6
+    where: "§4.5"
+    what: "插話前停頓中位數 0.84s／0.28s、問句 77%／42%、切點 0.06–0.59s、主持人畫面停留秒數"
+    checked: "stats_edit.json 的 interjections_main.items（25 次、切 13／沒切 12 對得上）；這幾個值沒有落檔"
+    status: "找不到"
+  - id: U7
+    where: "§5.3"
+    what: "隨機切點基準：落在字中 51.5%、句界 ±0.35s 內 20.4%"
+    checked: "stats_timing.py 沒有輸出隨機基準；用本機 words.json 重算字中佔比是 57.5%，算法應該不同"
+    status: "找不到"
+  - id: U8
+    where: "§5.3、§8.2"
+    what: "隨機切點落在 ≥0.15s 停頓的基準：32.9%；四集 33.4／29.5／29.4／33.8%"
+    checked: "同上；用本機 words.json＋鏡頭時間重算停頓佔正片時間：32.0／29.3／27.6／33.8%"
+    status: "可近似重算且量級相符"
+  - id: U9
+    where: "§8.2（§5.3、§9、範本 R3、R3a 引用）"
+    what: "依刀的種類分列的停頓命中率（棚內一般刀 85／82／73／77%、切進反應 73／75／59／65%、從反應切回 47／66／39／56%），以及從反應切回 31–46% 落在字中"
+    checked: "沒有落檔的鍵；用 stats_timing.json 的 main_cuts＋逐鏡 reaction 標記重算主樣本：86／78／49%、字中 38%。另三集沒有重算"
+    status: "可近似重算且量級相符（只算了主樣本，類別定義不完全相同）"
+  - id: U10
+    where: "§8.0"
+    what: "字幕對齊驗證：97% 的字與 WhisperX 一致、起點差中位數 0.003 秒"
+    checked: "腳本 README.md；本機沒有驗證的輸出檔"
+    status: "只有腳本 README 有同一句"
+  - id: U11
+    where: "§8.0"
+    what: "ORB 背景比對：774 個已標鏡頭只錯 3 個"
+    checked: "本機 camera_orb.json 對 shots_annotated.json：六個一般機位比到 747 鏡、錯 3 鏡；有判定機位的共 786 筆"
+    status: "分母對不上（錯 3 鏡對得上）"
+  - id: U12
+    where: "§8.4"
+    what: "Montgomery 抽查 25 個反應鏡頭：機位全對、7–8 鏡有示範裝置、近一半是過肩看主持人"
+    checked: "Montgomery 的本機 analysis 目錄"
+    status: "找不到"
+  - id: U13
+    where: "§8.6"
+    what: "質性描述裡的格數與秒數（每 2 格一個字母、每列間隔 0.5–0.6 秒、6–7 格轉紅、約 3 格淡出、約 6 格溶解、約 0.42 秒等）"
+    checked: "出處應在各集本機 micro_review/micro_out*.yaml 的審查備註"
+    status: "沒有逐一核對"
+  - id: U14
+    where: "§8.8 表"
+    what: "過肩鏡頭對到哪一台機的鏡數、「判定不了」的鏡數"
+    checked: "各集本機 camera_orb.json，只算正片：Nate、Cembalest 相同；Eisman 看主持人 34（報告 35）；Montgomery 看主持人 76＋3（報告 79＋4）"
+    status: "可近似重算且量級相符（差 1–4 鏡）"
+  - id: U15
+    where: "§8.8 表下的註"
+    what: "Eisman 的過肩背景對正面機「只有 8–22 個內點」"
+    checked: "本機 camera_orb_probe.json：38 鏡都對到過肩自己的參考組；其中 31 鏡的第二名是來賓正面機，內點 14–51"
+    status: "找不到（落檔的值不同）"
+  - id: U16
+    where: "§8.8"
+    what: "過肩看來賓跟來賓正面機是不是同一台、構圖寬多少（原本寫 #134 對正面機 174 個牆面內點、縮放 0.977，已拿掉）"
+    checked: "本機 camera_orb.json、camera_refs.json，repo 的 zoom_scale.json：G_FRONT 的參考幀含 #134 本身。稽核時臨時用同一套 ORB 參數重比：#134 對三個一般正面參考幀 26–79 個內點、縮放 1.01–1.05；三個一般正面參考幀彼此 46–117 個內點"
+    status: "找不到（臨時重比的內點量級相近，數值不同）"
+
+# 2026-12-06 方法審稿（寫 skill 手冊時另請的獨立審稿）對本報告的影響。逐項重算過都成立；
+# recheck 裡的值還沒存進 data/。處理方式：轉成標竿條目前重算並存進 data/，本報告只加註（§11.2）。
+method_review:
+  - id: M1
+    where: "TL;DR 2、§5.1、§8.2、§8.9；範本 R1"
+    issue: "「換人就切 96–99.6%」用的是新講者開口前 3 秒到後 6 秒的窗（stats_timing.py 的 speaker_change_vs_cut）"
+    recheck: "正片的整串刀隨機平移 1000 次（廣告段先拿掉；align_baseline.py）：9 秒窗基準 68–84%；前後 1 秒的窗實際 83–92%、基準 22–31%"
+    status: annotated
+  - id: M2
+    where: "全文的常數／隨內容變動"
+    issue: "（最大−最小）÷ 中位數 ≤ 0.25 對比例不對稱（plain_time_share 0.09 對 any_graphic_time_share 0.74）；6 個指標落在 0.20–0.30"
+    recheck: "xep_compare.json 的 spread_rel"
+    status: annotated
+  - id: M3
+    where: "§8.2"
+    issue: "切點偏移對語助詞口徑敏感：主樣本 −0.24 對 −0.13 秒（asr_from_captions.py 的說明），片間範圍 0.12 秒"
+    recheck: "—"
+    status: annotated
+  - id: M4
+    where: "§8.5"
+    issue: "主樣本逐鏡精審、另三集初篩，量法不同；初篩是下限，漏檢率沒有量"
+    recheck: "—"
+    status: annotated
+  - id: M5
+    where: "§8.6"
+    issue: "圖卡進場比觸發詞早晚：後三集各只有 9、3、4 個事件（micro_summary.json 的 lead_s_by_change.element_appears.n）"
+    recheck: "—"
+    status: annotated
+  - id: M6
+    where: "data/doac-nate-soares/shots_annotated.json、shots_annotated.csv"
+    issue: "含 on_screen_text（205 鏡非空）與 trigger（431 鏡非空）；repo 是公開的"
+    recheck: "—"
+    status: kept
+    decision: "修修 2026-12-06 裁決：兩欄留在 repo；整集逐字稿、畫面、拼圖照舊只放本機"
