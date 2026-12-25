@@ -27,6 +27,7 @@
       '<span data-est-text>估算所需時間中…</span>' +
       '</div>' +
       '<p class="ic-detail" data-detail></p>' +
+      '<p class="ic-warn" data-warn role="alert" hidden></p>' +
       '<p class="ic-note">會跑完整摘要 → 分析概念 → 寫入知識庫 → 開卡建議。過程中可在進度頁按「取消」。</p>' +
       '</div>' +
       '<div class="ic-actions">' +
@@ -40,6 +41,7 @@
       spinner: dialog.querySelector('[data-spinner]'),
       estText: dialog.querySelector('[data-est-text]'),
       detail: dialog.querySelector('[data-detail]'),
+      warn: dialog.querySelector('[data-warn]'),
       cancel: dialog.querySelector('[data-cancel]'),
       confirm: dialog.querySelector('[data-confirm]'),
     };
@@ -57,6 +59,8 @@
     // Reset to the loading state for each open.
     els.src.textContent = name ? ('來源：' + name) : '';
     els.detail.textContent = '';
+    els.warn.textContent = '';
+    els.warn.hidden = true;
     els.est.classList.remove('is-error');
     els.spinner.style.display = '';
     els.estText.textContent = '估算所需時間中…';
@@ -80,6 +84,16 @@
       els.spinner.style.display = 'none';
       els.estText.textContent = '預計 ' + (data.time_label || '時間未知');
       els.detail.textContent = data.detail || '';
+      // Book over the char cap: the summary only reads the first N% — say so
+      // up front instead of letting the user discover a half-read book later.
+      if (data.truncated) {
+        const pct = typeof data.read_percent === 'number' ? data.read_percent : null;
+        const full = typeof data.full_char_count === 'number'
+          ? (data.full_char_count / 10000).toFixed(1) + ' 萬字' : '';
+        els.warn.textContent = '這本書超過字數上限' + (full ? '（全書 ' + full + '）' : '')
+          + '，只會讀前 ' + (pct !== null ? pct + '%' : '一部分') + '，後面的內容不會進摘要。';
+        els.warn.hidden = false;
+      }
     } catch (err) {
       // Estimate failed — the user can still run the ingest, just without a number.
       els.spinner.style.display = 'none';

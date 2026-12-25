@@ -812,6 +812,11 @@ def test_estimate_article_returns_label_and_detail(client, vault, monkeypatch):
     assert data["ok"] is True
     assert data["char_count"] == 2000  # frontmatter 已剝除
     assert data["is_large"] is False
+    # 非書本不截斷：truncated=False、full_char_count == char_count
+    assert data["truncated"] is False
+    assert data["full_char_count"] == 2000
+    assert data["read_percent"] == 100
+    assert "超過上限" not in data["detail"]
     assert data["time_label"].startswith("約")
     assert "字" in data["detail"]
 
@@ -823,13 +828,18 @@ def test_estimate_article_missing_file_404(client, vault):
 
 
 def test_estimate_book_extracts_without_writing(client, vault, monkeypatch):
-    """書本：走 extract_book_text（不寫 KB/Raw）→ 大文件回段數 + 分鐘範圍。"""
+    """書本：走 extract_book_text_info（不寫 KB/Raw）→ 大文件回段數 + 分鐘範圍。"""
     tc, mod = client
     import shared.local_llm as _llm
     from agents.robin import chunker
+    from shared.book_raw import BookTextInfo
 
     monkeypatch.setattr(_llm, "is_server_available", lambda *a, **k: False)
-    monkeypatch.setattr(mod, "extract_book_text", lambda bid: ("書", "作者", "字" * 50000))
+    monkeypatch.setattr(
+        mod,
+        "extract_book_text_info",
+        lambda bid: BookTextInfo("書", "作者", "字" * 50000, 50000, False),
+    )
     monkeypatch.setattr(chunker, "chunk_document", lambda content: ["c"] * 4)
 
     r = tc.get("/robin/estimate?source_type=book&source_id=bk1")
@@ -839,7 +849,35 @@ def test_estimate_book_extracts_without_writing(client, vault, monkeypatch):
     assert data["n_chunks"] == 4
     assert "分 4 段" in data["detail"]
     assert "分鐘" in data["time_label"]
+    assert data["truncated"] is False
+    assert data["full_char_count"] == 50000
+    assert "超過上限" not in data["detail"]
     assert not (vault / "KB" / "Raw" / "Books").exists()  # 估算不落 raw 檔
+
+
+def test_estimate_book_truncated_reports_full_length_and_percent(client, vault, monkeypatch):
+    """書本超過字元上限 → 回 truncated + 原長度，detail 加註只讀前 N%（無條件捨去）。"""
+    tc, mod = client
+    import shared.local_llm as _llm
+    from agents.robin import chunker
+    from shared.book_raw import BookTextInfo
+
+    monkeypatch.setattr(_llm, "is_server_available", lambda *a, **k: False)
+    monkeypatch.setattr(
+        mod,
+        "extract_book_text_info",
+        lambda bid: BookTextInfo("書", "作者", "字" * 100_000, 131_000, True),
+    )
+    monkeypatch.setattr(chunker, "chunk_document", lambda content: ["c"] * 5)
+
+    r = tc.get("/robin/estimate?source_type=book&source_id=huge")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["truncated"] is True
+    assert data["char_count"] == 100_000
+    assert data["full_char_count"] == 131_000
+    assert data["read_percent"] == 76  # 76.33% → 76
+    assert "（超過上限，只讀前 76%）" in data["detail"]
 
 
 def test_estimate_book_missing_returns_404(client, vault, monkeypatch):
@@ -848,7 +886,7 @@ def test_estimate_book_missing_returns_404(client, vault, monkeypatch):
     def _raise(bid):
         raise LookupError("no book")
 
-    monkeypatch.setattr(mod, "extract_book_text", _raise)
+    monkeypatch.setattr(mod, "extract_book_text_info", _raise)
     r = tc.get("/robin/estimate?source_type=book&source_id=ghost")
     assert r.status_code == 404
 
@@ -860,7 +898,7 @@ def test_estimate_book_unextractable_returns_422(client, vault, monkeypatch):
     def _raise(bid):
         raise EPUBTextError("no text")
 
-    monkeypatch.setattr(mod, "extract_book_text", _raise)
+    monkeypatch.setattr(mod, "extract_book_text_info", _raise)
     r = tc.get("/robin/estimate?source_type=book&source_id=empty")
     assert r.status_code == 422
 
