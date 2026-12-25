@@ -3,6 +3,10 @@
 """Label-dependent editing statistics from shots_annotated.json.
 
 Usage: python -I stats_edit.py <shots_annotated.json> <words.json> <out.json>
+                               [--doac-nate-speakers]
+Needs speakers.json {"0": guest name, "1": host name} next to words.json: the same names
+build_transcript.py wrote into shots_annotated.json. Without the file the script stops;
+--doac-nate-speakers uses the main sample's NATE / STEVEN instead.
 """
 
 import json
@@ -11,6 +15,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import episode_files  # noqa: E402
 
 PLAIN = {"STUDIO_PLAIN"}
 GRAPHIC = {"STUDIO_CAPTION", "STUDIO_OVERLAY", "SPLIT_GRAPHIC", "FULL_GRAPHIC", "FULL_BROLL"}
@@ -22,11 +29,11 @@ def pct(a, q):
 
 
 def main():
+    nate_speakers = episode_files.pop_flag(sys.argv, episode_files.SPEAKERS_FLAG)
+    # speaker names: speakers.json next to words.json; stops when the file is missing
+    names = episode_files.load_speakers(Path(sys.argv[2]).parent, nate_speakers)
     recs = json.load(open(sys.argv[1], encoding="utf-8"))
     words = json.load(open(sys.argv[2], encoding="utf-8"))
-    # speaker names (analysis/speakers.json next to words.json; default = the main sample)
-    sp = Path(sys.argv[2]).parent / "speakers.json"
-    names = json.load(open(sp)) if sp.exists() else {"0": "NATE", "1": "STEVEN"}
     guest, host = names["0"], names["1"]
     out = {}
     main_ = [r for r in recs if r["segment"] == "main"]

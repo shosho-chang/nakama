@@ -4,8 +4,16 @@
 Usage: python -I prep_review.py <video> <analysis_dir> <out_dir> <ids.json>
                                 [--batches 6] [--prefix rev]
 ids.json: list of shot ids to review.
-Creates out_dir/hires/s{id}_{a|b|c}.jpg (960px), out_dir/rows/shot{id:04d}.jpg (3x640 row),
-out_dir/{prefix}_batch{k}.json with shot meta + transcript.
+Creates out_dir/hires/s{id}_{a|b|c}.jpg (long side 960), out_dir/rows/shot{id:04d}.jpg (row of
+up to 3 tiles, long side 640), out_dir/{prefix}_batch{k}.json with shot meta + transcript.
+fps comes from the video (ffprobe), else analysis_dir/video_meta.json, else cuts.json; the a/b/c
+frames are the ones shot_frames.py picks, grabbed with a mid-frame seek so each hires image is
+exactly that frame.
+Speaker labels in the transcript: analysis_dir/speakers.json {"0": "NATE", "1": "STEVEN"}, the
+same file build_transcript.py / stats_edit.py read (keys = the spk ids in words.json). An optional
+analysis_dir/speaker_names.json overrides it when the review sheets need other labels, e.g.
+{"0": "NATE(guest)", "1": "STEVEN(host)"}. With neither file, or for an id the file does not
+list, the label is SPK0, SPK1, ...
 """
 
 import json
@@ -17,10 +25,32 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-NAMES = {0: "NATE(guest)", 1: "STEVEN(host)"}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import videometa  # noqa: E402
+
+HIRES_LONG, ROW_LONG = 960, 640
+NAMES_FILES = ("speaker_names.json", "speakers.json")  # first one found wins
 
 
-def grab(video, t, out):
+def load_names(analysis_dir):
+    """{spk id as str: label} from <analysis_dir>/speaker_names.json, else speakers.json; {} with
+    neither file.
+    """
+    for name in NAMES_FILES:
+        p = Path(analysis_dir) / name
+        if p.exists():
+            with open(p, encoding="utf-8") as f:
+                return {str(k): str(v) for k, v in json.load(f).items()}
+    return {}
+
+
+def speaker_label(names, spk):
+    """Label for diarization speaker `spk`: its name in the names file, else SPK<id>."""
+    return names.get(str(spk), f"SPK{spk}")
+
+
+def grab(video, ss, out, scale):
+    """One frame: the first one decoded after the seek point `ss` (see Rate.seek_s)."""
     if out.exists():
         return
     subprocess.run(
@@ -30,13 +60,13 @@ def grab(video, t, out):
             "-v",
             "error",
             "-ss",
-            f"{t:.3f}",
+            f"{ss:.5f}",
             "-i",
             video,
             "-frames:v",
             "1",
             "-vf",
-            "scale=960:-2",
+            scale,
             "-q:v",
             "3",
             str(out),
@@ -57,25 +87,29 @@ def main():
     ids = json.load(open(sys.argv[4]))
     nb = int(sys.argv[sys.argv.index("--batches") + 1]) if "--batches" in sys.argv else 6
     prefix = sys.argv[sys.argv.index("--prefix") + 1] if "--prefix" in sys.argv else "rev"
-    fps = 24.0
+    meta, src = videometa.load_meta(video=video, analysis_dir=d)
+    cuts_fps = json.load(open(d / "cuts.json"))["fps"] if (d / "cuts.json").exists() else None
+    rate = videometa.resolve_rate(meta, src, cuts_fps=cuts_fps)
+    # long side 960: "scale=960:-2" for landscape (what it always was), "-2:960" for portrait
+    portrait = bool(meta and meta["portrait"])
+    scale = f"scale=-2:{HIRES_LONG}" if portrait else f"scale={HIRES_LONG}:-2"
     shots = {s["id"]: s for s in json.load(open(d / "shots.json"))}
     words = json.load(open(d / "words.json", encoding="utf-8"))
+    names = load_names(d)
+    if not names:
+        print(f"no speakers.json in {d}: speakers are labelled SPK0, SPK1, ...", flush=True)
     (out / "hires").mkdir(parents=True, exist_ok=True)
     (out / "rows").mkdir(parents=True, exist_ok=True)
     jobs = []
     for i in ids:
         s = shots[i]
-        f0, f1 = s["f0"], s["f1"]
-        L = f1 - f0
-        pts = {"b": (f0 + L // 2) / fps}
-        if L >= 18:
-            pts["a"] = (f0 + 3) / fps
-            pts["c"] = (f1 - 4) / fps
+        frames = videometa.shot_keyframes(s["f0"], s["f1"], rate)
+        pts = {k: rate.t(f) for k, f in frames.items()}
         s["_pts"] = pts
-        for k, t in pts.items():
-            jobs.append((t, out / "hires" / f"s{i:04d}_{k}.jpg"))
+        for k, f in frames.items():
+            jobs.append((rate.seek_s(f), out / "hires" / f"s{i:04d}_{k}.jpg"))
     with ThreadPoolExecutor(8) as ex:
-        list(ex.map(lambda j: grab(video, *j), jobs))
+        list(ex.map(lambda j: grab(video, *j, scale), jobs))
     metas = []
     for i in ids:
         s = shots[i]
@@ -84,8 +118,9 @@ def main():
             if k not in s["_pts"]:
                 continue
             img = cv2.imread(str(out / "hires" / f"s{i:04d}_{k}.jpg"))
-            img = cv2.resize(img, (640, 360), interpolation=cv2.INTER_AREA)
-            bar = np.zeros((22, 640, 3), np.uint8)
+            size = videometa.fit_long_side(img.shape[1], img.shape[0], ROW_LONG)
+            img = cv2.resize(img, size, interpolation=cv2.INTER_AREA)
+            bar = np.zeros((22, size[0], 3), np.uint8)
             cv2.putText(
                 bar,
                 f"shot {i} frame {k} @ {fmt(s['_pts'][k])}",
@@ -107,7 +142,7 @@ def main():
             if w["e"] < s["start"] - 1.0 or w["s"] > s["end"] + 1.0:
                 continue
             inside = w["e"] > s["start"] and w["s"] < s["end"]
-            tag = NAMES[w["spk"]]
+            tag = speaker_label(names, w["spk"])
             key = (tag, inside)
             if cur and cur[0] == key:
                 cur[1].append(w["w"])
