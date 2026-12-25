@@ -384,7 +384,7 @@
       </div>
     </div>
     <div class="review-actions">
-      <output class="review-actions__status" id="review-status" aria-live="polite">{% if revision_job and revision_job.status in ['queued', 'registered', 'pending'] %}修改已送出，機器在改{% elif revision_job and revision_job.status == 'preview_ready' %}改好的版本可以看了{% elif revision_job and revision_job.status in ['needs_review', 'failed'] %}修改卡住了{% elif saved %}存好了{% endif %}</output>
+      <output class="review-actions__status" id="review-status" aria-live="polite">{% if revision_job and revision_job.status == 'registered' %}修改登記好了，等對話裡的 agent 接手{% elif revision_job and revision_job.status in ['queued', 'pending'] %}修改已送出，機器在改{% elif revision_job and revision_job.status == 'preview_ready' %}改好的版本可以看了{% elif revision_job and revision_job.status in ['needs_review', 'failed'] %}修改卡住了{% elif saved %}存好了{% endif %}</output>
       <button type="submit" class="review-button" data-submit-action="save_draft">送出修改</button>
       <button type="submit" class="review-button review-button--approve" id="approve-cut" data-submit-action="approve_cut">這支可以</button>
     </div>
