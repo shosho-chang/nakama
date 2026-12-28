@@ -323,13 +323,29 @@ class TestTouchPageTurn:
         而不是 goLeft()/goRight()，後兩者會照書的書寫方向換邊。"""
         wire = self._wire()
         tap_branch = wire[wire.index("// Edge tap") :]
-        assert "if (x < area.width * _EDGE_ZONE) view.next();" in tap_branch
-        assert "else if (x > area.width * (1 - _EDGE_ZONE)) view.prev();" in tap_branch
+        assert "x < area.width * _EDGE_ZONE ? 'next'" in tap_branch
+        assert "x > area.width * (1 - _EDGE_ZONE) ? 'prev' : null" in tap_branch
         assert "view.goLeft()" not in tap_branch
         assert "view.goRight()" not in tap_branch
         # 滑動的方向不變：往左滑帶出下一頁
         swipe_branch = wire[: wire.index("// Edge tap")]
         assert "if (dx < 0) view.goRight(); else view.goLeft();" in swipe_branch
+
+    def test_a_page_turning_tap_keeps_foliates_own_snap_out(self):
+        """修修 2026-12-28：點擊跨章之後翻不動。foliate 自己的 touchend 會在下一個畫格
+        snap()，在章節頭尾時它也去載相鄰的一章，跟我們的 next()/prev() 同時載就卡住。
+        所以 touchend 在捕獲階段聽，確定要翻頁時才 stopPropagation（其餘交還 foliate）。"""
+        wire = self._wire()
+        assert "}, { passive: true, capture: true });" in wire
+        tap_branch = wire[wire.index("// Edge tap") :]
+        stop = tap_branch.index("e.stopPropagation();")
+        # 只在確定翻頁之後才擋：遮罩、連結或標註、點中間都在它之前 return
+        assert tap_branch.index("_readerOverlayOpen() || tapGuard(e, t)") < stop
+        assert tap_branch.index("if (!turn) return;") < stop
+        assert stop < tap_branch.index("view[turn]();")
+        # 滑動不擋，照舊交給 foliate
+        swipe_branch = wire[: wire.index("// Edge tap")]
+        assert "stopPropagation" not in swipe_branch
 
     def test_tap_does_not_turn_the_page_under_an_overlay_or_on_a_highlight(self):
         wire = self._wire()
