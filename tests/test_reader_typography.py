@@ -318,6 +318,19 @@ class TestTouchPageTurn:
         """較寬的螢幕上邊緣區幾乎整個落在內文欄兩側的留白，那裡不屬於章節 iframe。"""
         assert "_wireTouchPageTurn(view, {" in self._js()
 
+    def test_left_edge_turns_forward_and_right_edge_turns_back(self):
+        """修修 2026-12-28：左右對調 —— 點左側是下一頁、點右側是上一頁。用 next()/prev()
+        而不是 goLeft()/goRight()，後兩者會照書的書寫方向換邊。"""
+        wire = self._wire()
+        tap_branch = wire[wire.index("// Edge tap") :]
+        assert "if (x < area.width * _EDGE_ZONE) view.next();" in tap_branch
+        assert "else if (x > area.width * (1 - _EDGE_ZONE)) view.prev();" in tap_branch
+        assert "view.goLeft()" not in tap_branch
+        assert "view.goRight()" not in tap_branch
+        # 滑動的方向不變：往左滑帶出下一頁
+        swipe_branch = wire[: wire.index("// Edge tap")]
+        assert "if (dx < 0) view.goRight(); else view.goLeft();" in swipe_branch
+
     def test_tap_does_not_turn_the_page_under_an_overlay_or_on_a_highlight(self):
         wire = self._wire()
         tap_branch = wire[wire.index("// Edge tap") :]
