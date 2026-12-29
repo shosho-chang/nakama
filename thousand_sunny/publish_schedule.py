@@ -31,6 +31,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from shared import ig_stories
 from shared.export_paths import FULL_CUT_ID
 from shared.log import get_logger
 from thousand_sunny import episode_deliverables as ed
@@ -51,6 +52,7 @@ _GROUP = {
     "YouTube Shorts": "YT Shorts",
     "IG Reels": "IG",
     "IG 輪播": "IG",
+    "IG 限動": "IG",
     "FB Reels": "FB",
     "FB 相簿": "FB",
     "FB 粉專": "FB",
@@ -374,6 +376,9 @@ def _posts_of(ep: str, episode_dir: Path, items: list[ed.Deliverable]) -> list[d
     longs = [d for d in items if d.key.startswith("long:")]
     shorts = [d for d in items if d.key.startswith("short:")]
     for d in items:
+        # 限動圖還沒做、或他說不發的，不是會發出去的一則
+        if d.key == "stories" or (d.key.startswith("story:") and d.who == ed.IDLE):
+            continue
         base = _base(ep, d)
         if d.key in ("long-pick", "short-pick"):
             long = d.key == "long-pick"
@@ -468,7 +473,7 @@ Moment = tuple[Optional[datetime], Optional[str], Optional[Edit]]
 
 
 def social_times(episode_dir: Path, now: datetime) -> dict[str, Moment]:
-    """FB 貼文、IG 圖卡已經排定、正在發或發出去的時間；還沒排的不在裡面（看預定時間）。
+    """FB 貼文、IG 圖卡、IG 限動已經排定、正在發或發出去的時間；還沒排的不在裡面（看預定時間）。
 
     跟它們自己的發布頁讀同一份紀錄，所以在哪一頁改，另一頁都一樣。
     """
@@ -482,6 +487,12 @@ def social_times(episode_dir: Path, now: datetime) -> dict[str, Moment]:
         movable = job["status"] == fbp.SCHEDULED and at > now
         edit = Edit("fb-post", "fb-post") if movable else None
         out["fb-post"] = (at.astimezone(TAIPEI), "scheduled", edit)
+    for kind, (when, posted) in ig_stories.handed_over(episode_dir).items():
+        out[ig_stories.piece(kind)] = (
+            when.astimezone(TAIPEI),
+            "published" if posted else "scheduled",
+            None,
+        )
     package = episode_dir / "ig-carousel"
     if not (package / "publish_jobs").is_dir():
         return out

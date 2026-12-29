@@ -20,6 +20,9 @@ IG 圖卡                  ``transcript_prose.md`` → ``ig-carousel/editorial/*
 FB 宣傳貼文              ``transcript_prose.md`` → ``social_brief.md`` → ``repurpose/fb.md`` →
                          發布標記（審核頁 ``/bridge/social-post/<集數>`` 的「發到粉專」發完自動
                          標記並記下網址，進度在 ``fb_post_publish``；自己手貼的手動標記）
+IG 限時動態              ``ig-stories/*.png`` → 連結（完整節目的影片編號、
+                         ``ig-stories/stories.v1.json``）→ 時間（``publish_plans`` 的
+                         ``story:*``）→ 排進 Meta 後台與發出去的紀錄（同一個 json）
 ======================  =====================================================================
 
 讀不到的東西就照實說讀不到，不猜。集數資料夾在桌機的 G 槽（``PODCAST_EPISODES_ROOT``），
@@ -38,6 +41,7 @@ from typing import Any, Callable, Optional
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
+from shared import ig_stories
 from shared.export_paths import FULL_CUT_ID, export_audio_path, is_exported
 from shared.log import get_logger
 from thousand_sunny import publish_time
@@ -104,7 +108,7 @@ class Target:
 @dataclass(frozen=True)
 class Deliverable:
     key: str
-    group: str  # 完整節目 | 精華 | 社群
+    group: str  # 完整節目 | 精華 | 社群 | 限時動態
     shape: str  # r169 | r916 | r11 —— 縮圖框的比例就是格式
     icon: str  # play | mic | cards | text
     fmt: str
@@ -123,6 +127,9 @@ class Deliverable:
     export: bool = False  # 列上給「用 Resolve 輸出完整版」按鈕（按了先確認）
     check: Optional[str] = None  # cut_id：列上給「現在確認」——去 YouTube 問公開了沒
     start: Optional[str] = None  # IG 圖卡：列上給「開始做圖卡／再試一次」這顆按鈕的字
+    make: Optional[str] = None  # IG 限動：列上給「做限動圖／再試一次」這顆按鈕的字
+    sticker: str = ""  # IG 限動：連結貼紙的字，疊在縮圖上
+    sticker_at: tuple[float, float] = (0, 0)  # 貼紙左緣中點，畫面寬高的百分比
 
     @property
     def who_label(self) -> str:
@@ -1076,6 +1083,113 @@ def _fb_post(ctx: "_Ctx") -> Deliverable:
     return fb_post(ctx.dir, ctx.marks)
 
 
+# ── IG 限時動態（修修 2026-12-29） ──────────────────────────────────────────
+
+_STORY_STAGES = ("圖", "連結", "時間", "排程", "發布")
+_STORY_AT = {
+    ig_stories.NO_LINK: 1,
+    ig_stories.NO_TIME: 2,
+    ig_stories.READY: 3,
+    ig_stories.MISSED: 3,
+    ig_stories.CANCEL: 3,
+    ig_stories.IN_META: 4,
+    ig_stories.CHECK: 4,
+    ig_stories.POSTED: 5,
+}
+
+
+def _story_step(story: ig_stories.Story) -> tuple[str, str]:
+    """（誰、下一步）。"""
+    if story.state == ig_stories.NO_LINK:
+        return WAIT, "等完整節目上傳" if story.kind.platform == "youtube" else "等節目上架"
+    if story.state == ig_stories.READY:  # 還沒有自動化：不寫「我在做」
+        return WAIT, "等改 Meta 的時間" if story.moved else "等排進 Meta"
+    if story.state == ig_stories.IN_META:
+        return WAIT, f"{_stamp(story.meta_at.astimezone(TAIPEI))} 發布"
+    return {
+        ig_stories.NO_TIME: (YOU, "選時間"),
+        ig_stories.MISSED: (STUCK, "過了時間沒排進去"),
+        ig_stories.CANCEL: (WAIT, "等從 Meta 取消"),
+        ig_stories.CHECK: (WAIT, "等確認有沒有發出去"),
+        ig_stories.POSTED: (DONE, ""),
+        ig_stories.SKIPPED: (IDLE, "不發"),
+    }.get(story.state, (IDLE, ""))
+
+
+def ig_story_rows(
+    episode_dir: Path, times: dict[str, datetime], video_id: Optional[str], now: datetime
+) -> list[Deliverable]:
+    """圖還沒做（或正在做）：一列。做好之後：四張各一格，圖就是縮圖。"""
+    from thousand_sunny import ig_stories_make
+
+    base = f"/bridge/ig-stories/{_ep(episode_dir.name)}"
+    stories = ig_stories.stories(episode_dir, times=times, video_id=video_id, now=now)
+    step = ig_stories_make.running(episode_dir)
+    if step or any(s.image is None for s in stories):
+        error = "" if step else ig_stories_make.failure(episode_dir)
+        try:
+            ig_stories.source(episode_dir)
+            make, note = "再試一次" if error else "做限動圖", error
+        except ig_stories.NotReady as reason:
+            make, note = None, str(reason)
+        if step:
+            make, note = None, ""
+        return [
+            Deliverable(
+                key="stories",
+                group="限時動態",
+                shape="r916",
+                icon="cards",
+                fmt="IG 限時動態",
+                title="節目・YouTube・Spotify・Apple Podcasts",
+                stages=_STORY_STAGES,
+                at=0,
+                who=ME if step else STUCK if error and make else IDLE,
+                action=f"做圖中 · {step}" if step else "",
+                note=note,
+                make=make,
+                href=base if step else None,
+            )
+        ]
+    out = []
+    for story in stories:
+        who, action = _story_step(story)
+        out.append(
+            Deliverable(
+                key=ig_stories.piece(story.kind.key),
+                group="限時動態",
+                shape="r916",
+                icon="cards",
+                fmt="IG 限時動態",
+                title=f"限動 · {story.kind.label}",
+                stages=_STORY_STAGES,
+                at=_STORY_AT.get(story.state, 0),
+                who=who,
+                action=action,
+                href=f"{base}#{story.kind.key}",
+                targets=(Target("IG 限動", action or "已發布", who),),
+                thumb_url=f"{base}/{story.kind.key}.png?small=1",
+                sticker=story.sticker,
+                sticker_at=story.kind.at,
+            )
+        )
+    return out
+
+
+def story_times(episode: str) -> dict[str, datetime]:
+    """這一集各張限動選的時間（UTC）：kind → 時間。"""
+    from shared.publish_plan import get_plans
+
+    plans = get_plans(episode)
+    pieces = {ig_stories.piece(k.key): k.key for k in ig_stories.KINDS}
+    return {pieces[p]: at for (_ep_name, p), at in plans.items() if p in pieces}
+
+
+def _ig_stories(ctx: "_Ctx") -> list[Deliverable]:
+    target = _youtube_target(ctx.release(ctx.episode, FULL_CUT_ID)) or {}
+    return ig_story_rows(ctx.dir, ctx.story_times(ctx.episode), target.get("video_id"), ctx.now)
+
+
 # ── 組起來 ───────────────────────────────────────────────────────────────────
 
 
@@ -1089,6 +1203,7 @@ class _Ctx:
     release: Callable[[str, str], Optional[dict]]
     anchor: Callable[[str, str], Optional[datetime]]
     finished_lookup: Callable[[Path], dict[str, dict[str, str]]] = lambda _dir: {}
+    story_times: Callable[[str], dict[str, datetime]] = lambda _episode: {}
     _finished: Optional[dict[str, dict[str, str]]] = None
 
     def finished(self) -> dict[str, dict[str, str]]:
@@ -1184,6 +1299,7 @@ def collect(
     release_lookup: Optional[Callable[[str, str], Optional[dict]]] = None,
     anchor_lookup: Optional[Callable[[str, str], Optional[datetime]]] = None,
     finished_lookup: Optional[Callable[[Path], dict[str, dict[str, str]]]] = None,
+    story_lookup: Optional[Callable[[str], dict[str, datetime]]] = None,
 ) -> EpisodeDeliverables:
     """一集的全部產出。``*_lookup`` 讓測試不用真的 DB；正式呼叫時全部留空。"""
     episode_dir = Path(episode_dir)
@@ -1196,14 +1312,16 @@ def collect(
         release=release_lookup or _default_release,
         anchor=anchor_lookup or _default_anchor,
         finished_lookup=finished_lookup or _default_finished,
+        story_times=story_lookup or story_times,
     )
-    groups: dict[str, list[Deliverable]] = {"完整節目": [], "精華": [], "社群": []}
+    groups: dict[str, list[Deliverable]] = {"完整節目": [], "精華": [], "社群": [], "限時動態": []}
     for build in (_full_youtube, _podcast_audio):
         groups["完整節目"].append(build(ctx))
     groups["精華"].extend(_highlights(ctx))
     # FB 貼文在上：IG 圖卡是從定稿的貼文做的（修修 2026-12-22）
     for build in (_fb_post, _carousel):
         groups["社群"].append(build(ctx))
+    groups["限時動態"].extend(_ig_stories(ctx))
     items = [d for g in groups.values() for d in g]
     return EpisodeDeliverables(
         episode=ctx.episode,

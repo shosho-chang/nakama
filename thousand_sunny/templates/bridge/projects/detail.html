@@ -114,6 +114,11 @@
             <button class="sho-btn sho-btn--ghost" type="submit">現在確認</button>
           </form>
         {% endif %}
+        {% if d.make and episode %}
+          <form class="pjd-dl-mark" method="post" action="/bridge/ig-stories/{{ episode | urlencode }}/make" data-busy="做圖中…">
+            <button class="sho-btn{{ ' sho-btn--ghost' if d.who == 'stuck' }}" type="submit">{{ d.make }}</button>
+          </form>
+        {% endif %}
         {% if d.start and episode %}
           {#-- IG 圖卡：貼文定稿了但圖卡還沒開工，或上次沒做成。按了在背景叫 Claude 做 --#}
           <form class="pjd-dl-mark" method="post" action="/bridge/social-post/{{ episode | urlencode }}/ig-cards">
@@ -123,6 +128,17 @@
         {% endif %}
       </span>
     </div>
+  {% endmacro %}
+
+  {#-- 限時動態（修修 2026-12-29）：做好之後四張圖排成一排，圖本身就是內容，不走一列一列的版面。
+       data-who 跟 .pjd-dl-row 一樣，給上面的狀態篩選用。 --#}
+  {% import "_ig_story_sticker.html" as stk %}
+  {% macro story_tile(d) %}
+    <a class="pjd-dl-row pjd-story" id="dl-{{ d.key }}" data-who="{{ d.who }}" href="{{ d.href }}">
+      <span class="pjd-story-pic"><img src="{{ d.thumb_url }}" alt="" loading="lazy" width="270" height="480">{{ stk.sticker(d.sticker, d.sticker_at) }}</span>
+      <span class="pjd-story-t">{{ d.title.split(' · ')[-1] }}</span>
+      <span class="pjd-story-s pjd-tone--{{ d.who }}">{{ d.action or d.who_label }}</span>
+    </a>
   {% endmacro %}
 
   {#-- 工作台（2026-12-21 新版）：podcast 專案頁最上面就是這一集要做的事，照順序一列一樣；
@@ -159,7 +175,9 @@
           <div class="pjd-dl-grp">
             <p class="pjd-dl-gh">{{ g.name }}</p>
             {% if g.name == '社群' and comment_dm %}{{ cdm.block(comment_dm, wide=true) }}{% endif %}
-            {% for d in g.items %}{{ dl_row(d) }}{% endfor %}
+            {% if g.name == '限時動態' and g.items[0].thumb_url %}
+              <div class="pjd-stories">{% for d in g.items %}{{ story_tile(d) }}{% endfor %}</div>
+            {% else %}{% for d in g.items %}{{ dl_row(d) }}{% endfor %}{% endif %}
           </div>
         {% endfor %}
         <p class="pjd-dl-empty" data-dl-empty hidden>沒有這個狀態的產出。</p>
@@ -410,6 +428,15 @@
   document.querySelectorAll('form[data-confirm]').forEach(function (f) {
     f.addEventListener('submit', function (e) {
       if (!window.confirm(f.getAttribute('data-confirm'))) e.preventDefault();
+    });
+  });
+
+  // 按了就換字、不能再按一次（做圖在背景跑，進度在限動頁）
+  document.querySelectorAll('form[data-busy]').forEach(function (f) {
+    f.addEventListener('submit', function () {
+      var b = f.querySelector('button');
+      b.textContent = f.dataset.busy;
+      setTimeout(function () { b.disabled = true; }, 0);
     });
   });
 

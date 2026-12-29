@@ -1,0 +1,47 @@
+/* ══ IG 限時動態頁（修修 2026-12-29）═══════════════════════════════════════════
+   四張圖並排；窄的時候圖在左、欄位在右，一張一列。髮絲線分隔、不包卡片。 */
+body.sho .igs-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+body.sho .igs-acts form { margin: 0; }
+body.sho .igs-saved { font-size: 13px; font-weight: 700; color: var(--sho-success); }
+body.sho .igs-step { font-size: 14px; font-weight: 600; color: var(--sho-text-2); }
+body.sho .igs-none, body.sho .igs-old { margin: 18px 0 0; font-size: 14.5px; line-height: 1.7; color: var(--sho-text-2); }
+body.sho .igs-old { color: var(--sho-warning); }
+
+body.sho .igs-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 28px; margin: 22px 0 0; }
+body.sho .igs-one { margin: 0; padding: 0; border: 0; min-width: 0; scroll-margin-top: 16px; }
+body.sho .igs-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+body.sho .igs-pic { position: relative; display: block; border: 1px solid var(--sho-line); }
+body.sho .igs-pic img { display: block; width: 100%; height: auto; }
+body.sho .igs-pic:focus-visible { outline: none; box-shadow: var(--sho-focus); }
+
+body.sho .igs-f { display: flex; flex-direction: column; min-width: 0; padding-top: 12px; }
+body.sho .igs-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0; }
+body.sho .igs-h b { font-size: 16px; color: var(--sho-ink); }
+body.sho .igs-h span { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+body.sho .igs-l { margin: 14px 0 5px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: var(--sho-muted); }
+body.sho .igs-f .sho-input { box-sizing: border-box; width: 100%; min-width: 0; font-size: 14.5px; }
+body.sho .igs-f .sho-input[readonly] { color: var(--sho-text-2); }
+body.sho .igs-at { font-variant-numeric: tabular-nums; }
+body.sho .igs-link { align-self: flex-start; font-size: 14.5px; line-height: 1.6; }
+body.sho .igs-link--no { color: var(--sho-muted); }
+body.sho .igs-skip { display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; margin-top: 14px; font-size: 14px; color: var(--sho-text); cursor: pointer; }
+body.sho .igs-skip input { width: 16px; height: 16px; margin: 0; accent-color: var(--sho-accent); }
+
+body.sho .igs-one.is-off .igs-pic { opacity: 0.35; }
+body.sho .igs-one.is-off .igs-f > :not(.igs-h):not(.igs-skip) { opacity: 0.45; }
+body.sho .igs-one:disabled .igs-skip { display: none; }
+
+@media (max-width: 900px) {
+  body.sho .igs .pjd-head { flex-wrap: wrap; }
+  body.sho .igs-acts { justify-content: flex-start; }
+  body.sho .igs-row { grid-template-columns: minmax(0, 1fr); }
+  body.sho .igs-one { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: 0 18px; padding: 18px 0; border-top: 1px solid var(--sho-line); }
+  body.sho .igs-one:last-child { border-bottom: 1px solid var(--sho-line); }
+  body.sho .igs-pic { align-self: start; }
+  body.sho .igs-f { padding-top: 0; }
+}
+@media (max-width: 480px) {
+  body.sho .igs-one { grid-template-columns: minmax(0, 34%) minmax(0, 1fr); gap: 0 14px; }
+  body.sho .igs-at { padding-inline: 8px; }
+}
