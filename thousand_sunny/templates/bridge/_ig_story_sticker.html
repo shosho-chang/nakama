@@ -1,0 +1,4 @@
+{#-- IG 連結貼紙的示意，照實際會放的位置疊在限動圖上（at 是左緣中點，畫面寬高的百分比） --#}
+{%- macro sticker(text, at) -%}
+<span class="igs-stk" style="left:{{ at[0] }}%;top:{{ at[1] }}%"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><b data-stk>{{ text }}</b></span>
+{%- endmacro %}
