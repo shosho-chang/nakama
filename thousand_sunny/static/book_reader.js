@@ -2062,6 +2062,16 @@ const handleNavKey = handleReaderKey;
 //
 // 水平滑動的補強仍只在手機啟用：分頁模式下 foliate 自己會處理滑動，>768px 一直是
 // 靠它（實測可翻頁），這裡不改它的行為。
+//
+// 修修 2026-12-28：點擊跨章之後翻不動。foliate 自己也在同一個 document（留白則在
+// paginator 元素）上聽 touchend，每次都在下一個畫格呼叫 renderer.snap()，把頁面對齊
+// 到最近的一頁；對齊到章節頭尾時它會自己去載相鄰的一章
+// （vendor/foliate-js/paginator.js 的 snap 與 #onTouchEnd）。點擊翻頁時我們的
+// next()/prev() 也在跨章，兩邊同時載同一章之後 renderer 就卡住：點擊、滑動、連
+// 鍵盤翻頁都不再有反應（模擬環境實測，main 上一樣；把 snap 換成空函式、或用鍵盤跨章
+// 都不會卡）。所以 touchend 改在捕獲階段聽，確定這一下要翻頁時 stopPropagation，
+// foliate 的 touchend 就不會跑。只擋「我們翻頁的那一下」：點中間、點連結或標註、
+// 選字、滑動都照舊交給 foliate。
 const _TAP_MAX_MOVE = 10;     // px — beyond this a touch is a drag/scroll, not a tap
 const _TAP_MAX_MS = 300;      // ms — longer is a press (selection), not a tap
 const _SWIPE_MIN_X = 45;      // px — minimum horizontal travel to count as a swipe
@@ -2127,10 +2137,15 @@ function _wireTouchPageTurn(target, { toViewportX, isSelecting, tapGuard, swipe 
       const area = view.getBoundingClientRect();
       if (!area.width) return;
       const x = toViewportX(t) - area.left;      // 閱讀區內的 x
-      if (x < area.width * _EDGE_ZONE) view.next();                // 左側 → 下一頁
-      else if (x > area.width * (1 - _EDGE_ZONE)) view.prev();     // 右側 → 上一頁
+      const turn = x < area.width * _EDGE_ZONE ? 'next'               // 左側 → 下一頁
+        : x > area.width * (1 - _EDGE_ZONE) ? 'prev' : null;          // 右側 → 上一頁
+      if (!turn) return;
+      // 不讓 foliate 自己的 touchend 再對齊一次（見上方說明）。pointerup 照常送達，
+      // 選字那邊的 pointerDown 旗標仍會重設。
+      e.stopPropagation();
+      view[turn]();
     }
-  }, { passive: true });
+  }, { passive: true, capture: true });
 }
 
 function attachTouchPageTurn(doc) {
