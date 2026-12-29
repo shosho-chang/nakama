@@ -150,6 +150,39 @@ class TestOwnPhotos:
         assert (episode / "合照.jpg").read_bytes() == data
 
 
+class TestGuestPhotos:
+    """來賓的照片：圖下面寫「來賓」和配的是哪個重點（洪元建那集，修修 2026-12-25）。"""
+
+    def _notes(self, episode: Path, payload) -> None:
+        _put(episode / spi.NOTES_PATH, json.dumps(payload).encode())
+
+    def test_note_says_whose_photo_and_which_point(self, episode):
+        _put(episode / spi.IMAGES_DIR / "來賓-2-自費做的公仔.jpg", _image_bytes(), mtime=1000)
+        _put(episode / spi.IMAGES_DIR / "合照.jpg", _image_bytes(), mtime=2000)
+        _put(episode / "來賓寄來的.jpg", _image_bytes())
+        self._notes(
+            episode,
+            {
+                "來賓-2-自費做的公仔.jpg": {"label": "來賓", "note": "重點 2：自費開模做的公仔"},
+                "來賓寄來的.jpg": {"label": "來賓", "note": "重點 4：工作桌"},
+            },
+        )
+        g = spi.gallery(episode)
+        assert [(i.id, i.label, i.meta) for i in g.images if i.kind == "photo"] == [
+            ("photo:來賓寄來的.jpg", "來賓", "重點 4：工作桌"),
+            ("file:來賓-2-自費做的公仔.jpg", "來賓", "重點 2：自費開模做的公仔"),
+            ("file:合照.jpg", "合照", "合照.jpg"),
+        ]
+        assert _ids(g, True) == [spi.PODCAST_ID] and g.unsupported == ()
+
+    @pytest.mark.parametrize("raw", [b"{broken", b"[]", b'{"a.jpg": "x"}', b'{"a.jpg": {}}'])
+    def test_bad_notes_still_show_the_photo(self, episode, raw):
+        _put(episode / spi.IMAGES_DIR / "a.jpg", _image_bytes())
+        _put(episode / spi.NOTES_PATH, raw)
+        (photo,) = [i for i in spi.gallery(episode).images if i.kind == "photo"]
+        assert (photo.label, photo.meta) == ("合照", "a.jpg")
+
+
 def _frame(episode: Path, role: str, emotion: str) -> dict:
     """封面那條線留下的一筆表情格：去背前的整張畫面在 packaging/_work/frames/ 底下。"""
     rel = f"packaging/_work/frames/{role}_w01/{emotion}.png"

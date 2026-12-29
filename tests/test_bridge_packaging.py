@@ -4457,3 +4457,72 @@ def test_push_before_upload_is_refused(client, monkeypatch):
         follow_redirects=False,
     )
     assert r.status_code == 409
+
+
+# ---------------------------------------------------------------------------
+# 選中的封面看得出來、存完接得到發布頁（修修 2026-12-24，20261222 洪元建）
+# ---------------------------------------------------------------------------
+
+_NEXT_HREF = 'href="/bridge/publish/20260723%20%E8%AC%9D%E4%BC%AF%E8%AE%93/punch-L1"'
+
+
+def test_composing_a_cover_selects_that_cover(client, vault_with_cutouts):
+    """組完封面 3 回來，選的就是封面 3——不然按下去送出的是封面 1。"""
+    r = _compose(client, package_rank="3")
+    body = client.get(r.headers["location"].split("#")[0]).text
+    assert _checked_radios(body, "primary_package") == ["3"]
+
+
+def test_composing_another_cover_after_approval_says_it_is_not_saved(
+    client, vault_with_cutouts, monkeypatch
+):
+    _release_with_description("x")
+    _choose(client, monkeypatch, "1", "1")
+    r = _compose(client, package_rank="3")
+    body = client.get(r.headers["location"].split("#")[0]).text
+    assert _checked_radios(body, "primary_package") == ["3"]
+    assert _decided_status(body) == "改了，還沒存"
+    assert re.search(r'<a class="sho-btn pkg-next"[^>]* hidden>', body)
+    # 沒帶組封面的參數重開，還是核准過的那張
+    again = client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1").text
+    assert _checked_radios(again, "primary_package") == ["1"]
+
+
+def test_an_unknown_package_rank_falls_back_to_the_first_cover(client):
+    body = client.get("/bridge/packaging/20260723-xieboran?package_rank=9").text
+    assert _checked_radios(body, "primary_package") == ["1"]
+
+
+def test_saved_choice_links_to_the_publish_page(client, monkeypatch):
+    _release_with_description("x")
+    before = client.get("/bridge/packaging/20260723-xieboran").text
+    assert "前往發布 →" not in before  # 還沒選好
+    _choose(client, monkeypatch, "2", "3")
+    body = client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1&saved=1").text
+    link = re.search(r'<a class="sho-btn pkg-next"[^>]*>', body).group(0)
+    assert _NEXT_HREF in link and "hidden" not in link
+    assert "data-just-saved" in body
+
+
+def test_no_publish_link_before_the_export_exists(client, monkeypatch):
+    """成品還沒輸出就沒有發布頁，不給一顆會 404 的按鈕。"""
+    _choose(client, monkeypatch, "2", "3")
+    body = client.get("/bridge/packaging/20260723-xieboran?cut=punch-L1&saved=1").text
+    assert _decided_status(body) == "存好了"
+    assert "前往發布 →" not in body
+
+
+def test_short_cut_links_to_its_publish_page(client, monkeypatch):
+    from shared.release_store import ensure_target, register_release, update_target
+
+    _stub_publish_prep(monkeypatch)
+    target_id = ensure_target(register_release(_DESC_EP, "punch-S1", "short", "s.mp4"))
+    update_target(target_id, description="已經寫好")  # 不讓它去寫描述草稿
+    r = client.post(
+        "/bridge/packaging/20260723-xieboran/approve",
+        data={"cut_id": "punch-S1", "primary_package": "1", "title_rank": "1"},
+        follow_redirects=False,
+    )
+    body = client.get(r.headers["location"]).text
+    assert _decided_status(body) == "存好了"
+    assert re.search(r'<a class="sho-btn pkg-next" href="[^"]*/punch-S1">前往發布 →</a>', body)

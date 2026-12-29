@@ -499,7 +499,7 @@
 
     <p class="codex-note">
       <span class="sho-tag sho-tag--accent">非船員</span>
-      <strong>Codex / GPT-5 · Gemini</strong> — 不是船員，是 multi-model panel review 用的外部 LLM（ADR-026 / ADR-029）。重大決策（ADR 草案、架構提案、大型 refactor）由 Claude 起草 → Codex push-back 稽核 → Gemini 不同推理鏈稽核 → 整合矩陣 → 修修 sign-off。價值在 disagreement，不在 unanimity。
+      <strong>審查 subagent</strong> — 不是船員。重大決策（ADR 草案、架構提案、大型 refactor）由當下的 agent 起草 → 派三個各有分工、看不到起草過程的 subagent 審查 → 整合矩陣 → 修修 sign-off（2026-08-22 起，不再用 Codex／Gemini 外部 CLI）。價值在 disagreement，不在 unanimity。
     </p>
 
     <!-- data sources -->

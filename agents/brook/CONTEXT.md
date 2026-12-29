@@ -88,7 +88,7 @@ _Avoid_: Per-card radio decision、blank-as-approval、free-floating comment
 _Avoid_: Provider-specific task、implicit executor、direct JSON mutation
 
 **Carousel Correction Executor**:
-實際承接整輪 E2E 修訂的當前 Codex 或 Claude Code agent；它 claim job、回報 progress、產生新 revision，並把 IG Audience、Evidence 分派給兩個獨立 subagents。
+實際承接整輪 E2E 修訂的當下 agent（正在執行該 episode 對話的那一個）；它 claim job、回報 progress、產生新 revision，並把 IG Audience、Evidence 分派給兩個獨立 subagents。
 _Avoid_: External LLM API、hidden provider、reviewer-as-executor
 
 **Podcast Carousel Flow**:
@@ -142,7 +142,7 @@ _Avoid_: Second authoring source、mutable latest template、untracked template 
 - 每頁 feedback 非空即為 **Carousel Correction Feedback**；空白只表示該頁無修改要求。Review Gate 不使用 per-card `approved`／`needs_changes` radio。
 - 送出任何非空 feedback 時，只把非空項目寫入一個 revision-bound **Carousel Correction Job**；這個動作不核准 carousel。
 - 所有 feedback 欄位皆空時才能執行整份 Approve。Approve 只記錄目前 revision 的人類核准，不修改 artifact、不建立 correction job，也不發布。
-- **Carousel Correction Job** 是 agent-neutral contract；目前 E2E agent 以 `codex` 或 `claude_code` claim，並以 claim token 回報單調 progress 與完成後的新 revision。若沒有 executor 在線，job 保持 `queued`。
+- **Carousel Correction Job** 是 agent-neutral contract；當下的 agent 以 `host_agent` claim，並以 claim token 回報單調 progress 與完成後的新 revision。若沒有 executor 在線，job 保持 `queued`。
 - **Carousel Correction Executor** 不得呼叫外部 LLM API 或隱性 provider；同一輪三個 panel lens 仍由互不知情的 subagents 執行，E2E agent 負責 evidence 查證、修訂、render 與逐頁視覺 QA。
 - Feedback 綁定 source revision、manifest hash、page identity 與 artifact hash；來源已漂移時不得 claim 或套用。局部 feedback 可以只修改受影響頁面，但若牽涉 Hook、順序或 **Episode Highlight Arc**，必須同步修訂所有受影響頁並重新跑 panel。
 - 修改 Display Copy 或圖片後必須建立更新的 revision；correction job 只有在新 revision 完成 panel、render 與逐頁 QA 後才能標記 `completed`。

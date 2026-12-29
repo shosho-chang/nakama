@@ -120,25 +120,6 @@ def _projection(
     }
 
 
-def _audited_broll_item(**overrides):
-    projection = _projection()
-    row = {
-        "kind": "video",
-        "slug": "visual-001-s01",
-        "t0": 1.0,
-        "t1": 2.0,
-        "src_in": 0.25,
-        "source_range": projection["source_range"],
-        "media_path": projection["media"]["path"],
-        "on_screen_text": None,
-        "provenance": projection["provenance"],
-        "render_spec": None,
-        "visual_materialization": projection,
-    }
-    row.update(overrides)
-    return row
-
-
 def _allow_authoritative_visual_gate(monkeypatch, broll):
     monkeypatch.setattr(
         broll,
@@ -269,183 +250,48 @@ def test_apply_rejects_stale_winner_before_connecting_to_resolve(tmp_path, monke
         broll.apply(tmp_path, "value-L01")
 
 
-def test_validate_plan_rejects_three_licensed_videos_without_visual_pipeline_receipts(
-    tmp_path, monkeypatch
-):
+def test_validate_plan_without_shortform_context_fails_closed(tmp_path, monkeypatch):
+    """三支有授權的 Stock Video 也過不了：沒有 shortform context＝已移除的 ADR-065 鏈。"""
     import run_short_broll as broll
+
+    from agents.brook.script_video.highlight_broll import LEGACY_RECEIPT_CHAIN_REMOVED
 
     master, identity = _master_selection(tmp_path)
     _write_broll_inputs(tmp_path, identity)
     monkeypatch.setattr(broll, "_open_editorial_master", lambda _episode: master)
 
-    with pytest.raises(SystemExit, match="Director|DP|Semantic Audit|visual pipeline"):
+    with pytest.raises(SystemExit) as raised:
         broll.validate_plan(tmp_path, "value-L01")
+    assert str(raised.value) == f"Stock Video production gate 失敗：{LEGACY_RECEIPT_CHAIN_REMOVED}"
 
 
-def test_broll_recipe_rejects_audited_timeline_range_drift():
-    from agents.brook.script_video.highlight_broll import (
-        BrollContractError,
-        broll_item_projection,
-    )
-
-    with pytest.raises(BrollContractError, match="t1.*audited DP"):
-        broll_item_projection(_audited_broll_item(t1=2.1), 0)
-
-
-def test_broll_recipe_rejects_dp_selected_media_drift():
-    from agents.brook.script_video.highlight_broll import (
-        BrollContractError,
-        broll_item_projection,
-    )
-
-    with pytest.raises(BrollContractError, match="media_path.*selected media"):
-        broll_item_projection(_audited_broll_item(media_path="assets/broll/other.mp4"), 0)
-
-
-def test_broll_recipe_rejects_source_trim_drift():
-    from agents.brook.script_video.highlight_broll import (
-        BrollContractError,
-        broll_item_projection,
-    )
-
-    with pytest.raises(BrollContractError, match="src_in.*audited DP"):
-        broll_item_projection(_audited_broll_item(src_in=0.5), 0)
-
-
-def test_valid_audited_broll_and_title_recipes_pass_read_only_gates(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", [[], ["--validate-only"], ["--stills", "stills"]])
+def test_retired_long_cli_modes_exit_before_touching_the_episode(tmp_path, monkeypatch, mode):
+    """不帶 shortform context 的 CLI 模式＝ADR-065 長片路線：直接報錯並指向新流程。"""
     import run_short_broll as broll
     import run_short_titles as titles
 
-    master, identity = _master_selection(tmp_path)
-    _write_broll_inputs(tmp_path, identity)
-    plan_path = tmp_path / "highlights/tighten/value-L01_broll.json"
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    projections = []
-    for index, item in enumerate(plan["items"]):
-        span = float(item["t1"]) - float(item["t0"])
-        projection = _projection(materialization_id=f"visual-{index:03d}-s01")
-        projection.update(
-            {
-                "event_id": f"visual-{index:03d}",
-                "t0": item["t0"],
-                "t1": item["t1"],
-                "source_range": {"start_sec": 0.0, "end_sec": span},
-                "media": {
-                    "path": f"assets/broll/{item['slug']}.mp4",
-                    "bytes": (tmp_path / "assets/broll" / f"{item['slug']}.mp4").stat().st_size,
-                    "sha256": hashlib.sha256(
-                        (tmp_path / "assets/broll" / f"{item['slug']}.mp4").read_bytes()
-                    ).hexdigest(),
-                },
-            }
-        )
-        item.update(
-            {
-                "src_in": 0.0,
-                "source_range": projection["source_range"],
-                "media_path": projection["media"]["path"],
-                "on_screen_text": None,
-                "provenance": projection["provenance"],
-                "render_spec": None,
-                "visual_materialization": projection,
-            }
-        )
-        projections.append(projection)
-    plan_path.write_text(json.dumps(plan), encoding="utf-8")
-    title_media = tmp_path / "highlights/visual-pipeline/previews/hero.mov"
-    title_media.parent.mkdir(parents=True)
-    title_media.write_bytes(b"audited-hero")
-    title_spec = {
-        "component": "punch_card_wide",
-        "render_params": {
-            "text": "完整\n句子",
-            "tier": 1,
-            "style": "paper",
-            "show_sec": 1.0,
-            "pos_y": 0.6,
-        },
-        "render_spec_sha256": "c" * 64,
-    }
-    title_projection = _projection(
-        materialization_id="visual-title-s01",
-        target_lane="title_track3",
-        implementation_kind="hero_title",
-        on_screen_text="完整\n句子",
-        render_spec=title_spec,
-    )
-    title_projection.update(
-        {
-            "event_id": "visual-title",
-            "t0": 7.0,
-            "t1": 8.0,
-            "source_range": {"start_sec": 0.0, "end_sec": 1.0},
-            "media": {
-                "path": title_media.relative_to(tmp_path).as_posix(),
-                "bytes": title_media.stat().st_size,
-                "sha256": hashlib.sha256(title_media.read_bytes()).hexdigest(),
-            },
-        }
-    )
-    projections.append(title_projection)
-    (tmp_path / "highlights/tighten/value-L01_titles.json").write_text(
-        json.dumps(
-            {
-                "titles": [
-                    {
-                        "text": "完整\n句子",
-                        "t0": 7.0,
-                        "t1": 8.0,
-                        "tier": 1,
-                        "style": "paper",
-                        "pos_y": 0.6,
-                        "source_range": title_projection["source_range"],
-                        "media_path": title_projection["media"]["path"],
-                        "provenance": title_projection["provenance"],
-                        "render_spec": title_spec,
-                        "visual_materialization": title_projection,
-                    }
-                ]
-            }
-        ),
-        encoding="utf-8",
-    )
-    artifact_identity = {
-        "contract": "fixture",
-        "path": "highlights/visual-pipeline/revisions/r1/artifact.json",
-        "bytes": 1,
-        "sha256": "d" * 64,
-        "content_hash": "e" * 64,
-    }
-    lineage = {
-        "contract": "podcast-highlight-visual-lineage-v1",
-        "episode_id": tmp_path.name,
-        "cut_id": "value-L01",
-        "revision_id": "r1",
-        "format": "long",
-        "editorial_master": identity,
-        "current_pointer": dict(artifact_identity),
-        "work_packet": dict(artifact_identity),
-        "director_plan": dict(artifact_identity),
-        "dp_fulfillment": dict(artifact_identity),
-        "semantic_audit": dict(artifact_identity),
-        "materializations": projections,
-        "content_hash": "f" * 64,
-    }
+    from agents.brook.script_video.highlight_broll import LEGACY_RECEIPT_CHAIN_REMOVED
 
-    def verify(_root, _cut_id, **kwargs):
-        assert {row["materialization_id"] for row in kwargs["items"]} == {
-            row["materialization_id"] for row in projections
-        }
-        return lineage
+    def _must_not_run(*_args, **_kwargs):
+        raise AssertionError("retired CLI mode must not reach the episode")
 
-    monkeypatch.setattr(broll, "_open_editorial_master", lambda _episode: master)
-    monkeypatch.setattr(titles, "_open_editorial_master", lambda _episode: master)
-    monkeypatch.setattr(
-        "agents.brook.script_video.highlight_visual_pipeline.verify_visual_lineage", verify
-    )
+    for module in (broll, titles):
+        monkeypatch.setattr(module, "_open_editorial_master", _must_not_run)
+        monkeypatch.setattr(module, "apply", _must_not_run)
+        with pytest.raises(SystemExit) as raised:
+            module.main([str(tmp_path / "no-such-episode"), "--id", "value-L01", *mode])
+        assert raised.value.code == LEGACY_RECEIPT_CHAIN_REMOVED
 
-    assert broll.validate_plan(tmp_path, "value-L01")["stock_video_count"] == 3
-    assert titles.validate_plan(tmp_path, "value-L01")["title_count"] == 1
+
+def test_title_validate_plan_is_a_retired_long_preflight(tmp_path):
+    import run_short_titles as titles
+
+    from agents.brook.script_video.highlight_broll import LEGACY_RECEIPT_CHAIN_REMOVED
+
+    with pytest.raises(SystemExit) as raised:
+        titles.validate_plan(tmp_path, "value-L01")
+    assert raised.value.code == LEGACY_RECEIPT_CHAIN_REMOVED
 
 
 def test_title_materializer_supports_rev10_seven_second_hero():
@@ -596,36 +442,11 @@ def test_camera_correction_append_is_video_only_on_overlay_track():
     assert "audio" not in spec
 
 
-def test_provided_photo_recipe_and_resolve_spec_hold_for_exact_timeline_duration(tmp_path):
-    from run_short_broll import _configure_photo_hold, _media_append_spec, emit_audited_recipe
+def test_photo_resolve_spec_holds_for_exact_timeline_duration():
+    from run_short_broll import _configure_photo_hold, _media_append_spec
 
-    photo = tmp_path / "assets" / "broll" / "official.jpg"
-    photo.parent.mkdir(parents=True)
-    photo.write_bytes(b"official-jpeg-source-bytes")
-    projection = _projection(implementation_kind="photo")
-    projection.update(
-        {
-            "mode": "provided_asset",
-            "t0": 15.52,
-            "t1": 17.72,
-            "source_range": {"start_sec": 0.0, "end_sec": 0.04},
-            "media": {
-                "path": photo.relative_to(tmp_path).as_posix(),
-                "bytes": photo.stat().st_size,
-                "sha256": hashlib.sha256(photo.read_bytes()).hexdigest(),
-            },
-        }
-    )
-
-    recipe_path = emit_audited_recipe(
-        tmp_path,
-        "value-L01",
-        [projection],
-        output_dir=tmp_path / "recipe",
-    )
-    item = json.loads(recipe_path.read_text(encoding="utf-8"))["items"][0]
-    assert item["kind"] == "photo"
-    assert item["source_range"] == {"start_sec": 0.0, "end_sec": 0.04}
+    # 一張靜照（source_range 只有 0.04s）要在 timeline 上撐滿 15.52–17.72s。
+    item = {"t0": 15.52, "t1": 17.72, "source_range": {"start_sec": 0.0, "end_sec": 0.04}}
     assert item["t1"] - item["t0"] == pytest.approx(2.2)
 
     spec = _media_append_spec(

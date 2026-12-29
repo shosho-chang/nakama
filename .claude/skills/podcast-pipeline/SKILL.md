@@ -936,15 +936,38 @@ Resolve 讀 Master timeline，不改任何東西，但 Resolve 一次只能做�
 
 1. `scripts/run_transcript_prose.py "<episode>" --guest <來賓>` 產 `transcript_prose.md`（已經有就跳過）。
 2. `/social-post`：從定方向一路做到 `repurpose/fb.md` 與 `social_brief.md`，方法都在那份手冊裡。
+3. 配來賓的照片，見〈來賓的照片〉。要用內建瀏覽器，所以由這個 session 在草稿寫好後做。
 
 等標題，是因為貼文的方向和第一行都是他定的那個標題；講稿寫完到標題定案通常不到兩小時。
 
 **全程不問他**：不問主軸、不問要不要看草稿。做到貼文出現在 `/bridge/social-post/<集數資料夾名>`
 為止，集數頁「FB 宣傳貼文」那一列會變成輪到他。他在那一頁讀完、改完、填 EP 編號按「定稿」，carousel 就由 Bridge 在背景開工
 （修修 2026-12-20：「Carousel 就等我看過貼文再做」；2026-12-22：「定稿鈕直接開工」）。要發的圖也在那一頁選：定稿封面、他與來賓各三張
-原始機位的全圖（S0.1 挑好的表情格）、他放在集數資料夾最上層的合照都會自己出現，不用另外準備，
+原始機位的全圖（S0.1 挑好的表情格）、他放在集數資料夾最上層的照片都會自己出現，不用另外準備，
 也不要去搬他的照片。排在封存之後而不是「剪好了」那一刻，是因為逐字稿與出處檢查都要對封存後的
 `master.srt`——他剪掉的話不能被引用。
+
+#### 來賓的照片
+
+貼文講的是來賓以前的故事，圖片區本來只有錄音室的畫面（修修 2026-12-25 要加的）。草稿寫好後，照每個
+重點找一張看得到那件事的照片：當時的作品、工作的地方、做出來的東西。
+
+1. **先用來賓給的。** 寄訪綱時已經跟他要過（war-room 手冊的對外版開頭），修修收到會放在集數資料夾最上層。
+   每一張都打開看，檔案不搬、不改名，只寫說明。
+2. **來賓沒給，再從他公開的帳號找。** 帳號在 `AgentOutputs/interviews/<日期>-<來賓>/` 的 `01-足跡地圖.md` 和
+   `raw-social/`。以前作品的舊粉專也要查：洪元建那集，公仔和 NBA 漫畫都在他十幾年前的兩個舊粉專。
+   用內建瀏覽器開粉專的相簿看縮圖，點進單張，看發文日期和說明對不對得上，再存那一頁最大的圖到
+   `repurpose/images/`，檔名 `來賓-<重點編號>-<看得懂的名字>.jpg`。來賓說過不要用的就不用。
+3. **不用的照片**：有家人、小孩、粉絲或其他人入鏡的；私人帳號、朋友限定、限時動態。
+4. **寫說明** `repurpose/images/.notes.json`，圖片區會顯示 `label` 和 `note`：
+
+```json
+{"來賓-2-自費做的公仔.jpg": {"label": "來賓", "note": "重點 2：自費開模做的公仔",
+  "source": "<那張照片的網址>", "page": "<粉專或帳號>", "date": "YYYY-MM-DD"}}
+```
+
+照片都留在「沒選」那一排，不動 `images.json`，要發哪幾張由他挑。從公開帳號找來的，交付時講明是哪幾張、
+還沒問過來賓。
 
 ### 定稿後立刻出完整版上傳檔＋上傳字幕（修修 2026-10-26 裁決）
 
@@ -1202,7 +1225,7 @@ Editorial Master 開得起來＝定稿是真的。開不起來就**立刻**回�
  │
  ├─【平行準備】6 支 cut 的語意工作
  │     長片：**ADR-066**（`run_finished_cut_production.py --semantic-worker handoff`）
- │           手冊＝`longform-cut/SKILL.md`。⛔ 不是 `podcast_highlight_visual_orchestrator.py`
+ │           手冊＝`longform-cut/SKILL.md`。⛔ 不是 `podcast_highlight_visual_orchestrator.py`（已從 repo 移除）
  │     短片：緊湊化複審／字卡企劃／素材選型（`shortform-director` / `shortform-dp`）
  │     carousel 不在這一批：它等 FB 貼文定稿（見上面貼文那一條），跟選段、精華都沒有先後關係
  │  【序列上軌】每一支輪流進 Resolve
@@ -1297,7 +1320,7 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\run_podcast_carousel.py "<episode>
 
 > ## ⛔ 長片的視覺線走 ADR-066，不是本節底下那條 ADR-065 chain
 >
-> **`scripts/podcast_highlight_visual_orchestrator.py` 已停用，不要照著跑。**
+> **`scripts/podcast_highlight_visual_orchestrator.py` 已停用，程式已於 2026-12-24 從 repo 移除（ADR-066 Phase 7）。**
 > long 的生產唯一路線 = **ADR-066 Finished Cut Production**：
 > `scripts/run_finished_cut_production.py`，實跑手冊在
 > [`longform-cut/SKILL.md`](../longform-cut/SKILL.md) 的「ADR-066 實跑手冊」節
@@ -1306,6 +1329,9 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\run_podcast_carousel.py "<episode>
 > 語意工作用 `--semantic-worker handoff`：packet 攤在
 > `<runtime-root>/semantic-handoff/<request_id>/`，**停下來交給當下正在跑的 agent**。
 > 不要因為看到某段 code 寫死 Codex 就去派 Codex（`feedback_semantic_work_runs_on_host_agent`）。
+> 2026-11-14 起程式裡已經沒有開 Codex 的路徑：CLI 只剩 handoff；Bridge 存修改後背景
+> watcher 只登錄，推進由對話中的 agent 跑 `finished_review_watcher.py --host-agent`
+> （見 `longform-cut` 的「Bridge 存修改之後」節）。
 >
 > **2026-09-11 血淚（20260721 呂冠緯）**：`highlight-cut` 與 `longform-cut` 兩份 skill
 > 開頭都掛了這個 ⛔，唯獨本節沒有，於是 agent 照本節跑完了整條 ADR-065 chain——

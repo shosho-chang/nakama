@@ -116,8 +116,6 @@ def _no_weekly_autotasks(request, monkeypatch):
 # 要跟 highlight_broll 本身一起換掉。新增 consumer 時同步補（漏補只會變慢，不會錯）。
 _FFPROBE_CONSUMER_MODULES = (
     "agents.brook.script_video.highlight_broll",
-    "agents.brook.script_video.highlight_candidate_renderer",
-    "agents.brook.script_video.highlight_visual_pipeline",
     "shared.shortform_broll",
 )
 
@@ -126,11 +124,14 @@ _FFPROBE_CONSUMER_MODULES = (
 def _memoize_ffprobe_per_test(request, monkeypatch):
     """同一個測試內，對「同路徑＋同 bytes」的影片只跑一次真的 ffprobe。
 
-    highlight visual pipeline 每次 fresh-load 都會把歷史上每支影片重新 ffprobe
-    一遍；一個測試走完整條 Director → DP → audit 流程會 spawn 四千多次 ffprobe
-    （CI 上 test_highlight_visual_pipeline.py 一個檔就 ~9 分鐘）。ffprobe 對同一份
-    bytes 的輸出是確定的，所以 key 用 (resolved path, sha256(bytes))：檔案被竄改或
-    換掉，hash 就不同、照樣重跑真的 ffprobe——fail-closed 的測試語意不變。
+    這個 fixture 是為 ADR-065 的 highlight visual pipeline 加的：它每次 fresh-load
+    都把歷史上每支影片重新 ffprobe 一遍，一個測試會 spawn 四千多次。那條產線已隨
+    ADR-066 Phase 7 移除；留下來的 consumer 是短片線的 ``shared.shortform_broll``
+    與 ``highlight_broll`` 本身，同一支素材在一個測試裡仍會被 probe 多次。
+
+    ffprobe 對同一份 bytes 的輸出是確定的，所以 key 用 (resolved path,
+    sha256(bytes))：檔案被竄改或換掉，hash 就不同、照樣重跑真的 ffprobe——
+    fail-closed 的測試語意不變。
 
     - 只快取成功結果；失敗（BrollContractError 等）每次都重跑，錯誤訊息不會串味。
     - cache 每個測試一份（function scope），不跨測試。

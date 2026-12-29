@@ -205,7 +205,7 @@ Reader UI 已支援 `==highlight==` + `> [!annotation]` markup，但這些標註
 
 **不做的代價**：Line 1 / Script-Driven Video 的「ship」是「半成品交給修修手貼」。摩擦穩定累積。
 
-**目前方向**：Carousel 不擴充 Usopp WordPress `approval_queue`，也不重用 video `release_store`。ADR-065 採 episode-local Stage 6 Publish Job，由具備平台 capability 的 Codex 或 Claude Code executor 認領；平台 adapter 仍需獨立驗證。YouTube Community 只能走 agent-browser/manual，不宣稱 Data API insert。
+**目前方向**：Carousel 不擴充 Usopp WordPress `approval_queue`，也不重用 video `release_store`。ADR-065 採 episode-local Stage 6 Publish Job，由具備平台 capability 的當下 agent 認領；平台 adapter 仍需獨立驗證。YouTube Community 只能走 agent-browser/manual，不宣稱 Data API insert。
 
 ---
 

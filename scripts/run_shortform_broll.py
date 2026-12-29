@@ -1,7 +1,8 @@
 """shortform-broll：短片素材層——授權照驗，語意改用逐字稿錨定（ADR-067）。
 
-**這支只服務短片。** 長片的素材走 ADR-065 的 Director → DP → 語意稽核收據鏈
-（`run_short_broll.py` 的預設路徑）。短片走不了那條，理由與門檻寫在
+**這支只服務短片。** `run_short_broll.py` 不帶 shortform context 的預設路徑原本是長片
+的 ADR-065 Director → DP → 語意稽核收據鏈；那條鏈的程式已隨 ADR-066 Phase 7 移除
+（2026-12-24），長片改走 `run_finished_cut_production.py`。短片本來就走不了那條，理由與門檻寫在
 `shared/shortform_broll.py` 的模組 docstring 裡；一句話是：那條鏈會把**字卡**
 一起拉回 DP 稽核，而短片的字卡是逐字稿保證。
 

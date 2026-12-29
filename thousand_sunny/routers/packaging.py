@@ -2059,6 +2059,7 @@ def packaging_board(
     for view in ctx["cuts"]:
         view["export"] = _export_view(ctx["pkg"].episode, view["cut"].cut_id)
         view["chosen_title_rank"] = _chosen_title_rank(view)
+        view["chosen_package_rank"] = _chosen_package_rank(view, package_rank)
         view["youtube"] = _youtube_view(ctx["pkg"], view)
     ctx["asset_version"] = _SHOSHO_ASSET_VERSION
     # 剛存完配方那支：組封面區保持展開（<details> 會因重載收起）
@@ -2088,6 +2089,21 @@ def _chosen_title_rank(view: dict) -> int | None:
         return view["packages"][0]["title"].rank
     titles = sorted(view["cut"].titles, key=lambda t: t.rank)
     return titles[0].rank if titles else None
+
+
+def _chosen_package_rank(view: dict, composed_rank: int | None) -> int | None:
+    """頁面上預選哪一張封面：剛組完的那張 → 核准過的那張 → 第一張。
+
+    修修 2026-12-24（20261222 洪元建）：他在〈組封面〉重做封面 3，存完回來選項還停在
+    封面 1，按下「用這組標題和封面」就把封面 1 送進上傳資料。
+    """
+    ranks = [item["pkg"].title_rank for item in view["packages"]]
+    if composed_rank in ranks:
+        return composed_rank
+    approval = view.get("approval")
+    if approval is not None and approval.approved and approval.primary_package in ranks:
+        return approval.primary_package
+    return ranks[0] if ranks else None
 
 
 def _export_view(episode: str, cut_id: str) -> dict:

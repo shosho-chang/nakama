@@ -2041,7 +2041,11 @@ const handleNavKey = handleReaderKey;
 
 // ── Touch page-turn ──────────────────────────────────────────────────────────
 //
-// 觸控翻頁：點閱讀區的左右邊緣，或（手機上）水平滑動 → goLeft() / goRight()。
+// 觸控翻頁：點閱讀區的左右邊緣，或（手機上）水平滑動。
+//
+// 修修 2026-12-28：邊緣點擊左右對調 —— 點左側往後翻（下一頁）、點右側往回翻（上一頁）。
+// 用 view.next() / view.prev()，不用 goLeft() / goRight()：後兩者會照書的書寫方向
+// （book.dir）換邊，這裡要的是「左側一律是下一頁」。滑動與鍵盤的方向不變。
 // 掛在每個章節 iframe 的 document 上（foliate 自己的觸控監聽也在那裡）；從不
 // preventDefault。
 //
@@ -2123,8 +2127,8 @@ function _wireTouchPageTurn(target, { toViewportX, isSelecting, tapGuard, swipe 
       const area = view.getBoundingClientRect();
       if (!area.width) return;
       const x = toViewportX(t) - area.left;      // 閱讀區內的 x
-      if (x > area.width * (1 - _EDGE_ZONE)) view.goRight();
-      else if (x < area.width * _EDGE_ZONE) view.goLeft();
+      if (x < area.width * _EDGE_ZONE) view.next();                // 左側 → 下一頁
+      else if (x > area.width * (1 - _EDGE_ZONE)) view.prev();     // 右側 → 上一頁
     }
   }, { passive: true });
 }

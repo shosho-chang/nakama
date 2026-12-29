@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+{# ── IG 限時動態（修修 2026-12-29）──────────────────────────────────────────
+   四張圖並排，貼紙照實際會放的位置疊在圖上；底下是貼紙文字、連結、時間、台詞、不發。
+   資料在 shared/ig_stories.py。這一頁只存，不發文。 #}
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bridge · IG 限時動態 · {{ episode }}</title>
+<script src="/static/shosho/theme.js?v={{ asset_version }}"></script>
+<link rel="stylesheet" href="/static/shosho/tokens.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge-pages.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/bridge-projects.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/shosho/ig-stories.css?v={{ asset_version }}">
+</head>
+<body class="sho bridge-page bridge-page--scroll">
+  {% from "_chassis_nav.html" import chassis_nav %}
+  {{ chassis_nav(nav_active='projects') }}
+  {% from "_episode_bar.html" import episode_bar %}
+  {% import "_ig_story_sticker.html" as stk %}
+
+  <main class="pjd-main">
+  <section class="pjd-screen igs">
+    {{ episode_bar(ebar, 'pjd-crumb') }}
+    {% if error %}<div class="pjd-toast" role="alert">⚠ {{ error }}</div>{% endif %}
+
+    <header class="pjd-head">
+      <h1 class="pjd-title">IG 限時動態</h1>
+      <div class="igs-acts">
+        {% if saved %}<span class="igs-saved" role="status">已儲存</span>{% endif %}
+        {% if step %}<span class="igs-step" role="status" data-making="{{ base }}/making">做圖中 · {{ step }}</span>{% else %}
+        {% if made and find_links and not blocked %}
+          <form method="post" action="{{ base }}/links" data-busy="找連結中…"><button class="sho-btn sho-btn--ghost" type="submit">找節目連結</button></form>
+        {% endif %}
+        {% if not blocked and not handed %}
+          <form method="post" action="{{ base }}/make" data-busy="做圖中"><button class="sho-btn{{ ' sho-btn--ghost' if made and not outdated }}" type="submit">{{ '重做圖' if made else '做限動圖' }}</button></form>
+        {% endif %}
+        {% if made %}<button class="sho-btn" type="submit" form="igs-form">儲存</button>{% endif %}
+        {% endif %}
+      </div>
+    </header>
+
+    {% if blocked and not made %}<p class="igs-none">{{ blocked }}</p>{% endif %}
+    {% if outdated and not handed %}<p class="igs-old">標題、說明欄或封面改過了，這幾張圖還是舊的。</p>{% endif %}
+
+    {% if made %}
+    <form class="igs-row" id="igs-form" method="post" action="{{ base }}">
+      {% for c in cards %}
+      {% set k = c.s.kind.key %}
+      {% set shut = c.s.state in ('posted', 'check') %}
+      <fieldset class="igs-one{{ ' is-off' if c.skipped }}" id="{{ k }}"{{ ' disabled' if shut or step }}>
+        <legend class="igs-sr">{{ c.s.kind.label }}</legend>
+        <a class="igs-pic" href="{{ base }}/{{ k }}.png?v={{ c.version }}" target="_blank" rel="noopener" aria-label="{{ c.s.kind.label }}，看原圖">
+          <img src="{{ base }}/{{ k }}.png?v={{ c.version }}" alt="" width="1080" height="1920">
+          {{ stk.sticker(c.sticker, c.s.kind.at) }}
+        </a>
+        <div class="igs-f">
+          <p class="igs-h"><b>{{ c.s.kind.label }}</b><span class="pjd-tone--{{ c.who }}">{{ c.action or c.who_label }}</span></p>
+          <label class="igs-l" for="st-{{ k }}">貼紙文字</label>
+          <input class="sho-input" id="st-{{ k }}" name="sticker_{{ k }}" value="{{ c.sticker }}" maxlength="{{ sticker_max }}" autocomplete="off" data-stk-in{{ ' readonly' if c.s.locked }}>
+          <span class="igs-l">連結</span>
+          {% if c.s.link %}<a class="sho-lk igs-link" href="{{ c.s.link }}" target="_blank" rel="noopener">{{ c.link_label }} 單集頁</a>
+          {% else %}<span class="igs-link igs-link--no">還沒有</span>{% endif %}
+          <label class="igs-l" for="at-{{ k }}">發布時間</label>
+          <input class="sho-input igs-at" id="at-{{ k }}" type="datetime-local" name="at_{{ k }}" value="{{ c.at }}">
+          {% if c.s.kind.quote and lines %}
+          <label class="igs-l" for="ln-{{ k }}">對話框</label>
+          <select class="sho-input" id="ln-{{ k }}" name="line_{{ k }}"{{ ' disabled' if c.s.locked }}>
+            {% for x in lines %}<option value="{{ x.id }}"{{ ' selected' if x.id == c.line }}>{{ x.text | join('，') }}</option>{% endfor %}
+          </select>
+          {% endif %}
+          <label class="igs-skip"><input type="checkbox" name="skip_{{ k }}" value="1" data-skip{{ ' checked' if c.skipped }}><span>不發</span></label>
+        </div>
+      </fieldset>
+      {% endfor %}
+    </form>
+    {% endif %}
+  </section>
+  </main>
+
+<script>
+(function () {
+  if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+  document.querySelectorAll('.igs-one').forEach(function (one) {
+    var text = one.querySelector('[data-stk-in]'), shown = one.querySelector('[data-stk]');
+    text.addEventListener('input', function () { shown.textContent = text.value.trim() || text.defaultValue; });
+    var skip = one.querySelector('[data-skip]');
+    skip.addEventListener('change', function () { one.classList.toggle('is-off', skip.checked); });
+  });
+  var making = document.querySelector('[data-making]');
+  if (making) setInterval(function () {
+    fetch(making.dataset.making).then(function (r) { return r.json(); }).then(function (j) {
+      if (j.step) making.textContent = '做圖中 · ' + j.step; else location.reload();
+    }).catch(function () {});
+  }, 2500);
+  document.querySelectorAll('form[data-busy]').forEach(function (f) {
+    f.addEventListener('submit', function () {
+      var b = f.querySelector('button');
+      b.textContent = f.dataset.busy;
+      setTimeout(function () { b.disabled = true; }, 0);
+    });
+  });
+})();
+</script>
+</body>
+</html>

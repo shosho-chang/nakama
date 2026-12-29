@@ -1,6 +1,6 @@
 # ADR-065: Podcast Highlight Director → DP production contract
 
-- **Status**: Proposed (implementation and independent QA pending)
+- **Status**: Superseded by [ADR-066](ADR-066-finished-cut-production-and-legacy-retirement.md) — the production path was retired at the 2026-08-29 cutover and the executable code was removed from the repository on 2026-12-24 (ADR-066 Phase 7). This document is kept only as historical rationale. Previous status: Proposed (implementation and independent QA pending)
 - **Date**: 2026-08-25
 - **Owner**: Brook / Podcast Stage 5
 - **Stage**: 5 Multi-channel Production

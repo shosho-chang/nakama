@@ -772,6 +772,55 @@ def test_authoritative_verifier_rejects_forged_stock_labels_without_receipt(tmp_
         producer.build_manifest(tmp_path)
 
 
+def test_long_review_packet_and_manifest_fail_closed_without_adr065(tmp_path, monkeypatch):
+    """收據鏈已移除（ADR-066 Phase 7）：真的走到驗收據那一步，兩個入口都只會報錯指路。"""
+    import build_finished_review_manifest as producer
+    import build_resolve_project
+    import run_short_review
+
+    from agents.brook.script_video.highlight_broll import LEGACY_RECEIPT_CHAIN_REMOVED
+
+    master, identity = _selection(tmp_path)
+    _candidate_files(tmp_path, lineage=identity)
+    monkeypatch.setattr(producer, "_open_master", lambda episode: master)
+    monkeypatch.setattr(run_short_review, "_open_editorial_master", lambda episode: master)
+    monkeypatch.setattr(
+        build_resolve_project,
+        "connect_resolve",
+        lambda: (_ for _ in ()).throw(AssertionError("Resolve must not be opened")),
+    )
+    tighten = tmp_path / "highlights" / "tighten"
+    tighten.mkdir(parents=True)
+    (tighten / "value-L01_broll.json").write_text(json.dumps({"items": []}), encoding="utf-8")
+    cut_dir = tmp_path / "highlights" / "review" / "value-L01"
+    cut_dir.mkdir(parents=True)
+    (cut_dir / "preview.mp4").write_bytes(b"preview")
+    (cut_dir / "subs.srt").write_text("subs", encoding="utf-8")
+    (cut_dir / "events.json").write_text(
+        json.dumps(
+            {
+                "editorial_master_lineage": identity,
+                "duration_sec": 10,
+                "preview": "preview.mp4",
+                "events": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SystemExit) as packet_exit:
+        run_short_review.build_packet(tmp_path, "value-L01")
+    assert str(packet_exit.value) == (
+        f"finished review Stock Video gate 失敗：{LEGACY_RECEIPT_CHAIN_REMOVED}"
+    )
+
+    with pytest.raises(SystemExit) as manifest_exit:
+        producer.build_manifest(tmp_path)
+    assert str(manifest_exit.value) == (
+        f"Stock Video materialization receipt 驗證失敗：{LEGACY_RECEIPT_CHAIN_REMOVED}"
+    )
+
+
 def test_long_review_packet_refreshes_contract_manifest():
     import run_short_review
 

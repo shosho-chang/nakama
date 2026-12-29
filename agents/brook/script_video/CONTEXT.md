@@ -40,7 +40,7 @@ Director 不自動產製、由修修丟檔進 `assets/` 的 beat 類型（目前
 **asset_requests / asset_manifest（素材交接雙檔）**:
 `asset_requests.yaml`（意圖：搜尋詞、首選 URL、目標路徑、氛圍/負面約束）＋
 `asset_manifest.yaml`（履約：落地路徑、license 註記、失敗原因）。Director 寫
-requests、下載方（預設 Codex computer use，可換人工）回 manifest、Director 逐項
+requests、當下的 agent 用 Claude in Chrome 下載後回 manifest、Director 逐項
 驗收（存在＋sha256＋幀率 conform）後素材才算就緒。
 _Avoid_: assets_queue（panel v2 §2 前的舊單檔名，已拆雙檔）
 
@@ -99,7 +99,7 @@ staging root，不能產 acceptance／Release、寫 current 或呼叫 Bridge／w
 _Avoid_: legacy folder（沒有說清楚它是否仍可執行）
 
 **Legacy Creative DAG**:
-ADR-065 的 revision-scoped Director／DP／semantic-audit executable pipeline；ADR-066 cutover 後只保留歷史文件與 Forensic Archive，不是 production fallback。
+ADR-065 的 revision-scoped Director／DP／semantic-audit executable pipeline；ADR-066 cutover 後只保留歷史文件與 Forensic Archive，不是 production fallback。可執行程式已於 2026-12-24 從 repo 刪除（ADR-066 Phase 7），原始碼只在 git 歷史裡。
 _Avoid_: 舊版（可能混指歷史檔、Short CLI 或相容 reader）
 
 ## B-roll 類型（v1 詞彙，schema `component` / `render_target`）
@@ -112,7 +112,7 @@ _Avoid_: 舊版（可能混指歷史檔、Short CLI 或相容 reader）
 | 書封卡 | `book_cover` | `hyperframes` | 封面圖＋參數 render |
 | 金句卡 | `quote_card` | `hyperframes` | 參數 render |
 | 文獻 highlight | `doc_highlight` | `hyperframes` | PyMuPDF 定位＋頁面圖 render |
-| Stock 實拍 | — | `asset` | Envato（批次交接 Codex） |
+| Stock 實拍 | — | `asset` | Envato（當下的 agent 下載） |
 | KOL 片段 | — | `asset` | yt-dlp 指定秒數（護欄＋出處） |
 | 螢幕錄影 | — | `asset` | 修修外供 |
 
@@ -176,7 +176,7 @@ _Avoid_: 範本、template（那是 composition）
 - Director 的 **Semantic Evidence Range** 與 DP 的 **Visual Placement** 是兩個 authority：Event／Release 保留前者，component／derived asset／timeline 使用後者；Visual reviewer 同時看到 final asset ref 與 core-minted placement window
 - fresh run 每個 current **AcceptedStage** 都是 operator checkpoint；**Pre-release Event Correction** 只替換一個 event 的 current authority，歷史 AcceptedStage append-only
 - **Finished Cut Release** 的衍生視覺媒體只從 **Active Asset Store** 解析；source media/SRT 只從 ADR-064 Editorial Master contract 解析；preview/subtitle/projection/recipes 從 Release-bound artifacts 解析；camera correction 僅可用明示的 video-only source；**Forensic Archive** 不可被 production discovery
-- **Legacy Creative DAG** 在 ADR-066 cutover 後沒有 production caller，也不能產生 **Finished Cut Release**
+- **Legacy Creative DAG** 在 ADR-066 cutover 後沒有 production caller，也不能產生 **Finished Cut Release**；程式已於 2026-12-24 刪除
 
 ## Example dialogue
 

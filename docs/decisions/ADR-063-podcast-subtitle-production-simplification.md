@@ -366,6 +366,40 @@ re-runs byte-identically and its handoff still validates. `subtitle_handoff.py` 
 their own strict schema; `build_resolve_project.py` adds `畫面字幕：…` and `判讀：… (confidence)` to v3
 marker notes.
 
+## Amendment — 2026-12-24: unreferenced V2 contracts removed from `ports.py` and the schema module
+
+The 2026-11-13 amendment deleted the Formal Subtitle V2 implementation but left
+`agents/brook/podcast_subtitles/ports.py` byte-for-byte unchanged and did not touch
+`shared/schemas/podcast_subtitles_v2.py`. A 2026-12-24 repository review measured what those two files
+still served by name reachability from every other Python file in the repository, tests included:
+`ports.py` kept 9 of 52 top-level definitions in use and the schema module kept 39 of 150. The other
+154 definitions had no reference left outside their own file. The owner approved removing them on
+2026-12-24 as part of that review's recommendation（owner 原話：「依照你的建議去執行吧」）.
+
+What this amendment changes:
+
+- `ports.py` goes from 1,841 to 178 lines. The ten `Protocol` interfaces (`Normalizer`, `Recognizer`,
+  `SpeechCoverageAnalyzer`, `SpeakerAttributor`, `SpeakerDiarizer`, `ReferenceRetriever`, `Corrector`,
+  `Arbiter`, `AudioAuditor`, `SemanticAnalyzer`) and the request／result types only they used are removed.
+  What stays is the adapter error hierarchy, `NormalizeRequest`, `NormalizationResult`,
+  `RecognitionRequest`, `RecognitionContextPolicyV1`, `NO_LEXICAL_BIAS_CONTEXT`, and
+  `RecognitionModelIdentity`.
+- `shared/schemas/podcast_subtitles_v2.py` goes from 3,997 to 816 lines. What stays is the normalization
+  receipt, recognition evidence, and the canonical transcript with its tokens, spans, review issues,
+  generation warnings, and acceptance policy snapshot.
+- `agents/brook/podcast_subtitles/CONTEXT.md` now exists and `CONTEXT-MAP.md` describes Memo Dual-Audit
+  Release V1 instead of presenting Podcast Subtitle V2 as the live Module.
+
+What it does not change:
+
+- `adapters/memo_recognition.py` is still byte-for-byte unchanged, so `adapter_code_hash` is unchanged.
+  It remains the only file that hashes its own bytes; no code hashes `ports.py` or the schema module.
+  Both modules keep their names so that file's import lines stay as they are.
+- Every definition that remains is AST-identical to what it was before this amendment, and
+  `hashing.hash_object` serialises field values only, so the content identities these types produce
+  are unchanged.
+- Migration step 5 still holds: old checkpoints and evidence files are immutable on disk.
+
 ## Acceptance criteria
 
 - One supported production command runs from accepted Memo evidence to a valid Stage 5 handoff.
