@@ -146,7 +146,6 @@ select = ["E", "F", "I", "W"]
 # breaks compose / cluster prompt clarity. ADR-033 D4 pipeline.
 "scripts/cluster_thumbnail_patterns.py" = ["E501"]
 "scripts/compose_playbook_v1.py" = ["E501"]
-"scripts/dispatch_codex_playbook_audit.py" = ["E501"]
 "scripts/dispatch_gemini_playbook_audit.py" = ["E501"]
 "scripts/extract_thumbnail_features.py" = ["E501"]
 "scripts/fix_playbook_v1_to_v1_1.py" = ["E501"]

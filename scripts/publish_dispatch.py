@@ -473,7 +473,7 @@ def dispatch_carousel(args: argparse.Namespace) -> int:
         )
         job = claim_publish_job(
             path,
-            executor="codex",
+            executor="host_agent",
             executor_id="publish_dispatch",
             executor_capabilities=capabilities,
         )

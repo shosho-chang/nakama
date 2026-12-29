@@ -61,6 +61,8 @@ python scripts/run_finished_cut_production.py ... advance <command_id>   # 反�
 
 `--semantic-worker handoff` 會把 packet 攤在 `<rt>/semantic-handoff/<request_id>/`
 然後**停下來等 `response.json`**——語意工作由當下這個 agent 自己做，不開 Codex。
+（2026-11-14 起 handoff 是 CLI 唯一的選項，也是預設；開 Codex 子行程的 runner 已刪除，
+修修原話：「把指定 codex 全部都拿掉，只交給當下的 agent」。）
 `media/` 子目錄裡是每個 component 的預覽畫格：**視覺審查一定要逐格看過再回答**。
 
 `intentional_aroll` 事件不會有畫格（刻意不上視覺），那一關直接放行是誠實的；
@@ -464,7 +466,31 @@ ad hoc 掃字幕就近配對
 python scripts/run_short_sfx.py    <episode> --id punch-L5     # 不跑 bgm
 ```
 
+### Bridge 存修改（Save Draft）之後：由對話中的 agent 推進
+
+Thousand Sunny 開機帶起來的 `finished_review_watcher.py` 背景迴圈**只登錄**修改：
+Bridge 存下的 revision job 從 `queued` 變成 `registered`，Bridge 顯示「修改已登錄，
+等對話中的 agent 接手」。它**不推進** Director／DP／視覺審查——背景程式身邊沒有 agent，
+以前就是在這裡偷偷開 Codex（2026-11-14 移除）。
+
+修修在對話裡說要處理成片修改時，由當下的 agent 執行：
+
+```powershell
+& $resolvePy scripts/finished_review_watcher.py --episodes-root "G:\Footages" `
+  --host-agent --episode "<episode>"
+```
+
+它把已登錄的 revision 一路推進到 `preview_ready` 或 `needs_review`。每到語意 stage，
+packet 攤在 `<episode>/highlights/finished-cut-production-v1/runtime/semantic-handoff/<request_id>/`，
+agent 讀 `prompt.md`、照 `schema.json` 寫 `response.json` 後自動往下跑（建議用背景執行，
+邊等邊寫答案）。每行 stdout 是一筆 revision 的最終狀態 JSON。
+
 ### Finished revision 的 trusted Stock Video handoff
+
+> ⚠️ 2026-11-14 查證：下面三段用到的 `--reconcile-episode`、`--retry-episode`、
+> `--recover-episode` 等旗標，目前的 `scripts/finished_review_watcher.py` **沒有**
+> （它只有 `--episodes-root`、`--interval`、`--once`、`--recover-stalled`、`--host-agent`、
+> `--episode`、`--handoff-wait-sec`）。照抄會直接報錯；要用之前先問修修這段流程的現況。
 
 Stock Video 下載與授權證據收集是上游 acquisition worker 的工作；Finished Revision
 Agent 只生 plan，不得自報來源或授權。Acquisition 交付 `trusted_asset_sources.json`，
@@ -631,8 +657,8 @@ category／implementation component 分類，不可只看它來自哪個 JSON：
 - 畫面顯示 `DESCRIPTION_DRAFT_INTERRUPTED` 代表 provider／證據暫不可用；在同一頁按「重試產生
   Description」續跑。空白 description 不得直接進 Publish review。Release 已有非空 description
   一律視為人工稿，重跑不得覆蓋。
-- prompt 與機械 AI-slop gate 的 canonical 實作在 `agents/usopp/video_description.py`；Skill、
-  Claude Code 或 Codex 都必須呼叫這個 seam，不可另寫一份 prompt 漂移。
+- prompt 與機械 AI-slop gate 的 canonical 實作在 `agents/usopp/video_description.py`；Skill 與
+  當下的 agent 都必須呼叫這個 seam，不可另寫一份 prompt 漂移。
 
 ### 發布授權、進度與 CC 補傳
 

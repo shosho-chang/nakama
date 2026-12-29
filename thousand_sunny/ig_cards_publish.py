@@ -156,7 +156,7 @@ def _path(package_root: Path, job: CarouselPublishJobV1) -> Path:
 def _claim(path: Path, now: Optional[datetime] = None) -> str:
     job = claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="bridge",
         executor_capabilities=["meta_api"],
         lease_seconds=LEASE_SECONDS,

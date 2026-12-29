@@ -12,13 +12,12 @@ description: >
 # highlight-cut — 訪談集精華選段
 
 設計凍結：`docs/plans/2026-07-25-highlight-cut-plan.md`（grill Q1–Q7）。
-**不走 paid API**：miner 與 persona 使用已設定的 Codex／Claude Code subscription workers。
+**不走 paid API**：miner 與 persona 由當下的 agent（或它開的 subagent）做，走訂閱額度。
 
 ### Semantic model routing
 
 完整 SRT 的 miner／long structure pass 是本 skill 最需要語意理解的工作，模型由 host runtime 選擇：
 
-- Codex：`gpt-5.6-sol`，reasoning `high`。
 - Claude Code：優先 `claude-fable-5`；訂閱或當次 runtime 不提供時用最新 Opus。
 - 其他平台不得猜 model；沿用 host 的 frontier model，並在交付時明示實際 model。
 
@@ -90,7 +89,7 @@ human winner gate 與 all-candidates-quarantined human-attention 是有意停點
 
 ## 執行環境（v1 收斂裁決，修修 2026-07-27）
 
-**剪輯與 Resolve 寫入只能走本機 API；素材採購可用登入中的 Browser Computer Use。**
+**剪輯與 Resolve 寫入只能走本機 API；素材採購由當下的 agent 用登入中的瀏覽器（Claude in Chrome）做。**
 
 理由是機制差異，不是偏好：
 - 本 skill 的 Resolve 操作全走**官方 Python Scripting API**
@@ -98,8 +97,8 @@ human winner gate 與 all-candidates-quarantined human-attention 是有意停點
   直接呼叫 timeline/item/Fusion 物件，逐幀關鍵影格、0.05s 精度的音效落點
   都靠它
 - Resolve 剪輯不走 **Computer Use**（截圖→認畫面→點按鈕），因為它做不到
-  逐幀精度；但 Envato 搜尋、授權與下載依 brook-director 的 Computer Use
-  狀態機執行，素材落地後再回到 deterministic script
+  逐幀精度；但 Envato 搜尋、授權與下載依 brook-director 的「Envato 下載
+  程序」執行，素材落地後再回到 deterministic script
 - 前提：**Resolve Studio 執行中** + Preferences → System → General →
   External scripting using = **Local**；跑 Resolve／Fusion 的 script 用
   `E:\nakama\.venv-v2\Scripts\python.exe`；repo non-Resolve commands 用
