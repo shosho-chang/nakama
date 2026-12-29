@@ -88,6 +88,7 @@ python scripts/run_finished_cut_production.py ... advance <command_id>   # 反�
 | 規則 | 值 | 為什麼它該擋 |
 |---|---|---|
 | 章節卡文字 | 逐字等於該 section 的 `transition_title` | 卡片看起來是對的、字是錯的，人眼看不出來，而它會直接上片（`chapter_transition_projection_mismatch`）|
+| 章節卡長度 | `transition_title` 最多 14 個全形字（半形算 0.55） | 卡片是一行固定 88px，再長會壓到碎片框；登錄時就會擋下，回去改短標題 |
 
 **會做出壞成品的結構條件（擋，但不是政策）**
 
@@ -308,21 +309,20 @@ roll back。根因有二：(1) 短片語彙是為了留住滑動的人，長片�
 那套節奏在跟內容搶注意力；(2) 素材庫 9 張貼紙硬排 12 個點，必然重複——
 **素材不夠支撐密度時要停下來問，不是硬湊**。
 
-### 統一設計系統（修修 2026-08-04 七輪定版）
+### 設計系統：張修修的不正常宇宙（2026-12-29 起逐步換）
 
-三件套（滿版轉場卡 / 來賓名牌 / hero）共用「**半透明紙 + 手繪橘 + 逐元素
-進場**」：同材質 `rgba(251,250,247,0.85)` 半透明紙白（轉場卡紙紋底 92%
-不透明度）、同筆觸 PANTONE 165 `#e98965` 手繪 SVG 描邊（9px round、WOBBLE
-定值序列非 Math.random——同 variables 同畫面 cache hash 才有效）、同動線
-逐元素 stagger 進場 + 明確退場動畫。
+滿版轉場卡與來賓名牌已換成品牌卡：思源黑體 Black、白或淡灰底黑字、品牌橘 `#f57331`，
+沒有陰影、圓角、漸層。元件檔只有 `video/compositions/` 那一份，渲染器直接讀
+（`_brand_cards.py`），**不要再抄一份 HTML 進程式**。其餘還沒換的字卡維持舊的半透明紙卡；
+換的順序見 `docs/plans/2026-12-29-longform-brand-visuals.md`。
 
 **長片視覺語彙 = 換鏡為主體，視覺事件六種，每種都有明確工作**：
 
 | 事件 | 工作 | 形式 | 數量/集 |
 |---|---|---|---|
-| **滿版轉場卡** | 章節導航 | `transition_title_wide` + `style:"paper_hand"`（**B2 定版**）＝**紙紋 motion bg 滿版蓋掉畫面（92% 不透明）**＋ink 字置中（**字級定值 104px，不照字數降級**——舊的三階梯 168/128/104 讓同一支影片裡的卡差 62%，修修 2026-09-16 看蘇予昕長2 打回；104px 一行載得下：max-width 1600px，實測 14 字 1471px、15 字 1576px）＋手繪 kicker 短槓＋**等字長手繪底線**（字數×字級算，不量 DOM——字型載入時序在 capture 下不可靠）＋退場動畫（title 上滑出）。只落在 canonical section map 的真正 chapter 起點 **3.0s**（退場收在 span 內），並與 YouTube timestamp 共用 chapter id/title/time；禁止連續出現、禁止把章內列舉當 chapter。`kind:"concept"` + `comp:"transition_title"`。⚠️ 滿版底必須是「元素」：body 背景在 alpha 渲染會被丟掉（v1 黑字裸壓實拍壓臉 bug 的根因）；paper 系是透明字卡，`run_short_broll` 以 ffmpeg 疊 `assets/broll/paper-texture.mp4`（源：Envato beige paper texture，4K 預縮 1080p crf12）預合成 `_tex.mov` | **依 section map；不設配額** |
+| **滿版轉場卡** | 章節導航 | 直接用 YouTube 照稿影片的章節卡元件 `video/compositions/chapter_card`（2026-12-29 起；設計改那一份，兩條線一起更新）＝品牌橘碎片框＋淡灰底＋黑字逐字浮現。**蓋在畫面上 2.0s、不插入時間、聲音照走**；最後 0.3s 碎片炸開、底色淡掉，露出底下的畫面。**字級定值 88px，不照字數縮放**（YouTube 線會縮放，長精華不跟：修修 2026-09-16 看蘇予昕長2 打回過同一支影片的卡大小不一），所以標題最多 14 個全形字。只落在 canonical section map 的真正 chapter 起點，並與 YouTube timestamp 共用 chapter id/title/time；禁止連續出現、禁止把章內列舉當 chapter | **依 section map；不設配額** |
 | **品牌 badge** | 識別 | 左下角 logo，**只出現開場（收在名牌進場前，如 7.4s）+ 每個轉場卡結束後 ~8s**。`kind:"badge"` + slug `brand-badge-7s`/`brand-badge-8s`/`brand-badge-10s`：**定長 fade 預合成**（180px、alpha fade in/out 0.5s——源動畫動作區僅 ~87×48px，150px loop 版感知不到「沒有動」）。ffmpeg `-stream_loop` + scale=180 + pad 66:840 + fade，鋪 track 5。源檔 `E:\Projects\張修修的AI創作者新世紀\output\podcast-logo-animation\` | 開場+轉場後 |
-| **來賓名牌** | 介紹 | `chapter_label_wide` `align:"left"` + `sub` + `style:"paper"`＝半透明紙卡＋手繪橘豎筆觸＋**逐元素進退場**（卡落→tick 畫出→姓名滑入→頭銜淡入；修修：「整個區塊一起跑出來沒經過設計」）。落**來賓第一個實質單獨鏡頭內**（查 timeline v1 軌首個 ≥3s 的 CAM2 段，貼切點進、退場收在段內；碎片鏡頭 <1s 掛不了名牌）。⚠️ 開場 badge 窗必須在名牌進場前收掉——左下角同框=擠 | 1 |
+| **來賓名牌** | 介紹 | `video/compositions/name_card`＝白字牌黑字姓名＋下方品牌橘頭銜條（修修 2026-12-29 從三版草稿選 A），**逐元素進退場**（姓名拍上→橘條刷開→頭銜滑入；修修：「整個區塊一起跑出來沒經過設計」）。文字寫「姓名｜頭銜」。落**來賓第一個實質單獨鏡頭內**（查 timeline v1 軌首個 ≥3s 的 CAM2 段，貼切點進、退場收在段內；碎片鏡頭 <1s 掛不了名牌）。⚠️ 開場 badge 窗必須在名牌進場前收掉——左下角同框=擠 | 1 |
 | **論文第一頁卡** | 信任感 | 真 PDF 第一頁彈入（`sticker_pair_wide` center 模式；禁 stock 代打）。唯一的證物類型（書封/人名/數據卡都不做——grill 裁決） | 提到具體研究時 |
 | ~~**Hero 大字卡**~~ | **已退役（修修 2026-09-15）** | 「怎麼樣都改不好，直接把它拿掉吧，不要了。」四次改不好：9/08 複述、9/09 提前 84 秒劇透且人稱指向被轉述的個案、9/14 又是逐字複述、9/15 改寫之後看片仍然不對。**Director 不要再產生這個卡種**；既有紀錄裡的 hero 讀得回來，但不再鑄新的。要標記某一句很重要，用章節卡或就不放。 | **0** |
 | **Stock Video（Stock Village）** | 情境具象化 | 描述情境的時刻滿版實拍。**每支 long Highlight 至少 3 個真正 stock footage events**；guest-namecard、Hero Title、transition、badge、紙紋、photo 與 generated card 都不計數。選點走演算法不逐支請示：①先找「比方說/例如」舉例句與具體可拍的動作／地點；抽象論述本身不硬配隱喻，但必須繼續在片內其他具體段落找滿 3 個，找不到就維持 revision-required，不得讓 finished review 假裝完成 ② `content_gaps`（>75s 無強事件）只輔助找 Stock 分佈，每段 1 支、≥100s 可 2 支且間隔 ≥40s ③來源檔本身必須是 native landscape（寬 > 高；4K 優先、1080p 可用），Long Highlight **禁止直式或方形素材裁成橫式的例外**；同支素材全片唯一，長度切齊被強調句、`src_in` 跳廢頭 ④逐支確認動作、人物關係與情緒極性都符合完整句段；不看字幕也應讀得出語意。例如「工作很忙、上有老下有小」要呈現忙亂／負荷，不能用開心家庭團聚代打 | **至少 3；之後依 content gap 加量** |

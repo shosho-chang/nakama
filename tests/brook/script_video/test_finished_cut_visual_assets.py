@@ -320,6 +320,46 @@ def test_vertical_stock_is_rejected_instead_of_being_reframed(tmp_path: Path) ->
     assert result.error_code == "stock_video_not_native_landscape"
 
 
+def test_overlong_chapter_title_from_an_older_registration_is_named_before_rendering(
+    tmp_path: Path,
+) -> None:
+    store = ActiveAssetStore.open(tmp_path / "assets-v2", episode_id="episode-001")
+    request = DerivedAssetBuildRequest(
+        build_request_id="build-long-title",
+        run_id="run-current",
+        command_id="command-current",
+        episode_id="episode-001",
+        cut_id="value-L01",
+        format="long",
+        dp_acceptance_id="acceptance-dp-current",
+        scope="full_stage",
+        event_id=None,
+        instructions=(
+            DerivedAssetInstruction(
+                component_id="component-chapter",
+                event_id="event-chapter",
+                semantic_kind="chapter",
+                implementation_kind="fullscreen_transition",
+                lane="fullscreen_transition",
+                display="字" * 15,
+                t0=12.0,
+                t1=14.0,
+                source_asset_ref=None,
+                geometry=DerivedAssetGeometry(1920, 1080, "long.fullscreen_transition.v5"),
+                recipe_identity="recipe-sha256:" + "a" * 64,
+            ),
+        ),
+        worker_catalog_items=store.worker_selection_catalog().items(),
+    )
+
+    result = LongDerivedAssetBuilder(
+        store=store, title_renderer=LongVisualRenderer(browser=_NeverBrowser())
+    ).build(request)
+
+    assert result.status == "failed"
+    assert result.error_code == "chapter_title_too_long"
+
+
 def test_exact_current_hero_recipe_reuses_active_asset_without_rendering_again(
     tmp_path: Path,
 ) -> None:

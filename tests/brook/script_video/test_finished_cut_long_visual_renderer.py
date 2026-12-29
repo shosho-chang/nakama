@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import ast
-import hashlib
+import html
+import json
+import re
+import shutil
 from pathlib import Path
 
 import pytest
 
 from agents.brook.script_video.finished_cut_production import _active_store as active_store_module
+from agents.brook.script_video.finished_cut_production import _brand_cards as brand_cards_module
 from agents.brook.script_video.finished_cut_production import (
     _hyperframes_renderer as hyperframes_renderer_module,
 )
@@ -25,6 +29,8 @@ from agents.brook.script_video.finished_cut_production._long_visual_renderer imp
 from agents.brook.script_video.finished_cut_production._projection import (
     layout_identity,
 )
+from agents.brook.youtube_video.visuals import chapter_card as youtube_chapter_card
+from agents.brook.youtube_video.visuals.delivery import DeliveryError
 
 
 class _Browser:
@@ -53,109 +59,107 @@ class _BrokenBrowser:
         raise RuntimeError("browser process failed")
 
 
-def test_chapter_restores_approved_paper_hand_recipe(tmp_path: Path) -> None:
-    browser = _Browser(tmp_path)
-    renderer = LongVisualRenderer(browser=browser)
-
-    outputs = tuple(
-        renderer.render(
+def _render(browser, role: str, kind: str, display: str, duration_sec: float = 2.0):
+    return (
+        LongVisualRenderer(browser=browser)
+        .render(
             LongVisualRenderRequest(
-                recipe_identity=f"recipe:{role}:current",
+                recipe_identity=f"recipe:{role}:{display}",
                 event_id=f"event-{role}",
                 role=role,
                 display=display,
-                duration_sec=3.0,
+                duration_sec=duration_sec,
                 target_width=1920,
                 target_height=1080,
-                layout_identity=layout_identity,
+                layout_identity=layout_identity(kind),
             )
         )
-        for role, display, layout_identity in (
-            (
-                "chapter",
-                "第二章｜工作與家庭的雙重壓力",
-                layout_identity("fullscreen_transition"),
-            ),
-            ("hero_title", "真正的選擇不是二選一", layout_identity("hero_title")),
-        )
+        .recipe
     )
 
-    chapter, hero = (output.recipe for output in outputs)
+
+def _variables(document: str) -> dict[str, object]:
+    raw = re.search(r"data-composition-variables='(.*?)'", document, re.DOTALL)
+    assert raw is not None
+    return {row["id"]: row["default"] for row in json.loads(html.unescape(raw.group(1)))}
+
+
+def test_chapter_uses_the_youtube_component_file_and_hero_is_unchanged(tmp_path: Path) -> None:
+    browser = _Browser(tmp_path)
+    chapter = _render(browser, "chapter", "fullscreen_transition", "第二章｜工作與家庭的雙重壓力")
+    hero = _render(browser, "hero_title", "hero_title", "真正的選擇不是二選一")
+
     assert chapter.full_frame is True
-    assert chapter.style_name == "paper_hand"
-    assert chapter.has_alpha is False
-    assert 'data-composition-id="transition_title_wide"' in chapter.html_document
-    assert 'data-style="paper_hand"' in chapter.html_document
-    assert "paper-grain" in chapter.html_document
+    assert chapter.has_alpha is True
+    assert 'data-composition-id="chapter_card"' in chapter.html_document
+    assert 'data-duration="2.000000"' in chapter.html_document
+    # 除了變數與時長，內容就是 YouTube 那一份檔，不是第二份實作。
+    component = youtube_chapter_card.COMPOSITION_HTML.read_text(encoding="utf-8")
+    assert chapter.html_document.split("<head>")[1].split("<body>")[0] in component
+    assert chapter.html_document.split("<script>")[1] in component
     # 修修 2026-09-08 人眼驗過後把「章節」拿掉了——卡片上只留章節標題本身。
-    # 這一條反過來鎖住那個決定，避免下次改配方又把它加回來。
-    assert "章節" not in chapter.html_document
-    # kicker 還在，但它是手繪短槓（svg），不是「章節」兩個字。
-    assert '<div class="kicker-row">' in chapter.html_document
-    assert '<svg class="kbar"' in chapter.html_document
-    assert 'class="kbar"' in chapter.html_document
-    assert 'class="uline"' in chapter.html_document
-    # 章節標題字級是定值 104px，不是配方裡那個字級，也不再照字數降級。
-    # 這一條守的是長標題那一端：14 字在 104px 下實測 1471px，還在 max-width
-    # 1600px 內，一行載得下（舊的 128px 會撞破，斷成孤字掉第二行）。
-    # 短標題那一端由 test_chapter_title_font_size_does_not_track_length 守。
-    assert "font-size: 104px" in chapter.html_document
-    assert "translateY(108%)" in chapter.html_document
-    assert hero.full_frame is False
-    # Hero 是定版 punch_card_wide tier1 + style:paper。ADR-066 原本自創的
-    # compact_paper（64px 單行藥丸置中、壓在臉上）2026-09-08 被修修退掉，
-    # 手冊寫的是「每行字級上限 96px、紙卡放在說話者負空間」。
+    assert _variables(chapter.html_document) == {
+        "title": "第二章｜工作與家庭的雙重壓力",
+        "font_px": 88,
+    }
+    # Hero 還沒換，維持 punch_card_wide tier1 + style:paper。
     assert hero.style_name == "paper"
     assert hero.font_size_px == 96
     assert hero.content_width_ratio == 0.72
     assert hero.safe_region == "lower"
+    assert hero.asset_files == ()
     assert 'data-composition-id="punch_card_wide"' in hero.html_document
-    assert chapter.style_name != hero.style_name
 
 
 def test_chapter_title_font_size_does_not_track_length(tmp_path: Path) -> None:
-    """同一支影片裡的章節卡必須一樣大，短標題不准放大回去。
+    """同一支影片裡的章節卡必須一樣大。
 
-    舊規則是三階梯（>12 字 104px、>9 字 128px、其餘 168px），本意是擋孤字，
-    但也讓蘇予昕長2（punch-L03）的五張章節卡落在 168 / 128 / 128 / 104 / 104
-    三個字級。修修 2026-09-16 看成品：「有 transition 的字型還是太大，不是已經
-    統一了嗎？」——那次統一的是兩份程式碼，不是視覺大小。
+    修修 2026-09-16 看蘇予昕長2（punch-L03）成品打回過「大小不一」。YouTube 線的章節卡
+    依字數從 88 到 136px 縮放，長精華用同一個元件，但不跟這條縮放規則。
     """
     browser = _Browser(tmp_path)
-    renderer = LongVisualRenderer(browser=browser)
+    sizes = {
+        _variables(_render(browser, "chapter", "fullscreen_transition", text).html_document)[
+            "font_px"
+        ]
+        for text in ("先不要做", "孩子才是父母的老師", "今年撐過就好，然後永遠在撐")
+    }
+    assert sizes == {88}
 
-    # 舊階梯的兩個分界（9/10 字、12/13 字），外加一個明顯更短的標題。
-    displays = (
-        "先不要做",  # 4 字
-        "孩子才是父母的老師",  # 9 字 — 舊規則的 168px
-        "每天回抓你的限制信念",  # 10 字 — 舊規則的 128px
-        "今年撐過就好，然後永遠在撐",  # 13 字 — 舊規則的 104px
-    )
-    documents = tuple(
-        renderer.render(
-            LongVisualRenderRequest(
-                recipe_identity=f"recipe:chapter:{index}",
-                event_id=f"event-chapter-{index}",
-                role="chapter",
-                display=display,
-                duration_sec=3.0,
-                target_width=1920,
-                target_height=1080,
-                layout_identity=layout_identity("fullscreen_transition"),
-            )
-        ).recipe.html_document
-        for index, display in enumerate(displays)
+
+def test_chapter_title_limit_matches_the_youtube_component(tmp_path: Path) -> None:
+    fits, too_long = "字" * 14, "字" * 15
+    assert youtube_chapter_card.font_px_for(fits) == brand_cards_module.CHAPTER_TITLE_FONT_PX
+    with pytest.raises(DeliveryError):
+        youtube_chapter_card.font_px_for(too_long)
+
+    browser = _Browser(tmp_path)
+    _render(browser, "chapter", "fullscreen_transition", fits)
+    with pytest.raises(LongVisualRenderError, match="too long"):
+        _render(browser, "chapter", "fullscreen_transition", too_long)
+    assert len(browser.recipes) == 1
+
+
+def test_name_card_splits_name_and_title_and_escapes_text(tmp_path: Path) -> None:
+    browser = _Browser(tmp_path)
+    card = _render(
+        browser, "identity_card", "identity_card", "蘇予昕｜</script>'\"&諮商心理師", 4.0
     )
 
-    for display, document in zip(displays, documents, strict=True):
-        assert "font-size: 104px" in document, display
-        # 手繪底線跟字等長（transition_title_wide.html 一直是這樣算的）。這一份
-        # 先前寫死 min(92%, 1460px)：168px 的卡底線比字短、104px 的卡底線比字長
-        # 兩百多 px，兩份畫出來不是同一張卡。
-        assert f".uline {{ width: {round(len(display) * 104 * 1.01)}px;" in document, display
-    assert "font-size: 168px" not in "".join(documents)
-    assert "font-size: 128px" not in "".join(documents)
-    assert "min(92%, 1460px)" not in "".join(documents)
+    assert 'data-composition-id="name_card"' in card.html_document
+    assert _variables(card.html_document) == {
+        "name": "蘇予昕",
+        "title": "</script>'\"&諮商心理師",
+        "title_px": 36,
+        "show_sec": 4.0,
+    }
+    # 原字串只能以跳脫過的形式出現在屬性裡，不能提早關掉屬性或 script。
+    assert card.html_document.count("</script>") == 2
+
+    long_title = _render(browser, "identity_card", "identity_card", "蘇予昕｜" + "職" * 26, 4.0)
+    assert _variables(long_title.html_document)["title_px"] == 30
+    no_title = _render(browser, "identity_card", "identity_card", "蘇予昕", 4.0)
+    assert _variables(no_title.html_document)["title"] == ""
 
 
 def test_recipe_document_digest_describes_the_document_that_gets_rendered(tmp_path: Path) -> None:
@@ -185,7 +189,9 @@ def test_recipe_document_digest_describes_the_document_that_gets_rendered(tmp_pa
                 layout_identity=layout_identity(implementation_kind),
             )
         )
-        expected = hashlib.sha256(output.recipe.html_document.encode("utf-8")).hexdigest()
+        expected = brand_cards_module.document_digest(
+            output.recipe.html_document, output.recipe.asset_files
+        )
         assert (
             renderer_module.recipe_document_digest(
                 implementation_kind=implementation_kind,
@@ -210,7 +216,9 @@ def test_recipe_document_digest_describes_the_document_that_gets_rendered(tmp_pa
     )
 
 
-def test_recipe_document_digest_moves_when_the_card_design_moves(monkeypatch) -> None:
+def test_recipe_document_digest_moves_when_the_card_design_moves(
+    monkeypatch, tmp_path: Path
+) -> None:
     """改了卡片設計，摘要就要變——這是「改了設計成品卻沒動」的機械擋。
 
     2026-09-16 實測：章節卡字級從三階梯改成定值 104px 之後，蘇予昕長2 五張卡的
@@ -225,11 +233,23 @@ def test_recipe_document_digest_moves_when_the_card_design_moves(monkeypatch) ->
         "duration_sec": 3.0,
     }
     before = renderer_module.recipe_document_digest(**kwargs)
-    monkeypatch.setattr(renderer_module, "_CHAPTER_TITLE_FONT_PX", 168)
-    after = renderer_module.recipe_document_digest(**kwargs)
-
+    root = tmp_path / "compositions"
+    shutil.copytree(brand_cards_module._COMPOSITIONS_ROOT / "chapter_card", root / "chapter_card")
+    monkeypatch.setattr(brand_cards_module, "_COMPOSITIONS_ROOT", root)
     assert before is not None
-    assert before != after
+    assert renderer_module.recipe_document_digest(**kwargs) == before
+
+    component = root / "chapter_card" / "compositions" / "chapter_card.html"
+    component.write_text(
+        component.read_text(encoding="utf-8").replace("#e1e1df", "#ffffff"), encoding="utf-8"
+    )
+    redesigned = renderer_module.recipe_document_digest(**kwargs)
+    assert redesigned != before
+
+    # 只換字型檔、HTML 一個字沒動，也必須重渲。
+    font = root / "chapter_card/assets/fonts/noto-sans-tc/NotoSansTC-Black.woff2"
+    font.write_bytes(font.read_bytes() + b"x")
+    assert renderer_module.recipe_document_digest(**kwargs) != redesigned
 
 
 def test_long_visual_recipe_is_self_contained_and_escapes_display_text(tmp_path: Path) -> None:

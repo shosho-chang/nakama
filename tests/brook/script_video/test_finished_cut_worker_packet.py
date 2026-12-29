@@ -327,8 +327,9 @@ def test_long_worker_brief_exposes_exact_core_policy_without_repo_skills() -> No
         "stock_min_distinct_asset_backed_events": LONG_MIN_DISTINCT_STOCK_VIDEO_EVENTS,
         "stock_native_landscape": True,
         "dp_catalog_references_only": True,
-        "single_paper_family": True,
-        "orange_allowed": False,
+        "brand_orange_implementation_kinds": ["fullscreen_transition", "identity_card"],
+        "other_cards_single_paper_family": True,
+        "other_cards_orange_allowed": False,
         "ink_allowed": False,
     }
     combinations = {

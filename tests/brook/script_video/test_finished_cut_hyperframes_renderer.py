@@ -384,10 +384,18 @@ def test_pinned_runtime_rejects_cli_path_that_escapes_package_root(tmp_path: Pat
         )
 
 
-def test_full_frame_chapter_uses_h264_mp4_without_alpha(tmp_path: Path) -> None:
-    runner = _ProcessRunner()
-    runner.probe_codec = "h264"
-    runner.probe_pixel_format = "yuv420p"
+def test_brand_cards_render_with_their_assets_as_prores_alpha(tmp_path: Path) -> None:
+    """章節卡結尾是透明的，所以滿版也要 alpha；字型與 GSAP 必須跟著進工作區。"""
+    seen: list[set[str]] = []
+
+    class _WorkspaceRunner(_ProcessRunner):
+        def run(self, arguments, *, cwd, timeout_sec):
+            if cwd is not None:
+                seen.append({p.relative_to(cwd).as_posix() for p in cwd.rglob("*") if p.is_file()})
+            return super().run(arguments, cwd=cwd, timeout_sec=timeout_sec)
+
+    runner = _WorkspaceRunner()
+    runner.probe_duration = 2.0
     browser = HyperFramesBrowserRenderer(
         workspace_root=tmp_path / "workspaces",
         output_root=tmp_path / "renders",
@@ -396,37 +404,34 @@ def test_full_frame_chapter_uses_h264_mp4_without_alpha(tmp_path: Path) -> None:
         probe=FfprobeGeneratedMediaProbe(runner=runner),
     )
 
-    output = LongVisualRenderer(browser=browser).render(
-        LongVisualRenderRequest(
-            recipe_identity="recipe:chapter:h264-current",
-            event_id="event-chapter",
-            role="chapter",
-            display="第一章｜重新定義選擇",
-            duration_sec=3.0,
-            target_width=1920,
-            target_height=1080,
-            layout_identity=layout_identity("fullscreen_transition"),
+    for role, kind, display in (
+        ("chapter", "fullscreen_transition", "第一章｜重新定義選擇"),
+        ("identity_card", "identity_card", "蘇予昕｜諮商心理師"),
+    ):
+        output = LongVisualRenderer(browser=browser).render(
+            LongVisualRenderRequest(
+                recipe_identity=f"recipe:{role}:brand",
+                event_id=f"event-{role}",
+                role=role,
+                display=display,
+                duration_sec=2.0,
+                target_width=1920,
+                target_height=1080,
+                layout_identity=layout_identity(kind),
+            )
         )
-    )
+        assert output.media.path.suffix == ".mov"
+        assert output.media.has_alpha is True
 
-    assert output.media.path.suffix == ".mp4"
-    assert output.media.codec_name == "h264"
-    assert output.media.pixel_format == "yuv420p"
-    assert output.media.has_alpha is False
-    hyperframes, ffmpeg = runner.calls[0][0], runner.calls[1][0]
-    # An opaque full-frame card needs no alpha, so the browser writes H.264
-    # directly.  The ProRes 4444 intermediate this replaces cost ~118 MB for
-    # three seconds and was transcoded straight to H.264 anyway.
-    assert hyperframes[hyperframes.index("--format") + 1] == "mp4"
-    assert hyperframes[hyperframes.index("-o") + 1].endswith("hyperframes.mp4")
-    assert ffmpeg[ffmpeg.index("-c:v") + 1] == "libx264"
-    assert ffmpeg[ffmpeg.index("-pix_fmt") + 1] == "yuv420p"
-    # The card paints its own background and is rendered at full duration, so
-    # there is nothing left to composite or pad.
-    assert "-filter_complex" not in ffmpeg
-    assert "-vf" not in ffmpeg
-    assert "-profile:v" not in ffmpeg
-    assert "data-no-timeline" in runner.html_documents[0]
+    assert len(seen) == 2
+    for files in seen:
+        assert files == {
+            "compositions/long_visual.html",
+            "assets/vendor/gsap-3.14.2.min.js",
+            "assets/fonts/noto-sans-tc/NotoSansTC-Black.woff2",
+        }
+    hyperframes = runner.calls[0][0]
+    assert hyperframes[hyperframes.index("--format") + 1] == "mov"
 
 
 @pytest.mark.parametrize("failure", ["timeout", "nonzero", "missing_output", "probe_mismatch"])
@@ -505,7 +510,7 @@ def test_every_generated_long_visual_role_uses_the_resolve_media_contract(
         (output.media.path.suffix, output.media.codec_name, output.media.pixel_format)
         for output in outputs
     ) == (
-        (".mp4", "h264", "yuv420p"),
+        (".mov", "prores", "yuva444p12le"),
         (".mov", "prores", "yuva444p12le"),
         (".mov", "prores", "yuva444p12le"),
         (".mov", "prores", "yuva444p12le"),
@@ -550,8 +555,8 @@ def test_real_pinned_hyperframes_and_ffmpeg_render_probe_in_temp_workspace(
             recipe_identity="recipe:chapter:real-local-smoke",
             event_id="event-chapter-smoke",
             role="chapter",
-            display="AI 時代的工作機會與資產，將走向 K 型發展",
-            duration_sec=3.0,
+            display="今年撐過就好，然後永遠在撐",
+            duration_sec=2.0,
             target_width=1920,
             target_height=1080,
             layout_identity=layout_identity("fullscreen_transition"),
@@ -559,8 +564,8 @@ def test_real_pinned_hyperframes_and_ffmpeg_render_probe_in_temp_workspace(
     )
 
     assert rendered.media.path.is_file()
-    assert rendered.media.codec_name == "h264"
-    assert rendered.media.pixel_format == "yuv420p"
+    assert rendered.media.codec_name == "prores"
+    assert rendered.media.pixel_format == "yuva444p12le"
     assert (rendered.media.width, rendered.media.height) == (1920, 1080)
 
 

@@ -709,8 +709,11 @@ def expected_format_policy(stage: StageName) -> dict[str, JsonValue]:
             "stock_min_distinct_asset_backed_events": LONG_MIN_DISTINCT_STOCK_VIDEO_EVENTS,
             "stock_native_landscape": True,
             "dp_catalog_references_only": True,
-            "single_paper_family": True,
-            "orange_allowed": False,
+            # 章節卡與名牌 2026-12-29 換成品牌卡（白／灰底黑字＋品牌橘）；還沒換的
+            # 字卡仍是同一套紙卡、不用橘底。
+            "brand_orange_implementation_kinds": ["fullscreen_transition", "identity_card"],
+            "other_cards_single_paper_family": True,
+            "other_cards_orange_allowed": False,
             "ink_allowed": False,
         },
     }

@@ -1788,7 +1788,7 @@ def _visual_retry_context(
 
 # 每個字卡實作的版面版本。改設計就要 bump，否則新舊兩版會共用同一個 recipe
 # 快取鍵，畫面改了卻拿到舊的渲染檔。
-# - fullscreen_transition v4：滿版紙紋轉場（B2 定版）
+# - fullscreen_transition v5、identity_card v3：2026-12-29 換成品牌卡（見 _brand_cards）
 # - hero_title v2：2026-09-08 從 ADR-066 自創的 compact_paper 單行藥丸，改回頻道
 #   定版的 punch_card_wide tier1 + style:paper（錯位雙行紙卡、96px、手繪橘底線、
 #   落在說話者負空間）。手冊：.claude/skills/longform-cut/SKILL.md「Hero 大字卡」

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ._active_store import ActiveAssetPublication, ActiveAssetStore, ActiveAssetStoreError
 from ._assets import WorkerSelectionCatalog
+from ._brand_cards import chapter_title_fits
 from ._derived_assets import (
     BuiltComponentAsset,
     DerivedAssetBuildRequest,
@@ -124,6 +125,11 @@ class LongDerivedAssetBuilder:
         request_catalog = WorkerSelectionCatalog(request.worker_catalog_items)
         current_catalog = self._store.worker_selection_catalog()
         for instruction in request.instructions:
+            if instruction.implementation_kind == "fullscreen_transition" and (
+                not chapter_title_fits(instruction.display)
+            ):
+                # 登錄時就會擋；這裡接的是換新卡之前就登錄好的 cut。
+                return "chapter_title_too_long"
             if instruction.implementation_kind != "stock_video":
                 continue
             reference = instruction.source_asset_ref

@@ -61,7 +61,7 @@ class ImplementationSpec:
     asset_kind: AssetKind | None
     #: 版位版本。只有 `generated` 的才有；renderer 與指令兩邊都讀這一份。
     layout_version: str | None
-    #: 產出的檔案後綴。滿版轉場卡是不透明 mp4，其餘字卡要 alpha 所以是 mov。
+    #: 產出的檔案後綴。字卡都要 alpha，所以是 mov（滿版轉場卡的結尾也是透明的）。
     media_suffix: str | None
     #: worker（Director／DP）可以提案嗎？`camera_correction` 只有 core 能鑄。
     worker_selectable: bool
@@ -75,14 +75,16 @@ class ImplementationSpec:
 
 
 VOCABULARY: dict[str, ImplementationSpec] = {
+    # fullscreen_transition v5：2026-12-29 起直接用 YouTube 照稿影片的章節卡元件
+    #   （`video/compositions/chapter_card`）；蓋在畫面上 2 秒，不插入時間。
     "fullscreen_transition": ImplementationSpec(
         semantic_kind="chapter",
         lane="fullscreen_transition",
         track_index=6,
         generated=True,
         asset_kind=AssetKind.CHAPTER_RENDER,
-        layout_version="v4",
-        media_suffix=".mp4",
+        layout_version="v5",
+        media_suffix=".mov",
         worker_selectable=True,
     ),
     # hero_title v2：2026-09-08 從 44px 無底字卡改回定版 punch_card_wide tier1
@@ -97,16 +99,15 @@ VOCABULARY: dict[str, ImplementationSpec] = {
         media_suffix=".mov",
         worker_selectable=True,
     ),
-    # identity_card v2：2026-09-08 從 ADR-066 自創的 identity_plaque 36px 置中藥丸，
-    #   改回定版 chapter_label_wide align:left + style:paper（左下紙卡＋手繪橘豎筆觸
-    #   ＋姓名 50px／頭銜 29px）。
+    # identity_card v3：2026-12-29 修修選定「白字牌加橘色頭銜條」
+    #   （`video/compositions/name_card`），取代半透明紙卡＋手繪橘筆觸。
     "identity_card": ImplementationSpec(
         semantic_kind="identity_card",
         lane="identity_card",
         track_index=4,
         generated=True,
         asset_kind=AssetKind.CONCEPT_RENDER,
-        layout_version="v2",
+        layout_version="v3",
         media_suffix=".mov",
         worker_selectable=True,
     ),

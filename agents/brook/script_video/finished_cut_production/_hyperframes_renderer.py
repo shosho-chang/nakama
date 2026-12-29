@@ -321,6 +321,10 @@ class HyperFramesBrowserRenderer:
                 browser_html,
                 encoding="utf-8",
             )
+            for relative, source in recipe.asset_files:
+                target = workspace / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
             # Only an alpha-bearing overlay needs the ProRes 4444 intermediate.  A
             # full-frame card rendered to MOV costs ~118 MB for three seconds and is
             # transcoded straight to H.264 anyway.

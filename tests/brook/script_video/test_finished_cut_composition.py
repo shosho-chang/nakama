@@ -220,6 +220,25 @@ def test_long_registration_rejects_cut_shorter_than_eight_minutes(tmp_path: Path
         authority.register(too_short)
 
 
+def test_registration_rejects_a_transition_title_the_chapter_card_cannot_hold(
+    tmp_path: Path,
+) -> None:
+    authority = ApprovedCutAuthority(
+        tmp_path / "authority",
+        master_verifier=_MasterVerifier(VerifiedEditorialMaster("episode-1", "a" * 64, 1_200.0)),
+    )
+    base = _registration()
+
+    def titled(title: str):
+        return replace(
+            base, sections=(replace(base.sections[0], transition_title=title), *base.sections[1:])
+        )
+
+    with pytest.raises(ApprovedCutRegistrationError, match="max 14 full-width"):
+        authority.register(titled("字" * 15))
+    assert authority.register(titled("字" * 14))
+
+
 def test_registration_rejects_source_range_outside_verified_master(tmp_path: Path) -> None:
     authority = ApprovedCutAuthority(
         tmp_path / "authority",

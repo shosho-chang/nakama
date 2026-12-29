@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Literal, Protocol, cast
 
 from ..editorial_master import EditorialMasterContractError, verify_editorial_master
+from ._brand_cards import MAX_CHAPTER_TITLE_UNITS, chapter_title_fits
 from ._commands import ApprovedCutCommand
 from ._context import (
     CUE_END_EPSILON_SEC,
@@ -518,6 +519,14 @@ def _validate_sections(
             or (section.transition_title is not None and not section.transition_title.strip())
         ):
             raise ApprovedCutRegistrationError("canonical sections are invalid")
+        title = section.transition_title
+        if title is not None and not chapter_title_fits(title):
+            # 放不進一行就會壓到碎片框，而章節卡文字必須逐字等於這個標題，下游沒有人
+            # 能替它縮短——所以在登錄這一刻就說清楚，不要等到渲染才失敗。
+            raise ApprovedCutRegistrationError(
+                f"transition title {title!r} is too long for the chapter card "
+                f"(max {MAX_CHAPTER_TITLE_UNITS} full-width characters)"
+            )
         prior_t0 = section.t0
         seen.add(section.section_id)
 

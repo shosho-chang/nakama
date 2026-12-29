@@ -57,7 +57,7 @@ Director 的 semantic category 不能在實現層被改寫。DP 先讀 canonical
 
 | Director intent | Long Highlight 唯一實現 | 禁止事項 |
 |---|---|---|
-| `chapter` | `transition_title_wide` + `style:"paper_hand"`；chapter id/title/time 與 YouTube timestamp 相同 | 非 section 起點、章內方向／步驟、連續兩張 transition |
+| `chapter` | 品牌章節卡 `chapter_card`（2.0s 蓋在畫面上，標題最多 14 個全形字）；chapter id/title/time 與 YouTube timestamp 相同 | 非 section 起點、章內方向／步驟、連續兩張 transition |
 | Hero | `punch_card_wide` tier1 + `style:"paper"`；1080p 每行 ≤96px，短橘 accent，放在說話者負空間 | 黑底／橘底／ink 等逐張換 style、滿寬大劃線、壓迫或遮住臉 |
 | supporting `keyword` | compact overlay title；保留 A-roll | 冒充 `transition_title` 或為了 composition 方便改成滿版章節卡 |
 | `person_inset` | 小型橘框 headshot，帶明確進／退場動畫，放說話者負空間 | `broll_track2` full-frame photo、靜態貼圖、遮臉、缺 inset 時降級滿版 |
@@ -67,7 +67,7 @@ Full-screen static image 不是 `person_inset` 的 fallback。只有 image 本�
 composition；單純「提到某人」永遠不足以成立。
 
 Bridge timeline 分類依 semantic category + implementation component，不依 proposal 放在哪個
-JSON list：`transition_title_wide` 永遠顯示在 Full-screen Transition lane；只有
+JSON list：章節卡 `chapter_card` 永遠顯示在 Full-screen Transition lane；只有
 `punch_card_wide` tier1 顯示在 Hero lane。若 Director category、component、target lane 三者
 對不上，退回該 event，不可 materialize 後再靠 UI 改名。
 

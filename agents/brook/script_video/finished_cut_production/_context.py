@@ -19,7 +19,8 @@ from typing import Literal, Protocol
 #:
 #: 1e-6 只吸收表示誤差：真正越界的 cue（毫秒級以上）照樣擋下。
 CUE_END_EPSILON_SEC = 1e-6
-_CHAPTER_PLACEMENT_DURATION_SEC = 3.0
+#: 章節卡元件的長度：前 1.7 秒滿版、最後 0.3 秒炸開露出底下的畫面。
+_CHAPTER_PLACEMENT_DURATION_SEC = 2.0
 
 
 @dataclass(frozen=True, slots=True)
