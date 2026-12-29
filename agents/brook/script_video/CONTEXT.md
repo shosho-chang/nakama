@@ -40,7 +40,7 @@ Director 不自動產製、由修修丟檔進 `assets/` 的 beat 類型（目前
 **asset_requests / asset_manifest（素材交接雙檔）**:
 `asset_requests.yaml`（意圖：搜尋詞、首選 URL、目標路徑、氛圍/負面約束）＋
 `asset_manifest.yaml`（履約：落地路徑、license 註記、失敗原因）。Director 寫
-requests、下載方（預設 Codex computer use，可換人工）回 manifest、Director 逐項
+requests、當下的 agent 用 Claude in Chrome 下載後回 manifest、Director 逐項
 驗收（存在＋sha256＋幀率 conform）後素材才算就緒。
 _Avoid_: assets_queue（panel v2 §2 前的舊單檔名，已拆雙檔）
 
@@ -112,7 +112,7 @@ _Avoid_: 舊版（可能混指歷史檔、Short CLI 或相容 reader）
 | 書封卡 | `book_cover` | `hyperframes` | 封面圖＋參數 render |
 | 金句卡 | `quote_card` | `hyperframes` | 參數 render |
 | 文獻 highlight | `doc_highlight` | `hyperframes` | PyMuPDF 定位＋頁面圖 render |
-| Stock 實拍 | — | `asset` | Envato（批次交接 Codex） |
+| Stock 實拍 | — | `asset` | Envato（當下的 agent 下載） |
 | KOL 片段 | — | `asset` | yt-dlp 指定秒數（護欄＋出處） |
 | 螢幕錄影 | — | `asset` | 修修外供 |
 

@@ -3,7 +3,7 @@
 修修 2026-09-03：「以後不能改成送出就自動驅動 Agent 去 render 嗎？多一個動作
 覺得不好。」
 
-ADR-063 原本明文規定「建立或輪詢工作不會派工或喚醒 Codex／Claude Code」，理由是
+ADR-063 原本明文規定「建立或輪詢工作不會派工或喚醒 agent」，理由是
 網頁端沒有執行者。但那條規則把兩種本質不同的工作混在一起了：
 
 - **純結構化修改**（文字欄位、去背照、幾何、文字區塊）：套用它們**不需要任何
@@ -153,7 +153,7 @@ def execute_structured_job(
     try:
         job = claim_job(
             job_path,
-            executor="claude_code",
+            executor="host_agent",
             executor_id=executor_id,
             claim_token=claim_token,
             # 出圖 + 完成驗收（每張受影響的卡都要重新啟動一次 Chrome 做決定性

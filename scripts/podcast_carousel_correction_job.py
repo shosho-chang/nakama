@@ -898,7 +898,7 @@ def _parser() -> argparse.ArgumentParser:
 
     claim = commands.add_parser("claim")
     claim.add_argument("job", type=Path)
-    claim.add_argument("--executor", choices=("codex", "claude_code"), required=True)
+    claim.add_argument("--executor", choices=("host_agent",), default="host_agent")
     claim.add_argument("--executor-id", required=True)
     claim.add_argument("--claim-token")
     claim.add_argument("--lease-seconds", type=int, default=DEFAULT_LEASE_SECONDS)

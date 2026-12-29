@@ -355,7 +355,17 @@ S5、S4 可以和 S1a–d 並行。S3 不依賴 S2，隨時可以做。S7 在 S1
 - **`build_production_application`** 沒指定 runner 時用 `UnassignedSemanticRunner`：不開任何子行程，該次 dispatch 直接記 failed（可 `retry-failed-dispatch`）。
 - **`finished_review_watcher.py`**：背景常駐只把 Bridge 的修改登錄成 command，不推進；推進由對話中的 agent 跑 `--host-agent`，語意 packet 走 handoff。Bridge 對 `registered` 狀態顯示「修改已登錄，等對話中的 agent 接手」。
 - `Codex*` 型別名稱（`CodexSemanticAdapter`、`CodexProcessResult` 等）是歷史遺留，這次不改名，避免 ledger 與測試大面積改動。
-- 不在本裁決範圍：`dispatch_codex_playbook_audit.py`（D8 已列一次性腳本退役）；carousel job 的 `--executor codex|claude_code`（只是記錄由哪個 host agent 認領，不派工）。
+- 不在本裁決範圍：`dispatch_codex_playbook_audit.py`（D8 已列一次性腳本退役）；carousel job 的 `--executor codex|claude_code`（只是記錄由哪個 host agent 認領，不派工）。（2026-12-29 一併處理，見下一節。）
+
+## 修修裁決（2026-12-29）：整個 repo 不再把工作交給 Codex
+
+修修原話：「還有哪些地方會有這種交由 Codex 去工作的程式或者 skill？全部都抓出來，把它改成經由現有的 Agent 去處理」。
+
+- `scripts/dispatch_codex_playbook_audit.py` 刪除（D8 既定退役；稽核結果留在 `docs/research/`）。
+- `brook-director`／`brook-dp`／`highlight-cut` 的 Envato 下載與模型分派，改由當下的 agent 用 Claude in Chrome／自己的模型做。
+- carousel 修訂與發布工作一律以 `host_agent` 認領；schema 仍讀得回舊工作裡的 `codex`／`claude_code`。
+- `tests/test_no_codex_dispatch.py` 守住：程式與 skill 裡不得再出現開 Codex 或派工給 Codex 的寫法。
+- 保留：`CODEX.md` 與 `.agents/`（有人直接開 Codex 時的入口，不派工）、`Codex*` 型別名稱、`podcast_carousel_render.py` 對 Codex 附帶 Node 套件的備援路徑（不執行 Codex，移除前要先確認桌機另有 Playwright）。
 
 ## S0 取證結果（2026-09-25）
 

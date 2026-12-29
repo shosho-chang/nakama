@@ -82,10 +82,8 @@ $bridgeProc = Start-Process -FilePath $appPy `
 Save-StartedPid 'bridge' $bridgeProc
 
 # --- packaging desktop worker ------------------------------------------------
-# 兩種不依賴 Resolve ABI 的工作共用 render watcher：
-# 1) gate「存配方」→ render_request → render 一次。
-# 2) gate Reject + feedback → revision_job → bounded Codex agent 重做 → 回到 re-review。
-# 3) Highlight shortlist approve → queued Long Packaging → title + thumbnail → READY。
+# render watcher 只做一件不依賴 Resolve ABI 的事：gate「存配方」→ render_request → render 一次。
+# 標題與封面的語意工作由對話中的 agent 做，背景不派工。
 # Finished-cut revision 由下方 Python 3.12（.venv-v2，見上方 $resolvePy 註解）supervisor
 # 獨佔，避免 fusionscript ABI 錯誤與雙重消費。
 $watcherArgs = @('scripts/render_watcher.py', '--interval', '5')

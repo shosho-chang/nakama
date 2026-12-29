@@ -677,7 +677,7 @@ def test_latest_matching_draft_requires_a_new_approval_after_correction_fails(cl
     job_path = root / EPISODE / "ig-carousel" / "correction_jobs" / f"{correction['job_id']}.json"
     claim_job(
         job_path,
-        executor="codex",
+        executor="host_agent",
         executor_id="review-worker",
         claim_token="claim-review-0001",
     )

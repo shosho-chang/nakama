@@ -224,7 +224,7 @@ def test_nonqueued_publish_job_rejects_campaign_anchor_without_mutation(tmp_path
     path = publish_job_path(tmp_path, job.job_id)
     claimed = claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-token-1234",
@@ -249,7 +249,7 @@ def test_claim_uses_materialized_release_bundle_after_episode_assets_change(tmp_
 
     claimed = claim_publish_job(
         publish_job_path(tmp_path, job.job_id),
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-token-1234",
@@ -293,7 +293,7 @@ def test_claim_rejects_job_after_current_release_advances(tmp_path: Path):
     with pytest.raises(PublishJobTransitionError, match="no longer matches"):
         claim_publish_job(
             publish_job_path(tmp_path, job.job_id),
-            executor="codex",
+            executor="host_agent",
             executor_id="worker-1",
             executor_capabilities=["browser_session"],
             claim_token="claim-token-1234",
@@ -306,7 +306,7 @@ def test_checkpoint_rejects_receipt_from_unrelated_attempt(tmp_path: Path):
     path = publish_job_path(tmp_path, job.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-token-1234",
@@ -372,7 +372,7 @@ def test_fail_rejects_uncertain_in_progress_target(tmp_path: Path):
     path = publish_job_path(tmp_path, job.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-token-1234",
@@ -596,7 +596,7 @@ def test_republish_after_success_requires_explicit_confirmation(tmp_path: Path):
     path = publish_job_path(package, queued.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-republish-0001",
@@ -689,7 +689,7 @@ def test_partial_failure_requires_confirmation_before_republishing_published_tar
     path = publish_job_path(package, queued.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-partial-republish-0001",
@@ -843,7 +843,7 @@ def test_legacy_manual_only_meta_job_loads_but_cannot_be_claimed(tmp_path: Path)
     with pytest.raises(PublishJobTransitionError, match="legacy manual_only"):
         claim_publish_job(
             path,
-            executor="codex",
+            executor="host_agent",
             executor_id="worker-1",
             executor_capabilities=["meta_api"],
             now=NOW + timedelta(seconds=1),
@@ -934,7 +934,7 @@ def test_failed_request_creates_one_auditable_retry_job(tmp_path: Path):
     first_path = publish_job_path(package, first.job_id)
     claim_publish_job(
         first_path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-browser-0001",
@@ -984,8 +984,8 @@ def test_failed_request_creates_one_auditable_retry_job(tmp_path: Path):
     assert duplicate.job_id == retry.job_id
 
 
-@pytest.mark.parametrize("executor", ["codex", "claude_code"])
-def test_codex_and_claude_code_can_claim_with_required_capability(
+@pytest.mark.parametrize("executor", ["host_agent", "codex", "claude_code"])
+def test_host_agent_and_legacy_executors_can_claim_with_required_capability(
     tmp_path: Path,
     executor: str,
 ):
@@ -1015,14 +1015,14 @@ def test_claim_rejects_missing_capability_and_active_lease(tmp_path: Path):
     with pytest.raises(PublishJobTransitionError, match="lacks required"):
         claim_publish_job(
             path,
-            executor="codex",
+            executor="host_agent",
             executor_id="worker-1",
             executor_capabilities=["meta_api"],
             now=NOW + timedelta(seconds=1),
         )
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-browser-0001",
@@ -1058,7 +1058,7 @@ def test_claim_rejects_approval_revoked_by_later_draft(tmp_path: Path):
     with pytest.raises(PublishJobTransitionError, match="approval is no longer current"):
         claim_publish_job(
             publish_job_path(package, queued.job_id),
-            executor="codex",
+            executor="host_agent",
             executor_id="worker-1",
             executor_capabilities=["browser_session"],
             now=NOW + timedelta(seconds=1),
@@ -1081,7 +1081,7 @@ def test_stale_lock_files_do_not_permanently_block_claim(tmp_path: Path):
 
     claimed = claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         now=NOW + timedelta(seconds=1),
@@ -1194,7 +1194,7 @@ def test_partial_checkpoint_survives_crash_reclaim_and_failed_retry(tmp_path: Pa
     path = publish_job_path(package, queued.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-partial-0001",
@@ -1277,7 +1277,7 @@ def test_partial_checkpoint_survives_crash_reclaim_and_failed_retry(tmp_path: Pa
     retry_path = publish_job_path(package, retry.job_id)
     claim_publish_job(
         retry_path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-3",
         executor_capabilities=["browser_session"],
         claim_token="claim-partial-0003",
@@ -1314,7 +1314,7 @@ def test_reclaimed_in_progress_target_requires_reconciliation_not_restart(tmp_pa
     path = publish_job_path(package, queued.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-uncertain-0001",
@@ -1370,7 +1370,7 @@ def test_failed_target_checkpoint_cannot_be_cleared_by_restart(tmp_path: Path):
     path = publish_job_path(package, queued.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-failed-target-0001",
@@ -1418,7 +1418,7 @@ def test_retry_claim_requires_capabilities_only_for_unfinished_targets(tmp_path:
     path = publish_job_path(package, queued.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session", "meta_api"],
         claim_token="claim-mixed-0001",
@@ -1495,7 +1495,7 @@ def test_claim_revalidates_every_asset_receipt(tmp_path: Path, drift: str):
     with pytest.raises(PublishJobTransitionError, match="asset integrity"):
         claim_publish_job(
             path,
-            executor="codex",
+            executor="host_agent",
             executor_id="worker-1",
             executor_capabilities=["browser_session"],
             now=NOW + timedelta(seconds=1),
@@ -1509,7 +1509,7 @@ def test_expired_lease_can_be_reclaimed_but_old_token_cannot_progress(tmp_path: 
     path = publish_job_path(package, queued.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-browser-0001",
@@ -1545,7 +1545,7 @@ def test_mixed_completion_is_failed_and_retry_carries_published_target(tmp_path:
     path = publish_job_path(package, queued.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-browser-0001",
@@ -1641,7 +1641,7 @@ def test_complete_revalidates_asset_receipts_after_claim(tmp_path: Path):
     path = publish_job_path(package, queued.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-browser-0001",
@@ -1681,7 +1681,7 @@ def test_complete_requires_per_target_checkpoints(tmp_path: Path):
     path = publish_job_path(package, queued.job_id)
     claim_publish_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         executor_capabilities=["browser_session"],
         claim_token="claim-browser-0001",
@@ -1742,7 +1742,7 @@ def test_legacy_youtube_job_over_ten_images_is_readable_but_not_executable(tmp_p
     with pytest.raises(PublishJobTransitionError, match="at most 10"):
         claim_publish_job(
             path,
-            executor="codex",
+            executor="host_agent",
             executor_id="legacy-worker",
             executor_capabilities=["browser_session"],
             claim_token="claim-legacy-youtube-0001",
@@ -1759,7 +1759,7 @@ def test_claim_migrates_legacy_empty_target_states_and_completion_stays_fail_clo
     with pytest.raises(PublishJobTransitionError, match="immutable release bundle"):
         claim_publish_job(
             path,
-            executor="codex",
+            executor="host_agent",
             executor_id="legacy-worker",
             executor_capabilities=["browser_session"],
             claim_token="claim-legacy-checkpoint-0001",
@@ -1839,7 +1839,7 @@ def test_cli_list_claim_progress_and_complete_only_mutate_local_json(tmp_path: P
             "claim",
             str(path),
             "--executor",
-            "codex",
+            "host_agent",
             "--executor-id",
             "cli-worker",
             "--capability",

@@ -30,7 +30,6 @@ v1.0 2026-07-18 依四支成片拆解＋Ali/Jeff 對照的配方庫建立；
 DP 不負責重新理解整支影片的論述結構；它只在 Director 已定義的 exact event 內做素材搜尋、選片與
 render 規格，因此使用平衡型 model：
 
-- Codex：`gpt-5.6-terra`，reasoning `medium`。
 - Claude Code：最新 Opus；runtime 有 `claude-opus-5` 時優先使用。
 - 真正的下載、ffprobe、Hyperframes／Resolve render 與 materialization 全走 deterministic 工具，不用 LLM。
 
@@ -269,7 +268,7 @@ composition 類（quote_card/book_cover/transition_title/bigstat/worked_example�
 沿用既定契約（ADR-051 D5/D6/D8，模板見 brook-director SKILL Step 4b/5，
 不在此重複維護）：
 
-1. `asset_requests.yaml`（意圖）→ Codex computer-use 下載 → `asset_manifest.yaml`
+1. `asset_requests.yaml`（意圖）→ 當下的 agent 用 Claude in Chrome 下載 → `asset_manifest.yaml`
 2. 驗收逐項不可抽查：檔案存在 → SHA-256 寫回 `broll.asset.sha256` → ffprobe
    幀率、非 30fps conform 後重算 sha256 → failed 換備選重發或降級 none
 3. KOL：來源 URL＋`source_span`＋`attribution` 三必填；靜音使用；滿版不縮放

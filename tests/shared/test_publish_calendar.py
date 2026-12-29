@@ -102,7 +102,7 @@ def _state(platform: str, status: str, completed_at: datetime, fingerprint: str)
 
 def _claim(at: datetime) -> CarouselPublishClaim:
     return CarouselPublishClaim(
-        executor="codex",
+        executor="host_agent",
         executor_id="test-executor",
         executor_capabilities=["meta_api"],
         claim_token="claim-test-token",

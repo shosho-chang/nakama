@@ -132,7 +132,7 @@
       <div class="sho-mono sho-mono-up">修改工作</div>
       <h2 id="carousel-job-title">修改進度</h2>
       <p id="carousel-job-summary" role="status" aria-live="polite"></p>
-      <p class="carousel-job__handoff">{% if autorun_enabled %}純結構化的修改由本機直接執行完；含自由文字意見的工作仍需 Codex／Claude Code agent 認領下方編號。{% else %}建立工作不會自動喚醒 Agent；請回到目前執行此 episode 的 Codex／Claude Code task，要求它認領下方工作編號。{% endif %}</p>
+      <p class="carousel-job__handoff">{% if autorun_enabled %}純結構化的修改由本機直接執行完；含自由文字意見的工作仍需對話中的 Agent 認領下方編號。{% else %}建立工作不會自動喚醒 Agent；請回到目前執行此 episode 的對話，要求它認領下方工作編號。{% endif %}</p>
     </div>
     <progress id="carousel-job-progress" max="1" value="0">0%</progress>
     <ol id="carousel-job-steps" class="carousel-job__steps" aria-label="系統修改步驟"></ol>
@@ -144,7 +144,7 @@
         <div>
           <div id="carousel-editor-kicker" class="sho-mono sho-mono-up">卡片編輯</div>
           <h2 id="carousel-editor-title">編輯這張卡片</h2>
-          <p>{% if autorun_enabled %}送出後由本機直接重新出圖成新版本；不覆寫目前圖片、不自動核准，也不發布。{% else %}送出後只建立待認領修改工作；需由目前執行此 episode 的 Codex／Claude Code Agent 認領。不覆寫目前圖片、不自動核准，也不發布。{% endif %}</p>
+          <p>{% if autorun_enabled %}送出後由本機直接重新出圖成新版本；不覆寫目前圖片、不自動核准，也不發布。{% else %}送出後只建立待認領修改工作；需由目前執行此 episode 的 Agent 認領。不覆寫目前圖片、不自動核准，也不發布。{% endif %}</p>
         </div>
         <button id="carousel-editor-close" class="carousel-editor__close" type="button" aria-label="關閉編輯器">×</button>
       </header>
@@ -543,9 +543,9 @@ async function pollJob(job) {
     if (status === 'queued' || status === 'pending') {
       showJobState('queued', autorunEnabled
         ? `修改工作 ${job.jobId} 已建立，本機正在接手出圖。`
-        : `修改工作 ${job.jobId} 等待認領。請回到目前執行此 episode 的 Codex／Claude Code task，要求它認領此工作。`);
+        : `修改工作 ${job.jobId} 等待認領。請回到目前執行此 episode 的對話，要求它認領此工作。`);
     } else {
-      showJobState('running', payload.message || `Codex／Claude Code Agent 正在處理修改工作 ${job.jobId}。`);
+      showJobState('running', payload.message || `Agent 正在處理修改工作 ${job.jobId}。`);
     }
     storageSet(jobKey, JSON.stringify(job));
     pollTimer = window.setTimeout(() => pollJob(job), 1800);
@@ -622,7 +622,7 @@ reviewForm.addEventListener('submit', async (event) => {
     storageRemove(draftKey);
     storageSet(jobKey, JSON.stringify(job));
     showJobState(normaliseJobStatus(payload), normaliseJobStatus(payload) === 'queued'
-      ? `修改工作 ${job.jobId} 已建立，等待目前執行此 episode 的 Codex／Claude Code Agent 認領。`
+      ? `修改工作 ${job.jobId} 已建立，等待目前執行此 episode 的 Agent 認領。`
       : '修改工作已建立，正在取得進度。');
     await pollJob(job);
   } catch (error) {
@@ -1831,7 +1831,7 @@ async function submitEditorChanges(scope) {
     // 「送出中…」。
     busySource = null;
     updateEditorAction();
-    showJobState(normaliseJobStatus(payload), `修改工作 ${job.jobId} 已建立，等待目前執行此 episode 的 Codex／Claude Code Agent 認領。`, {focus: true});
+    showJobState(normaliseJobStatus(payload), `修改工作 ${job.jobId} 已建立，等待目前執行此 episode 的 Agent 認領。`, {focus: true});
     await pollJob(job);
   } catch (error) {
     busy = false;
@@ -1865,7 +1865,7 @@ if (!approved && resumableJobRaw) {
     if (resumableJob.manifestSha256 === reviewForm.dataset.manifestSha && resumableJob.statusUrl) {
       busy = true;
       updateActions();
-      showJobState('queued', `已恢復修改工作 ${resumableJob.jobId}，正在讀取狀態；若仍待認領，請回到原 Codex／Claude Code task。`);
+      showJobState('queued', `已恢復修改工作 ${resumableJob.jobId}，正在讀取狀態；若仍待認領，請回到原本的對話。`);
       pollJob(resumableJob);
     } else {
       storageRemove(jobKey);

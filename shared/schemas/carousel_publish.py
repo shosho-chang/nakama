@@ -67,7 +67,8 @@ class CarouselPublishTarget(PublishModel):
 
 
 class CarouselPublishClaim(PublishModel):
-    executor: Literal["codex", "claude_code"]
+    # 新工作一律寫 host_agent；另外兩個值只為了讀得回以前存下的工作。
+    executor: Literal["host_agent", "codex", "claude_code"]
     executor_id: str = Field(min_length=1, max_length=200)
     executor_capabilities: list[CarouselPublishCapability] = Field(min_length=1)
     claim_token: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{7,127}$")

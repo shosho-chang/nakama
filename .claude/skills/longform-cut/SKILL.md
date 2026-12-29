@@ -657,8 +657,8 @@ category／implementation component 分類，不可只看它來自哪個 JSON：
 - 畫面顯示 `DESCRIPTION_DRAFT_INTERRUPTED` 代表 provider／證據暫不可用；在同一頁按「重試產生
   Description」續跑。空白 description 不得直接進 Publish review。Release 已有非空 description
   一律視為人工稿，重跑不得覆蓋。
-- prompt 與機械 AI-slop gate 的 canonical 實作在 `agents/usopp/video_description.py`；Skill、
-  Claude Code 或 Codex 都必須呼叫這個 seam，不可另寫一份 prompt 漂移。
+- prompt 與機械 AI-slop gate 的 canonical 實作在 `agents/usopp/video_description.py`；Skill 與
+  當下的 agent 都必須呼叫這個 seam，不可另寫一份 prompt 漂移。
 
 ### 發布授權、進度與 CC 補傳
 
