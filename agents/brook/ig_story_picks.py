@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -24,7 +25,6 @@ from shared.episode_transcript import EpisodeTranscriptError, resolve_transcript
 from shared.ig_stories import NotReady
 
 MODEL = "claude-opus-5-6"
-ASK_TIMEOUT = 300.0
 WANTED = 12  # 請模型給幾句；畫面不能用的會剔掉
 KEEP = 6  # 留幾句給他換
 MAX_CUES, MAX_CHARS, MAX_LINE = 3, 27, 14
@@ -77,37 +77,19 @@ SYSTEM = """你在幫一個華語訪談 podcast 挑 IG 限時動態上的對話�
 - 單獨看會讓人誤會來賓意思的、講別人壞話的、講到家人難堪或隱私的，不要挑。
 - 一段是連續的 1 到 3 句字幕，合起來 6 到 26 個字；每一句字幕最多 14 個字。
 
-再從標題裡挑一個最抓人的詞圈起來：2 到 6 個字，要跟標題原文一字不差。"""
+再從標題裡挑一個最抓人的詞圈起來：2 到 6 個字，要跟標題原文一字不差。
 
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        "quotes": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {"first": {"type": "integer"}, "last": {"type": "integer"}},
-                "required": ["first", "last"],
-                "additionalProperties": False,
-            },
-        },
-        "ring": {"type": "string"},
-    },
-    "required": ["quotes", "ring"],
-    "additionalProperties": False,
-}
+只回一個 JSON，不要其他文字。first、last 是那一段頭尾兩句的編號：
+{"quotes": [{"first": 12, "last": 13}], "ring": "標題裡的詞"}"""
 
 
 def _ask(prompt: str) -> dict[str, Any]:
-    from shared.agent_sdk import run_text
+    """只走 Claude 訂閱；訂閱用不了就丟例外，不會改打付費 API。"""
+    from shared.anthropic_client import ask_claude
+    from shared.llm_json import extract_json_object
 
-    return run_text(
-        prompt,
-        system=SYSTEM,
-        model=MODEL,
-        output_schema=SCHEMA,
-        timeout_s=ASK_TIMEOUT,
-        call_class="batch",
+    return extract_json_object(
+        ask_claude(prompt, system=SYSTEM, model=MODEL, auth_policy="subscription_required")
     )
 
 
@@ -307,7 +289,9 @@ def pick(
         path, second, face = found
         key = f"q{quote[0].n}"
         frames_dir.mkdir(parents=True, exist_ok=True)
-        os.replace(path, frames_dir / f"{key}.jpg")
+        staged = frames_dir / f".{key}.tmp.jpg"
+        shutil.copyfile(path, staged)  # 暫存在 C 槽、集數在 G 槽，跨磁碟不能直接 replace
+        os.replace(staged, frames_dir / f"{key}.jpg")
         lines.append(
             {
                 "id": key,

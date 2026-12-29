@@ -66,8 +66,7 @@ def minutes(episode_dir: Path) -> int:
         raise ig_stories.NotReady("讀不到完整節目的長度") from error
 
 
-def _quote(episode_dir: Path, kind: ig_stories.Kind) -> Optional[dict[str, Any]]:
-    line = ig_stories.line_of(episode_dir, kind)
+def _quote(episode_dir: Path, line: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     if line is None:
         return None
     frame = Path(episode_dir) / ig_stories.FRAMES / f"{line['id']}.jpg"
@@ -150,6 +149,16 @@ def _has_picks(episode_dir: Path, title: str) -> bool:
     return picks.get("title") == title and len(ig_stories.lines(episode_dir)) >= 2
 
 
+def _candidates(episode_dir: Path, *, only_chosen: bool) -> dict[str, list]:
+    """每一張依序試哪幾句。整批做的時候，排不下就換一張圖都沒用到的下一句。"""
+    chosen = {k.key: ig_stories.line_of(episode_dir, k) for k in ig_stories.KINDS if k.quote}
+    if any(line is None for line in chosen.values()):
+        raise ig_stories.NotReady("對話框沒有台詞可以用")
+    taken = {line["id"] for line in chosen.values()}
+    spare = [x for x in ig_stories.lines(episode_dir) if x["id"] not in taken]
+    return {key: [line, *([] if only_chosen else spare)] for key, line in chosen.items()}
+
+
 def render(
     episode_dir: Path,
     *,
@@ -162,7 +171,7 @@ def render(
 ) -> list[Path]:
     """要做的都做好才換上去：做到一半失敗，原本的圖不動。原因記進紀錄後照丟。
 
-    ``kinds`` 沒給就是四張。只重做一兩張是他在頁面上換了台詞。
+    ``kinds`` 沒給就是四張。只重做一兩張是他在頁面上換了台詞：用他選的那句，排不下就說排不下。
     """
     from PIL import Image
 
@@ -171,7 +180,10 @@ def render(
     wanted = [k for k in ig_stories.KINDS if kinds is None or k.key in set(kinds)]
     try:
         src = ig_stories.source(episode_dir)
-        if repick or not _has_picks(episode_dir, src.full_title):
+        source_now = ig_stories.fingerprint(src)
+        if kinds is not None and ig_stories.outdated(episode_dir):
+            raise ig_stories.NotReady("標題、說明欄或封面改過了，要先重做圖")
+        if kinds is None and (repick or not _has_picks(episode_dir, src.full_title)):
             picks = {**pick(episode_dir, src.full_title, on_step), "title": src.full_title}
             fresh = {k.key: {"line": None} for k in ig_stories.KINDS if k.quote}
             ig_stories.update(episode_dir, {"picks": picks, "items": fresh})
@@ -179,25 +191,38 @@ def render(
         intro = saved.get("intro") if intro is None else intro
         ring = str((saved.get("picks") or {}).get("ring") or "")
         length = minutes(episode_dir)
+        candidates = _candidates(episode_dir, only_chosen=kinds is not None)
+        used: dict[str, dict] = {}
         on_step("出圖")
         done: list[Path] = []
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             tmp, shots = Path(td), {}
             for kind in wanted:
-                quote = _quote(episode_dir, kind)
-                if kind.quote and quote is None:
-                    raise ig_stories.NotReady("對話框沒有台詞可以用")
                 html, shot = tmp / f"{kind.key}.html", tmp / f"{kind.key}.png"
-                page = build_html(
-                    kind, src, quote=quote, ring=ring, length=length, intro=intro or ""
-                )
-                html.write_text(page, encoding="utf-8")
-                _shoot(html, shot, tmp / "chrome", run)
-                image = Image.open(shot).convert("RGB")
-                if image.size != (WIDTH, HEIGHT):
-                    raise RuntimeError(f"{kind.label} 的尺寸不對：{image.size}")
-                if image.getpixel((2, 2)) == _UNFINISHED:
+                tries = candidates.get(kind.key) or [None]
+                for nth, line in enumerate(tries):
+                    page = build_html(
+                        kind,
+                        src,
+                        quote=_quote(episode_dir, line),
+                        ring=ring,
+                        length=length,
+                        intro=intro or "",
+                    )
+                    html.write_text(page, encoding="utf-8")
+                    _shoot(html, shot, tmp / "chrome", run)
+                    with Image.open(shot) as opened:
+                        image = opened.convert("RGB")
+                    if image.size != (WIDTH, HEIGHT):
+                        raise RuntimeError(f"{kind.label} 的尺寸不對：{image.size}")
+                    if image.getpixel((2, 2)) != _UNFINISHED:
+                        break
+                else:
                     raise ig_stories.NotReady(f"{kind.label} 的字或畫面排不下")
+                if nth:
+                    used[kind.key] = {"line": line["id"]}
+                    for rest in candidates.values():  # 兩張不要用到同一句
+                        rest[:] = [x for x in rest if x["id"] != line["id"]]
                 shots[kind.key] = image
             out_dir.mkdir(parents=True, exist_ok=True)
             for key, image in shots.items():
@@ -209,9 +234,9 @@ def render(
         why = str(error) if isinstance(error, ig_stories.NotReady) else type(error).__name__
         ig_stories.update(episode_dir, {"error": f"圖沒做成：{why}"[:300]})
         raise
-    change: dict[str, Any] = {"intro": intro or None, "error": None}
+    change: dict[str, Any] = {"intro": intro or None, "error": None, "items": used}
     if kinds is None:
-        change |= {"made_at": datetime.now(UTC).isoformat(), "source_revision": src.revision}
+        change |= {"made_at": datetime.now(UTC).isoformat(), "source": source_now}
     ig_stories.update(episode_dir, change)
     return done
 

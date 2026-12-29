@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -165,6 +166,14 @@ def record(episode_dir: Path) -> dict[str, Any]:
     return value if value.get("schema") == SCHEMA else {}
 
 
+def fingerprint(src: Source) -> str:
+    """圖上會出現的字和封面；變了就是圖舊了。"""
+    parts = (src.full_title, src.title_emphasis, src.description, src.guest_name, src.guest_title)
+    digest = hashlib.sha256("\0".join((*parts, str(src.number))).encode())
+    digest.update(src.cover.read_bytes())
+    return digest.hexdigest()
+
+
 def update(episode_dir: Path, change: dict[str, Any]) -> dict[str, Any]:
     """併進紀錄再寫回去。``items`` 逐張合併；值給 None 就是拿掉那一欄。"""
     path = Path(episode_dir) / RECORD
@@ -241,10 +250,12 @@ def youtube_link(video_id: Optional[str]) -> str:
 def _state(item: dict, image, link: str, at, meta_at, now: datetime) -> str:
     if item.get("posted_at"):
         return POSTED
+    if meta_at is not None and meta_at <= now:
+        return CHECK  # 後來改了時間或改成不發，但 Meta 那邊沒動：很可能已經發了
     if item.get("skip"):
-        return CANCEL if meta_at is not None and meta_at > now else SKIPPED
+        return CANCEL if meta_at is not None else SKIPPED
     if meta_at is not None and (at is None or meta_at == at):
-        return IN_META if meta_at > now else CHECK
+        return IN_META
     if image is None:
         return NO_IMAGE
     if at is not None and at <= now:
@@ -299,10 +310,12 @@ def handed_over(episode_dir: Path) -> dict[str, tuple[datetime, bool]]:
 
 
 def outdated(episode_dir: Path) -> bool:
-    """圖做好之後，IG 圖卡又改過版：圖上的字可能不一樣了。"""
-    made = record(episode_dir).get("source_revision")
-    current = _json(Path(episode_dir) / "ig-carousel" / "current.json").get("revision")
-    return bool(made and current and made != current)
+    """圖做好之後，標題、說明欄、封面或圖卡上來賓的稱呼又改過。"""
+    made = record(episode_dir).get("source")
+    try:
+        return bool(made) and made != fingerprint(source(episode_dir))
+    except (NotReady, OSError):
+        return False
 
 
 def record_scheduled(episode_dir: Path, kind: str, at: datetime) -> None:

@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 from typing import Callable, Optional
 
+import psutil
+
 from shared.background_job import atomic_job_write, job_expired, load_job, new_job
 from shared.ig_stories import STORIES_DIR, record, update
 from thousand_sunny.ig_cards_autostart import _log_dir, _spawn
@@ -20,10 +22,15 @@ TIMEOUT_SECONDS = 15 * 60
 _ROOT = Path(__file__).resolve().parent.parent
 
 
+def _dead(job: dict) -> bool:
+    """receipt 還寫著在做，但時間到了，或那個行程已經不在。"""
+    return job_expired(job) or bool(job.get("pid")) and not psutil.pid_exists(int(job["pid"]))
+
+
 def running(episode_dir: Path) -> Optional[str]:
-    """正在做的話，回做到哪一步；沒在做就 None。超過時限的當作掛了。"""
+    """正在做的話，回做到哪一步；沒在做、或做到一半掛了就 None。"""
     job = load_job(Path(episode_dir) / RECEIPT)
-    if not job or job.get("status") != "running" or job_expired(job):
+    if not job or job.get("status") != "running" or _dead(job):
         return None
     return str(job.get("step") or "準備")
 
@@ -31,8 +38,8 @@ def running(episode_dir: Path) -> Optional[str]:
 def failure(episode_dir: Path) -> str:
     """上一次沒做成的原因（出圖自己記的）；行程掛掉、沒留下話的也要說。"""
     job = load_job(Path(episode_dir) / RECEIPT) or {}
-    if job.get("status") == "running" and job_expired(job):
-        return "圖沒做成：做太久沒有回報"
+    if job.get("status") == "running" and _dead(job):
+        return "圖沒做成：做到一半停了"
     return str(record(episode_dir).get("error") or "")
 
 
@@ -54,9 +61,10 @@ def start(
     command += ["--episode", str(episode_dir), "--receipt", str(receipt)]
     command += ["--attempt-id", str(job["attempt_id"])]
     try:
-        (spawn or _spawn)(command, _log_dir() / f"stories-{episode_dir.name}.log")
+        process = (spawn or _spawn)(command, _log_dir() / f"stories-{episode_dir.name}.log")
     except OSError as error:
         atomic_job_write(receipt, {**job, "status": "failed"})
         update(episode_dir, {"error": f"圖沒做成：開不起來（{error}）"[:300]})
         raise
+    atomic_job_write(receipt, {**job, "pid": getattr(process, "pid", None)})
     return True

@@ -42,7 +42,7 @@
     </header>
 
     {% if blocked and not made %}<p class="igs-none">{{ blocked }}</p>{% endif %}
-    {% if outdated and not handed %}<p class="igs-old">IG 圖卡改過版了，這幾張還是舊的字。</p>{% endif %}
+    {% if outdated and not handed %}<p class="igs-old">標題、說明欄或封面改過了，這幾張圖還是舊的。</p>{% endif %}
 
     {% if made %}
     <form class="igs-row" id="igs-form" method="post" action="{{ base }}">
@@ -53,12 +53,12 @@
         <legend class="igs-sr">{{ c.s.kind.label }}</legend>
         <a class="igs-pic" href="{{ base }}/{{ k }}.png?v={{ c.version }}" target="_blank" rel="noopener" aria-label="{{ c.s.kind.label }}，看原圖">
           <img src="{{ base }}/{{ k }}.png?v={{ c.version }}" alt="" width="1080" height="1920">
-          {{ stk.sticker(c.s.sticker, c.s.kind.at) }}
+          {{ stk.sticker(c.sticker, c.s.kind.at) }}
         </a>
         <div class="igs-f">
           <p class="igs-h"><b>{{ c.s.kind.label }}</b><span class="pjd-tone--{{ c.who }}">{{ c.action or c.who_label }}</span></p>
           <label class="igs-l" for="st-{{ k }}">貼紙文字</label>
-          <input class="sho-input" id="st-{{ k }}" name="sticker_{{ k }}" value="{{ c.s.sticker }}" maxlength="{{ sticker_max }}" autocomplete="off" data-stk-in{{ ' readonly' if c.s.locked }}>
+          <input class="sho-input" id="st-{{ k }}" name="sticker_{{ k }}" value="{{ c.sticker }}" maxlength="{{ sticker_max }}" autocomplete="off" data-stk-in{{ ' readonly' if c.s.locked }}>
           <span class="igs-l">連結</span>
           {% if c.s.link %}<a class="sho-lk igs-link" href="{{ c.s.link }}" target="_blank" rel="noopener">{{ c.link_label }} 單集頁</a>
           {% else %}<span class="igs-link igs-link--no">還沒有</span>{% endif %}

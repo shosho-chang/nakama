@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import tempfile
+from collections.abc import Mapping
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Optional
@@ -116,6 +117,19 @@ def stories_page(
     if not check_auth(nakama_auth):
         return RedirectResponse(f"/login?next={_page_url(episode)}", status_code=302)
     episode_dir = _episode_dir(episode, nakama_auth)
+    return _page(request, episode, episode_dir, saved=bool(saved), error=error)
+
+
+def _page(
+    request: Request,
+    episode: str,
+    episode_dir: Path,
+    *,
+    saved: bool = False,
+    error: str = "",
+    typed: Optional[Mapping] = None,
+):
+    """``typed``：存不成時他剛填的那一份，原樣放回去。"""
     now = datetime.now(UTC)
     target = _full_target(episode)
     stories = igs.stories(
@@ -130,17 +144,23 @@ def stories_page(
     cards = []
     for story in stories:
         who, action = ed._story_step(story)
+        key = story.kind.key
+        mine = typed if typed is not None and f"at_{key}" in typed else {}
+        at = publish_time.to_input(story.at or story.meta_at or hints.get(key))
+        skipped = story.state in (igs.SKIPPED, igs.CANCEL)
+        line = (igs.line_of(episode_dir, story.kind) or {}).get("id")
         cards.append(
             {
                 "s": story,
                 "who": who,
                 "who_label": ed.WHO_LABEL[who],
                 "action": action,
-                "at": publish_time.to_input(story.at or story.meta_at or hints.get(story.kind.key)),
-                "skipped": story.state in (igs.SKIPPED, igs.CANCEL),
+                "at": mine.get(f"at_{key}", at),
+                "sticker": mine.get(f"sticker_{key}", story.sticker),
+                "skipped": mine.get(f"skip_{key}") == "1" if mine else skipped,
                 "link_label": igs.PLATFORM_LABEL[story.kind.platform],
                 "version": int(story.image.stat().st_mtime) if story.image else 0,
-                "line": (igs.line_of(episode_dir, story.kind) or {}).get("id"),
+                "line": mine.get(f"line_{key}", line),
             }
         )
     made, step = all(s.image for s in stories), ig_stories_make.running(episode_dir)
@@ -162,9 +182,10 @@ def stories_page(
             "step": step,
             "lines": igs.lines(episode_dir),
             "error": error[:200] or failed,
-            "saved": bool(saved),
+            "saved": saved,
             "sticker_max": igs.STICKER_MAX,
         },
+        status_code=422 if typed is not None else 200,
     )
 
 
@@ -259,8 +280,8 @@ async def save(request: Request, episode: str, nakama_auth: str | None = Cookie(
                 raise ValueError(f"{kind.label} 選的時間已經過了。")
             times[kind.key] = at
     except ValueError as error:
-        return RedirectResponse(_page_url(episode, error=str(error)), status_code=303)
-    igs.update(episode_dir, {"items": items})
+        return _page(request, episode, episode_dir, error=str(error), typed=form)
+    igs.update(episode_dir, {"items": items, "error": None})
     for key, at in times.items():
         set_plan(episode, igs.piece(key), at)
     if redraw:

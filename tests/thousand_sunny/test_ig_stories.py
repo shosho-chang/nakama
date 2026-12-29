@@ -8,9 +8,11 @@ from __future__ import annotations
 import base64
 import importlib
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import quote, unquote
+from urllib.parse import quote, urlsplit
+from urllib.request import url2pathname
 
 import pytest
 from fastapi.testclient import TestClient
@@ -155,6 +157,47 @@ class TestPicks:
         assert not picks.only_guest(host, refs)
         assert not picks.only_guest(shot(0, 200, 480, 270), refs)
 
+    def test_frames_reach_an_episode_on_another_drive(self, episode, tmp_path, monkeypatch):
+        """暫存在 C 槽、集數在 G 槽：Windows 的 os.replace 不能跨磁碟。"""
+        video = episode / "editorial-master" / "v1" / "master.mp4"
+        video.parent.mkdir(parents=True)
+        video.write_bytes(b"x")
+        tmp = tmp_path / "C-temp"
+        frame, real = _png(tmp / "a.png"), picks.os.replace
+
+        def same_folder_only(a, b):
+            if Path(a).parent != Path(b).parent:
+                raise OSError(17, "cannot move the file to a different disk drive")
+            real(a, b)
+
+        face = {"box": [0.5, 0.2, 0.7, 0.6], "mouth": [0.6, 0.5], "score": 1.0}
+        monkeypatch.setattr(picks.os, "replace", same_folder_only)
+        monkeypatch.setattr(picks, "camera_references", lambda _d: {"guest": [1], "host": []})
+        monkeypatch.setattr(picks, "guest_cues", lambda _d: self.CUES)
+        monkeypatch.setattr(picks, "guest_name", lambda _d: "洪元建")
+        monkeypatch.setattr(picks, "_landmarker", lambda: None)
+        monkeypatch.setattr(picks, "best_frame", lambda *_a: (frame, 1.0, face))
+        answer = {"quotes": [{"first": 1, "last": 2}, {"first": 5, "last": 5}], "ring": "會餓死"}
+        frames = episode / igs.FRAMES
+        got = picks.pick(episode, TITLE, frames, tmp, ask=lambda _p: answer)
+        igs.update(episode, {"picks": got})
+        assert [x["id"] for x in igs.lines(episode)] == ["q1", "q5"]
+        assert sorted(p.name for p in frames.iterdir()) == ["q1.jpg", "q5.jpg"]
+
+    def test_asks_only_through_the_subscription(self, monkeypatch):
+        import shared.anthropic_client as client_module
+
+        asked = {}
+
+        def ask(prompt, **kw):
+            asked.update(kw)
+            return '```json\n{"quotes": [{"first": 5, "last": 5}], "ring": "會餓死"}\n```'
+
+        monkeypatch.setattr(client_module, "ask_claude", ask)
+        quotes, ring = picks.checked(picks._ask("x"), self.CUES, TITLE)
+        assert asked["auth_policy"] == "subscription_required"
+        assert ([c.n for c in quotes[0]], ring) == ([5], "會餓死")
+
     def test_moments_stay_inside_the_line(self):
         times = picks.moments(self.CUES[:2])
         assert times[0] >= 0.0 and times[-1] <= 2.0 and times == sorted(times)
@@ -193,10 +236,24 @@ class TestState:
         assert _state(episode, "apple") == igs.SKIPPED
         assert _state(episode, "youtube") == igs.CANCEL
 
-    def test_a_newer_carousel_makes_the_images_outdated(self, episode):
-        igs.update(episode, {"source_revision": "r002"})
-        assert not igs.outdated(episode)
-        _json(episode / "ig-carousel" / "current.json", {"revision": "r003"})
+    def test_meta_may_have_posted_before_the_change_got_there(self, episode):
+        """排 22:00，後來改時間或不發，但 Meta 沒動到：22:00 一過就要先去看，不能再排一次。"""
+        _make_images(episode)
+        meta, later = NOW + timedelta(hours=1), NOW + timedelta(hours=1, minutes=5)
+        igs.record_scheduled(episode, "youtube", meta)
+        assert _state(episode, at=meta + timedelta(hours=1), now=later) == igs.CHECK
+        igs.update(episode, {"items": {"youtube": {"skip": True}}})
+        assert _state(episode, now=later) == igs.CHECK
+
+    def test_changed_words_or_cover_make_the_images_outdated(self, episode):
+        assert not igs.outdated(episode)  # 還沒做過
+        for name, text in (("title-full.txt", "換了 ft. 洪元建"), ("description-full.txt", "新的")):
+            igs.update(episode, {"source": igs.fingerprint(igs.source(episode))})
+            assert not igs.outdated(episode)
+            (episode / "final" / name).write_text(text, encoding="utf-8")
+            assert igs.outdated(episode)
+        igs.update(episode, {"source": igs.fingerprint(igs.source(episode))})
+        _png(episode / "final" / "cover-full.png", (50, 50))
         assert igs.outdated(episode)
 
 
@@ -268,7 +325,7 @@ class TestRender:
         made = renderer.render(episode, intro="一句介紹。", pick=pick, run=_chrome)
         assert [p.stem for p in made] == ["show", "youtube", "spotify", "apple"]
         saved = igs.record(episode)
-        assert saved["source_revision"] == "r002" and saved["intro"] == "一句介紹。"
+        assert not igs.outdated(episode) and saved["intro"] == "一句介紹。"
         assert not list((episode / "ig-stories").glob(".*"))
         renderer.render(episode, pick=pick, run=_chrome)
         assert asked == [TITLE]  # 重做圖不重挑
@@ -303,6 +360,33 @@ class TestRender:
         with pytest.raises(igs.NotReady, match="排不下"):
             renderer.render(episode, pick=_picked, run=unfinished)
         assert not list((episode / "ig-stories").glob("*.png"))
+
+    def test_a_line_that_does_not_fit_gives_way_to_the_next_one(self, episode):
+        def picky(cmd, **_kw):
+            _chrome(cmd)
+            html = Path(url2pathname(urlsplit(cmd[-1]).path)).read_text(encoding="utf-8")
+            if "我畫漫畫應該會餓死" in html.partition("window.STORY")[2]:
+                out = next(a.split("=", 1)[1] for a in cmd if a.startswith("--screenshot="))
+                image = Image.open(out).convert("RGB")
+                image.paste((255, 0, 255), (0, 0, 6, 6))
+                image.save(out)
+
+        renderer.render(episode, pick=_picked, run=picky)
+        ids = {k.key: igs.line_of(episode, k)["id"] for k in igs.KINDS if k.quote}
+        assert ids == {"youtube": "q3", "apple": "q2"}
+        igs.update(episode, {"items": {"apple": {"line": "q1"}}})
+        with pytest.raises(igs.NotReady, match="排不下"):  # 他自己選的那句不偷換
+            renderer.render(episode, kinds=["apple"], run=picky)
+
+    def test_changing_a_line_never_asks_for_new_picks(self, episode):
+        renderer.render(episode, pick=_picked, run=_chrome)
+        (episode / "final" / "title-full.txt").write_text("換了標題 ft. 洪元建", encoding="utf-8")
+
+        def never(*_a):
+            raise AssertionError("換台詞不該重挑")
+
+        with pytest.raises(igs.NotReady, match="先重做圖"):
+            renderer.render(episode, kinds=["apple"], pick=never, run=_chrome)
 
     def test_copy_cannot_break_out_of_the_script_tag(self, episode):
         src = igs.source(episode)
@@ -360,7 +444,20 @@ class TestProjectPage:
         job = json.loads((episode / maker.RECEIPT).read_text(encoding="utf-8"))
         _json(episode / maker.RECEIPT, {**job, "deadline_at": "2026-01-01T00:00:00+00:00"})
         (row,) = self._rows(episode)
-        assert (row.who, row.make) == (ed.STUCK, "再試一次") and "沒有回報" in row.note
+        assert (row.who, row.make) == (ed.STUCK, "再試一次") and "停了" in row.note
+
+    def test_a_dead_process_is_not_still_working(self, episode):
+        import subprocess
+        import sys
+        from types import SimpleNamespace
+
+        maker.start(episode, spawn=lambda *_a: SimpleNamespace(pid=os.getpid()))
+        assert maker.running(episode) == "準備"
+        gone = subprocess.Popen([sys.executable, "-c", ""])
+        gone.wait()
+        job = json.loads((episode / maker.RECEIPT).read_text(encoding="utf-8"))
+        _json(episode / maker.RECEIPT, {**job, "pid": gone.pid})
+        assert maker.running(episode) is None and "停了" in maker.failure(episode)
 
     def test_schedule_lists_only_real_stories(self, episode):
         items = ed.collect(episode, now=NOW, finished_lookup=lambda _d: {}).items
@@ -432,9 +529,19 @@ class TestPage:
         past = _local(datetime.now(UTC) - timedelta(hours=1))
         for bad in ({"at_apple": past}, {"sticker_show": "字" * 26}):
             change = {"sticker_youtube": "看完整節目", **bad}
-            r = client.post(URL, data=self._form(**change))
-            assert "error=" in r.headers["location"]
+            r = client.post(URL, data=self._form(**change, skip_spotify="1"))
+            assert r.status_code == 422 and "⚠" in r.text
             assert "items" not in igs.record(episode) and not get_plans(EP)
+            # 其他填好的還在，不用重打
+            assert 'value="看完整節目"' in r.text and r.text.count(" checked") == 1
+            assert next(iter(bad.values())) in r.text
+
+    def test_a_good_save_clears_an_old_failure(self, client, episode):
+        _make_images(episode)
+        igs.update(episode, {"error": "圖沒做成：YouTube 的字或畫面排不下"})
+        assert "排不下" in client.get(URL).text
+        client.post(URL, data=self._form())
+        assert "排不下" not in client.get(URL).text
 
     def test_what_meta_holds_cannot_change_silently(self, client, episode):
         _make_images(episode)
@@ -442,7 +549,7 @@ class TestPage:
         set_plan(EP, "story:youtube", at)
         igs.record_scheduled(episode, "youtube", at)
         r = client.post(URL, data=self._form(sticker_youtube="換一句"))
-        assert "不發" in unquote(r.headers["location"])  # 清空時間不等於取消
+        assert r.status_code == 422 and "不發的話勾" in r.text  # 清空時間不等於取消
         client.post(URL, data=self._form(sticker_youtube="換一句", at_youtube=_local(at)))
         assert "sticker" not in igs.record(episode)["items"]["youtube"]
         assert client.post(f"{URL}/make").status_code == 409
