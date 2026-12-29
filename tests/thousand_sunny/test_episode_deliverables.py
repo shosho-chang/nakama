@@ -428,7 +428,7 @@ class TestFiltersAndMarks:
         )
         result = ed.collect(episode, vault=vault, now=NOW)
         counts = {f["key"]: f["count"] for f in result.filters}
-        assert counts["all"] == len(result.items) == 6
+        assert counts["all"] == len(result.items) == 7
         assert counts["doing"] >= 1  # 排程中的完整節目算在「進行中」
 
     def test_unmark_and_unknown_key(self, episode):
