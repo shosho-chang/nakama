@@ -16,6 +16,7 @@ This router replaces the retired ADR-031 7-stage workspace with two thin pages:
 A podcast project linked to an episode also shows 產出 — every deliverable of that
 episode, its stage and who moves next (``thousand_sunny.episode_deliverables``,
 修修 2026-12-05). Like the task rollups, it is computed on read, never stored.
+The link itself is made on read when exactly one folder matches (``_auto_link``).
 
 Every number is computed on read (ADR-068: no stats snapshots). Task membership
 and 🍅 semantics are shared with the Weekly dashboard: tasks come from
@@ -28,12 +29,15 @@ Auth: HMAC cookie (mirrors ``bridge_weekly.py``).
 from __future__ import annotations
 
 import hashlib
+import sys
 import unicodedata
+from collections import Counter
 from datetime import date
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
+import yaml
 from fastapi import APIRouter, Cookie, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -291,6 +295,42 @@ def _is_podcast(entry: ProjectEntry) -> bool:
     return entry.kind == "podcast" or bool(entry.episode) or entry.name.startswith("【Pod】")
 
 
+def _auto_link(vault: Path, projects: list[ProjectEntry]) -> list[ProjectEntry]:
+    """名字剛好對到唯一一個集數資料夾的 podcast 專案，直接連上（修修 2026-12-30）。
+
+    不猜的情況都留給手動選單：資料夾已被別的專案連走、兩個專案搶同一個資料夾、
+    這個專案連過或解除過（``episode_link`` 有值）、已封存。驗收站只看不寫；看不到
+    集數根目錄的 Bridge（VPS）也不寫。回傳更新後的專案清單。"""
+    waiting = [p for p in projects if _is_podcast(p) and not p.episode and not p.episode_link]
+    root = episode_deliverables.episodes_root()
+    if not any(not p.archived for p in waiting) or root is None or acceptance.active():
+        return projects
+    try:
+        # 不設上限：清單被截斷的話，「唯一一個」就不可靠了
+        folders = episode_deliverables.list_episode_folders(root, limit=sys.maxsize)
+    except OSError:
+        logger.exception("auto-link: episode root unreadable: %s", root)
+        return projects
+    taken = {p.episode for p in projects if p.episode}
+    hits = {p.name: episode_deliverables.suggest_episode(p.name, folders) for p in waiting}
+    claims = Counter(h for h in hits.values() if h)
+    linked = False
+    for p in waiting:
+        hit = hits[p.name]
+        if p.archived or not hit or claims[hit] > 1:
+            continue
+        if unicodedata.normalize("NFC", hit) in taken:
+            continue
+        try:
+            if set_project_episode(vault, p.name, hit, auto=True):
+                linked = True
+                logger.info("project episode auto-linked: %s → %r", p.name, hit)
+        except (ProjectError, OSError, yaml.YAMLError):
+            # 檔案被 Obsidian／同步佔用之類：頁面照常顯示手動選單，下次開頁再試
+            logger.exception("auto-link failed: %s → %r", p.name, hit)
+    return list_projects(vault) if linked else projects
+
+
 def _episode_date(episode: str) -> str:
     d = episode[:8]
     return f"{d[:4]}-{d[4:6]}-{d[6:]}" if d.isdigit() else ""
@@ -341,6 +381,7 @@ def _overview(active: list[dict], entries: dict[str, ProjectEntry], vault: Path)
                 "v": v,
                 "episode": entry.episode,
                 "date": _episode_date(entry.episode),
+                "auto": entry.episode_link == "auto",
                 "cells": cells,
                 "you": sum(1 for c in cells.values() if c.who == episode_deliverables.YOU),
                 "done": bool(cells)
@@ -375,7 +416,7 @@ async def projects_index(
         saved_msg = f"已刪除「{deleted}」{with_tasks}，可從資源回收筒救回。"
 
     vault = get_vault_path()
-    projects = list_projects(vault)
+    projects = _auto_link(vault, list_projects(vault))
     all_tasks = WeeklyIndexer(vault).read_tasks()
     members = {p.name: tasks_for(p.name, all_tasks) for p in projects}
     involved = [t for ts in members.values() for t in ts]
@@ -452,6 +493,9 @@ async def project_detail(
     entry = find_project(vault, name)
     if entry is None:
         return RedirectResponse("/bridge/projects?err=missing", status_code=303)
+    if _is_podcast(entry) and not entry.episode and not entry.episode_link:
+        _auto_link(vault, list_projects(vault))
+        entry = find_project(vault, name) or entry
 
     all_tasks = WeeklyIndexer(vault).read_tasks()
     members = tasks_for(entry.name, all_tasks)
@@ -497,7 +541,8 @@ async def project_detail(
         episode_choices = episode_deliverables.list_episode_folders(
             episode_deliverables.episodes_root()
         )
-        episode_suggest = episode_deliverables.suggest_episode(entry.name, episode_choices)
+        if entry.episode_link != "off":  # 解除過的那一集不再預選，免得一按又連回去
+            episode_suggest = episode_deliverables.suggest_episode(entry.name, episode_choices)
     if saved == "episode":
         saved_msg = f"已連結集數「{entry.episode}」。" if entry.episode else "已解除集數連結。"
 
@@ -507,6 +552,7 @@ async def project_detail(
         {
             "p": view,
             "episode": entry.episode,
+            "episode_auto": bool(entry.episode) and entry.episode_link == "auto",
             "show_deliverables": show_deliverables,
             "deliverables": deliverables,
             "comment_dm": _comment_dm(deliverables),
@@ -565,7 +611,8 @@ async def project_link_episode(
     episode: str = Form(""),
     nakama_auth: str | None = Cookie(None),
 ):
-    """把 podcast 專案連到它的集數資料夾（寫 ``episode:`` frontmatter）。空字串＝解除。
+    """把 podcast 專案連到它的集數資料夾（寫 ``episode:`` frontmatter）。空字串＝解除，
+    解除後不再自動連。
 
     這台 Bridge 看得到集數根目錄時，先確認資料夾真的在——選單選錯字會讓產出區
     整片讀不到；看不到根目錄（VPS）就只驗名字形狀，照寫。"""

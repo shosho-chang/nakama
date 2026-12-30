@@ -703,6 +703,7 @@ body.sho .pjo-mx[data-f="you"] .pjo-cell:not([data-who="you"]) { opacity: 0.28; 
 
 /* ── 工作台（2026-12-21 新版）：podcast 專案頁最上面是這一集要做的事 ─────────── */
 body.sho .pjd-meta { margin: 4px 0 0; font-size: 13px; color: var(--sho-muted); }
+body.sho .pjd-auto { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; }
 body.sho .pjd-run {
   display: flex; gap: 10px; align-items: baseline; margin: 16px 0 0; padding: 10px 0;
   border-block: 1px solid var(--sho-line); font-size: 13.5px; color: var(--sho-text-2);
