@@ -3,3 +3,4 @@ compositions/*/.hyperframes-cache/
 node_modules/
 package-lock.json
 dist/
+!hyperframes-runtime/*/package-lock.json
