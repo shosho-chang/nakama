@@ -150,6 +150,21 @@ class SubprocessMediaPreviewProcessRunner:
         return MediaPreviewProcessResult(returncode=completed.returncode)
 
 
+#: 字卡與品牌動畫的審查圖抽在結尾前幾秒：字都進來了、退場還沒開始。
+#: 各元件最早的退場是結尾前 0.6 秒（文件劃線）；章節卡最長的 14 字標題 1.23 秒才全部浮現，
+#: 全長 2 秒。ffmpeg 的 `thumbnail` 會挑到標題浮現前的空白底，2026-12-30 洪元建三張章節卡
+#: 送審時都是空的。
+CARD_PREVIEW_BEFORE_END_SEC = 0.7
+_CARD_KINDS = frozenset(
+    {
+        AssetKind.CHAPTER_RENDER,
+        AssetKind.TITLE_RENDER,
+        AssetKind.CONCEPT_RENDER,
+        AssetKind.NON_EDITORIAL_CLIP,
+    }
+)
+
+
 class StoredAssetPreviewer:
     """Read one already-resolved Active Asset Store object into a bounded bytes-only preview."""
 
@@ -175,7 +190,7 @@ class StoredAssetPreviewer:
         if path is None:
             raise WorkerPacketError("resolved Active Asset Store object has no readable media")
         if resolution.record.extension in {".mov", ".mp4"}:
-            return self._render_video_preview(path)
+            return self._render_video_preview(path, is_card=resolution.record.kind in _CARD_KINDS)
         try:
             if not path.is_file() or path.stat().st_size > self._max_bytes:
                 raise WorkerPacketError(
@@ -194,9 +209,11 @@ class StoredAssetPreviewer:
         mime_type, inspection_kind = preview_type
         return InspectionPreview(mime_type, inspection_kind, content)
 
-    def _render_video_preview(self, path: Path) -> InspectionPreview:
+    def _render_video_preview(self, path: Path, *, is_card: bool) -> InspectionPreview:
         if not path.is_file():
             raise WorkerPacketError("resolved media is missing or exceeds its preview size limit")
+        seek = ("-sseof", f"-{CARD_PREVIEW_BEFORE_END_SEC}") if is_card else ()
+        scale = "scale=1280:-2:force_original_aspect_ratio=decrease"
         with tempfile.TemporaryDirectory(prefix="finished-cut-inspection-") as workspace_text:
             workspace = Path(workspace_text)
             output_name = "preview.png"
@@ -207,10 +224,11 @@ class StoredAssetPreviewer:
                     "-loglevel",
                     "error",
                     "-nostdin",
+                    *seek,
                     "-i",
                     str(path),
                     "-vf",
-                    "thumbnail=100,scale=1280:-2:force_original_aspect_ratio=decrease",
+                    scale if is_card else f"thumbnail=100,{scale}",
                     "-frames:v",
                     "1",
                     "-compression_level",
