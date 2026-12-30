@@ -10,7 +10,7 @@ Anchor production and correction at Content Pipeline Stage 5 (製作). Enter Sta
 ## Non-negotiable boundaries
 
 - The FB post 修修 finalized decides the points and their order; the question they answer is in `social_brief.md` 「方向」. The cleaned transcript is the only factual source: it proves every line and supplies the quote. Template text is placeholder only and must never become output copy.
-- Run the workflow with the current Claude Code or Codex agent. Do not call external LLM APIs, provider-backed copy generation, or a hidden/implicit provider.
+- Run the workflow with the agent running the current conversation. Do not call external LLM APIs, provider-backed copy generation, or a hidden/implicit provider.
 - Never treat Human Approve as Publish. Approve records approval only and returns the explicit Stage 6 page; publishing requires a separate user-created job.
 - Keep books, health-information carousels, and other future social templates outside this skill.
 
@@ -72,10 +72,10 @@ drafting and when correcting — is in [`references/writing.md`](references/writ
 - Each page has one feedback field. Non-empty text means that page requires a modification; blank means no modification for that page.
 - Submitting any non-empty feedback creates one revision-bound correction job containing only the non-empty page items. It does not approve the carousel.
 - Approve is valid only when every page feedback field is blank. Approve creates no correction job, modifies nothing, and publishes nothing.
-- The correction job is agent-neutral. The current end-to-end agent (`codex` or `claude_code`) claims it; the Evidence reviewer remains an independent subagent inside that run.
-- A claim owns a time-bounded lease. Another Codex or Claude Code executor must not take a job while its lease is valid; it may reclaim only after expiry. Every accepted progress update renews the current lease.
+- The correction job is agent-neutral. The agent running the current conversation (`host_agent`) claims it; the Evidence reviewer remains an independent subagent inside that run.
+- A claim owns a time-bounded lease. Another executor must not take a job while its lease is valid; it may reclaim only after expiry. Every accepted progress update renews the current lease.
 - If no compatible executor is online, leave the job `queued`. Never invent a claim, progress, or completion state.
-- Creating or polling a job does not dispatch or wake Codex/Claude Code. Show the job ID and explicitly hand it back to the Codex/Claude Code task currently executing that episode; that executor must run the claim CLI itself.
+- Creating or polling a job does not dispatch or wake any agent. Show the job ID and explicitly hand it back to the conversation currently executing that episode; that executor must run the claim CLI itself.
 - The card editor may patch only the existing display-copy allowlist for that role. It must never change `page_id`, `role`, transcript evidence, cutout identity, page order, or page count.
 - The canvas is 1080x1350 since 修修's decision on 2026-12-24 (ADR-064). The shared Design System template is still 1080x1080; `podcast_carousel_render.py` adds the 4:5 size and composition (`_CANVAS_STYLE`), so change the layout there, not in the template. Revisions rendered before that date stay square.
 - Keep the legacy cover cutout controls. In addition, allow only the closed text-region registry: `cover.headline`, `hook.question|bridge`, `point.headline|body`, `quote.text` plus variant-B `quote.host_question`, and `cta.episode_topic`. Each override is page-bound and stores `x_px`, `y_px`, `width_px`, `font_start_px`, and optional `lines`; it never stores arbitrary height, rotation, colour, font family, or a new DOM selector.
@@ -98,7 +98,7 @@ The state tool is `scripts/podcast_carousel_correction_job.py`. If it is absent 
 # Atomically claim one queued job; read claim.claim_token from stdout JSON.
 python scripts/podcast_carousel_correction_job.py claim `
   <path-to-correction-job.json> `
-  --executor <codex|claude_code> --executor-id <current-agent-id>
+  --executor host_agent --executor-id <current-agent-id>
 
 # Append monotonic, one-based progress owned by that claim.
 python scripts/podcast_carousel_correction_job.py progress `

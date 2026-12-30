@@ -21,10 +21,10 @@
 ## 素材取得
 
 1. Director 先寫每個 icon 的角色、當下動詞、視覺特徵、negative terms 與備選搜尋詞。
-2. 用登入中的 Envato Browser Computer Use 搜尋 icons／graphics，優先 SVG 或透明 PNG；
+2. 用 Claude in Chrome（Envato 已登入）搜尋 icons／graphics，優先 SVG 或透明 PNG；
    AI/EPS 可接受，但要保留原始 zip／向量作為 receipt。
 3. 避免：漸層 3D corporate icon、內嵌文字、品牌 logo、浮水印、過細線條、不同畫風混搭。
-4. 下載成功以實體檔案與 download event 為準；依 brook-director 狀態機重試一次、換一個
+4. 下載成功以落地的實體檔案為準；依 brook-director「Envato 下載程序」重試一次、換一個
    候選後仍失敗就標 `failed`，不插人工下載步驟。
 5. 原始檔放 `assets/source/`；工作圖轉為最長邊 2048px、透明背景 PNG，放
    `assets/icons/`。manifest 記錄 source URL、license、原始與 working SHA-256。

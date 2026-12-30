@@ -90,7 +90,7 @@ def test_real_job_states_poll_until_completed_and_restore_failed_feedback() -> N
     assert "payload.steps || payload.progress" in TEMPLATE
     assert "item.progress_percent" in TEMPLATE
     assert "payload.result_revision" in TEMPLATE
-    assert "等待目前執行此 episode 的 Codex／Claude Code Agent 認領" in TEMPLATE
+    assert "等待目前執行此 episode 的 Agent 認領" in TEMPLATE
     assert "不會自動喚醒 Agent" in TEMPLATE
     assert "${job.jobId}" in TEMPLATE
     assert "restoreFailedFeedback(job)" in TEMPLATE

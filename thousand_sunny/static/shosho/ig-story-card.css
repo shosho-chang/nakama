@@ -1,0 +1,77 @@
+/* ══ IG 限時動態的圖（1080×1920，修修 2026-12-29 選的 A2）═══════════════════════
+   三個平台各照自己的單集頁排，再加三樣手繪的東西，每一樣都有對象：
+   - 對話框：來賓的原話，尾巴指著他的嘴
+   - 橘色圈：標題裡最抓人的那個詞
+   - 節目的臉：固定在連結貼紙左邊，三張一樣大，像是他在說「來這裡聽」
+   節目版是最早那一張（封面、標題、一句介紹）。
+   上面約 170px 是 IG 的帳號列，不放字。貼紙的位置在 shared/ig_stories.py 的 KINDS。
+   出圖在 scripts/render_ig_stories.py。這是要發出去的圖，不是 Bridge 的頁面，不用 --sho-*。 */
+:root { --ink: #282525; --paper: #e7e7e3; --orange: #f57331; }
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; }
+body { font-family: Roboto, "Noto Sans TC", "Microsoft JhengHei", sans-serif; color: #fff; }
+#c { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+#c h1, #c p { margin: 0; }
+#c b { font-weight: inherit; white-space: nowrap; }
+#c em { font-style: normal; white-space: nowrap; }
+#c .hit { white-space: nowrap; }
+.cl { display: block; text-wrap: balance; }
+.ink { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; z-index: 5; pointer-events: none; }
+.say { position: absolute; z-index: 6; text-align: center; color: #111; font-family: "Noto Sans TC", sans-serif; font-weight: 900; line-height: 1.36; white-space: nowrap; transform: translate(-50%, -50%); }
+.face { position: absolute; z-index: 6; height: 158px; transform: translateY(-50%); }
+.photo { position: absolute; overflow: hidden; background: #0f0f0f; }
+.photo img { position: absolute; max-width: none; }
+
+/* 先載好的圖，看不到 */
+.preload { position: absolute; left: 0; top: 1920px; opacity: 0; }
+/* 還沒排好、或字放不下的記號 */
+.unfinished { position: absolute; left: 0; top: 0; z-index: 99; width: 6px; height: 6px; background: #f0f; }
+
+/* 節目 */
+.show { font-weight: 900; color: var(--ink); background: url("brand/ig-story-shards.svg") center / cover; }
+.show .hd { position: absolute; left: 64px; right: 64px; top: 256px; height: 76px; display: flex; align-items: center; gap: 14px; font-size: 30px; }
+.show .hd img { height: 60px; }
+.show .rule { position: absolute; left: 64px; top: 338px; width: 120px; height: 8px; background: var(--orange); }
+.show h1 { position: absolute; left: 64px; top: 360px; width: 952px; max-height: 366px; font-size: 95px; line-height: 1.12; }
+.show h1 em { display: inline-block; color: #fff; background: var(--orange); margin-top: 16px; padding: 10px 24px 22px; line-height: 1; }
+.show .cover { position: absolute; left: 64px; top: 744px; width: 940px; border: 4px solid var(--ink); box-shadow: 12px 12px 0 var(--ink); }
+.show .intro { position: absolute; left: 64px; top: 1318px; width: 952px; max-height: 122px; font-size: 42px; line-height: 1.4; font-weight: 700; }
+
+/* YouTube：手機上打開說明欄的樣子 */
+.youtube { background: #0f0f0f; }
+.youtube .photo { left: 0; top: 150px; width: 1080px; height: 607px; }
+.youtube .photo img { left: 0; top: 0; width: 1080px; filter: brightness(1.12); }
+.youtube .grip { position: absolute; left: 485px; top: 780px; width: 110px; height: 11px; border-radius: 6px; background: #3b3b3b; }
+.youtube .close { position: absolute; left: 954px; top: 842px; width: 52px; height: 52px; stroke: #fff; stroke-width: 4.5; }
+.youtube .top { position: absolute; left: 44px; top: 806px; width: 870px; height: 334px; display: flex; flex-direction: column; justify-content: center; gap: 26px; }
+.youtube h1 { max-height: 236px; font-size: 55px; line-height: 77px; font-weight: 700; }
+.youtube .by { display: flex; align-items: center; gap: 24px; margin-left: -11px; font-size: 39px; font-weight: 500; }
+.youtube .by img { width: 66px; height: 66px; border-radius: 50%; }
+.youtube .desc { position: absolute; left: 33px; top: 1345px; width: 1014px; height: 700px; padding: 32px; border-radius: 34px; background: #33261d; font-size: 39px; line-height: 44px; white-space: pre-wrap; overflow: hidden; }
+
+/* Spotify：分享卡。真的單集頁上只有節目 logo，看不到來賓，所以放這集的封面 */
+.spotify { background: #4d4a49; }
+.spotify .card { position: absolute; left: 62px; top: 270px; width: 956px; padding: 50px; background: #2a2827; border-radius: 44px; }
+.spotify .slot { position: absolute; left: 0; right: 0; top: 262px; height: 1050px; display: grid; place-items: center; }
+.spotify .slot .card { position: static; }
+.spotify .cover { display: block; width: 856px; border-radius: 12px; }
+.spotify .row { display: flex; gap: 26px; align-items: flex-start; margin-top: 44px; }
+.spotify .row img { width: 132px; height: 132px; border-radius: 10px; flex: none; }
+.spotify h1 { max-height: 182px; font-size: 44px; line-height: 60px; font-weight: 700; }
+.spotify .row p { margin-top: 8px !important; font-size: 34px; color: #b3b3b3; }
+.spotify .mark { display: flex; align-items: center; gap: 16px; margin-top: 40px; font-size: 44px; font-weight: 700; }
+.spotify .mark svg { width: 58px; height: 58px; }
+
+/* Apple Podcasts：上半來賓，下半單集頁 */
+.apple { background: #1f1f1f; }
+.apple .photo { left: 0; top: 0; width: 1080px; height: 1180px; background: #17100c; }
+.apple .photo img { filter: brightness(1.25); }
+.apple .photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#17100c 5%, transparent 16%, transparent 55%, #1f1f1f 98%); }
+.apple .page { position: absolute; left: 0; right: 0; top: 1246px; display: flex; flex-direction: column; align-items: center; }
+.apple h1 { width: 760px; max-height: 336px; font-size: 69px; line-height: 83px; font-weight: 700; text-align: center; text-wrap: balance; color: #ececec; }
+.apple .by { display: flex; align-items: center; gap: 22px; margin-top: 34px; font-size: 33px; font-weight: 500; color: #9d9d9d; }
+.apple .by img { width: 88px; height: 88px; border-radius: 11px; }
+.apple .by svg { width: 22px; height: 22px; stroke: #9d9d9d; stroke-width: 2.4; margin-left: -8px; }
+.apple .play { display: flex; align-items: center; gap: 20px; height: 108px; margin-top: 38px; padding: 0 64px; border-radius: 60px; background: #9b59f5; outline: 9px solid #7f49cb; font-size: 41px; font-weight: 700; }
+.apple .play svg { width: 34px; height: 38px; }
+.apple .more { width: 942px; margin-top: 84px !important; padding-top: 38px; border-top: 1px solid #444; font-size: 41px; line-height: 55px; color: #e4e4e4; }

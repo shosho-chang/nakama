@@ -249,15 +249,15 @@ run log由 DP產生。下列 3–5 組不同切面是交給 DP的提示，不是
 
 1. 用 Envato MCP（`search_items`）搜——MCP 只搜不下載。**下載已可由
    Claude in Chrome 全自動**（2026-07-27 實測：新版 app.envato.com 點
-   Download 即自動授權+下載，落瀏覽器預設下載目錄；舊「下載走 Codex
-   computer use」條款作廢，批次量大時 Codex 仍是備援）。
+   Download 即自動授權+下載，落瀏覽器預設下載目錄），由當下的 agent 自己做，
+   批次量大也一樣。
 2. 每個 beat 挑**首選＋兩備選**，預覽 URL 寫進 `broll.asset.candidates`
    （首選同時填 `source_url`），修修在 Bridge 圈選。
 3. 同一集 stock 調性一致（都實拍或都動畫；偏暖、非 corporate 假笑）。
 4. 授權假設 = **Elements 訂閱制**（吃到飽，多下載零邊際成本）；若帳號改單購
    模式，停下來找修修重審挑選流程（ADR-051 panel v2 §9）。
 
-### 4b. KOL 片段（全自動，不走 Codex）
+### 4b. KOL 片段（全自動）
 
 流程：YouTube 搜尋 → 字幕定位到目標句 → 抽 2–3 幀確認畫面內容（不是片頭/廣告）→
 `yt-dlp` 下載**指定秒數區間**到 `<ep>/assets/kol/`。
@@ -303,54 +303,43 @@ requests:
     duration_hint_sec: 6
     mood: "溫暖、自然光、非 corporate"
     negative: "不要辦公室擺拍、不要文字疊圖"
-supplied_pending:           # 外供待補（螢幕錄影等），非 Codex 範圍
+supplied_pending:           # 外供待補（螢幕錄影等），不在 agent 下載範圍
   - beat_id: 30
     note: "Notion 模板操作錄影，≥1080p"
 ```
 
-**Codex prompt 模板**（直接 dispatch；英文）：
+**下載由當下的 agent 自己做**，不派給別的供應商、不丟回給修修：
 
-```
-Read E:\nakama\data\script_video\<ep>\asset_requests.yaml.
-For each entry under `requests`, use browser computer-use on
-elements.envato.com (logged-in subscription) to download the item at
-`choice_url` and save it to `target_path` (relative to the episode dir).
-This is an automated step. Do not ask the user to download the asset manually
-unless the Envato session is no longer authenticated.
-Then write asset_manifest.yaml next to it:
+1. 讀 `<ep>/asset_requests.yaml`，逐項處理 `requests`；沒列在上面的不下載。
+2. 照下面的「Envato 下載程序」取得檔案，搬到該項的 `target_path`（episode 相對路徑）。
+   原始下載檔就是 receipt；30fps conform 另存工作檔，下載目錄不當素材庫。
+3. 在旁邊寫 `asset_manifest.yaml`。某項抓不到就標 `failed`、寫原因，繼續下一項：
 
+```yaml
 episode: <ep>
 items:
   - id: req-001
-    status: done | failed
-    path: <actual saved path, episode-relative>
+    status: done            # done | failed
+    path: <實際落地路徑，episode 相對>
     source_url: <choice_url>
     license_note: "Envato Elements subscription, downloaded YYYY-MM-DD"
-    fail_reason: <only when failed>
-
-Do not download items not listed. Move the verified original download into the
-episode target_path as the receipt; the Director validation step may conform a
-separate working copy to 30fps without leaving Downloads as an asset store.
-If an item is unavailable, mark failed with reason and move on.
+    fail_reason: <failed 才填>
 ```
 
-### Envato Computer Use 下載狀態機（無人工下載步驟）
+### Envato 下載程序（無人工下載步驟）
 
-Envato 的第一次 Download 動作有時只完成 subscription license，locator click
-也可能改成 `Automatically licensed` 卻沒有讓檔案落地。每支素材依下列順序執行：
+用 **Claude in Chrome**（修修的 Envato 已登入），走 `app.envato.com`；`elements.envato.com`
+的頁面載不完、工具會逾時（實測見 `youtube-stock` skill 第 3 步）。每支素材依序：
 
-1. 用語意 locator／頁面文字確認素材 ID、格式與 Download 按鈕；截取 fresh screenshot，
-   不使用前一頁留下的座標。
-2. 若尚未授權，先完成 license phase；按鈕顯示 `Automatically licensed` 不等於下載成功。
-3. **先**註冊 browser `download` event（參數為 `timeoutMs`），再執行點擊，避免事件競態。
-4. 真正下載那一下使用 Computer Use／CUA 原生指標點擊 fresh screenshot 上的按鈕；
-   不以 locator click 當成已下載的證據。
-5. 等待 download handle 的實體 `path`，逐支確認檔案存在、bytes > 0，才可標 `done`。
-6. 若沒有 download event，只重抓一次 fresh screenshot 並重走步驟 3–5；若 session
-   已登出才請修修登入，其他錯誤換備選 URL 或標 `failed`，不可把人工下載插回流程。
+1. 開品項頁，用頁面文字確認素材 ID、格式與 Download 按鈕。
+2. 按一次 Download。跳出 `Automatically licensed` 只代表已授權，**不等於下載成功**。
+3. 到瀏覽器預設下載目錄（修修的是 `E:\` 根目錄）找這次新落地的檔案，等它寫完，
+   確認檔案存在、bytes > 0，才可標 `done`。
+4. 沒有檔案落地：重新讀一次頁面，重走步驟 1–3 一次。session 已登出才請修修登入；
+   其他錯誤換備選 URL 或標 `failed`，不可把人工下載插回流程。
 
 每一支的 licensing、下載路徑、原始 SHA-256、失敗／重試結果都寫進 run log 與
-`asset_manifest.yaml`。瀏覽器按鈕文字不是 receipt；實體檔案與 download event 才是。
+`asset_manifest.yaml`。瀏覽器按鈕文字不是 receipt；落地的實體檔案才是。
 
 **驗收（DP做，逐項，不可抽查）**——讀 `asset_manifest.yaml`：
 1. 檔案存在於 `path`
@@ -361,7 +350,7 @@ Envato 的第一次 Download 動作有時只完成 subscription license，locato
 4. `ffprobe` 查幀率，非 30fps 用 ffmpeg conform 到 30fps 再覆蓋（混幀率進
    DaVinci 會 judder；conform 後**重算 sha256**）
 5. `failed` 項目：換備選 URL 重發一輪 requests，或降級該 beat 為 none
-6. 驗收結果（含下載事件、授權、去重與 conform 紀錄）寫 run log
+6. 驗收結果（含下載落地、授權、去重與 conform 紀錄）寫 run log
 
 ## Step 6 — storyboard.yaml 定稿（Standalone only）
 
@@ -400,7 +389,7 @@ render 失敗 fail loud 不吞；emit 後提醒修修做 DaVinci import smoke。
 | 現場 | 位置 | 接續動作 |
 |---|---|---|
 | 有 storyboard.yaml、無 asset_requests.yaml | Step 2–3 完 | 產 requests 交接 |
-| 有 requests、無 manifest | 等 Codex | 催或改人工下載；**不重排分鏡** |
+| 有 requests、無 manifest | 素材還沒下載完 | 當下的 agent 照 Step 5 接著下載；**不重排分鏡** |
 | 有 manifest、storyboard 的 sha256 空 | Step 5 驗收中 | 逐項驗收續跑 |
 | text_approved 全 true、render pending | Step 8 | render |
 | render done、visual 未過 | 等修修 | 提醒審 visual |

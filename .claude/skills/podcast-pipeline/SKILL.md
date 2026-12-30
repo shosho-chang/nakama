@@ -1329,6 +1329,9 @@ E:\nakama\.venv-v2\Scripts\python.exe scripts\run_podcast_carousel.py "<episode>
 > 語意工作用 `--semantic-worker handoff`：packet 攤在
 > `<runtime-root>/semantic-handoff/<request_id>/`，**停下來交給當下正在跑的 agent**。
 > 不要因為看到某段 code 寫死 Codex 就去派 Codex（`feedback_semantic_work_runs_on_host_agent`）。
+> 2026-11-14 起程式裡已經沒有開 Codex 的路徑：CLI 只剩 handoff；Bridge 存修改後背景
+> watcher 只登錄，推進由對話中的 agent 跑 `finished_review_watcher.py --host-agent`
+> （見 `longform-cut` 的「Bridge 存修改之後」節）。
 >
 > **2026-09-11 血淚（20260721 呂冠緯）**：`highlight-cut` 與 `longform-cut` 兩份 skill
 > 開頭都掛了這個 ⛔，唯獨本節沒有，於是 agent 照本節跑完了整條 ADR-065 chain——

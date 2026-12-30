@@ -256,7 +256,7 @@ def _active_feedback_job(package_root: Path):
     path = correction_job_path(package_root, queued.job_id)
     claim_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-integrity",
         claim_token="claim-integrity-1",
         now=NOW + timedelta(seconds=1),
@@ -292,7 +292,7 @@ def _active_structured_job(package_root: Path):
     path = correction_job_path(package_root, queued.job_id)
     claim_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-structured-integrity",
         claim_token="claim-structured-integrity",
         now=NOW + timedelta(seconds=1),
@@ -324,7 +324,7 @@ def test_state_machine_prevents_double_claim_and_invalid_transitions(tmp_path: P
 
     claimed = claim_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         claim_token="claim-00000001",
         now=NOW + timedelta(seconds=1),
@@ -401,7 +401,7 @@ def test_expired_claim_can_be_reclaimed_and_invalidates_old_token(tmp_path: Path
 
     first = claim_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         claim_token="claim-lease-0001",
         lease_seconds=60,
@@ -448,7 +448,7 @@ def test_progress_renews_lease_and_expired_worker_cannot_mutate(tmp_path: Path):
     path = correction_job_path(package, queued.job_id)
     claim_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="worker-1",
         claim_token="claim-renew-0001",
         lease_seconds=60,
@@ -550,7 +550,7 @@ def test_cli_claim_progress_rejects_unattested_fake_completion(tmp_path: Path):
             "claim",
             str(path),
             "--executor",
-            "codex",
+            "host_agent",
             "--executor-id",
             "afk-worker",
             "--claim-token",
@@ -619,7 +619,7 @@ def test_cli_claim_progress_rejects_unattested_fake_completion(tmp_path: Path):
     stored = load_job(path)
     assert stored.status == "in_progress"
     assert stored.claim is not None
-    assert stored.claim.executor == "codex"
+    assert stored.claim.executor == "host_agent"
     assert stored.result_revision is None
 
 
@@ -695,7 +695,7 @@ def test_claim_fails_when_source_is_not_current_or_page_receipt_drifted(tmp_path
     with pytest.raises(CorrectionJobTransitionError, match="no longer the current"):
         claim_job(
             stale_path,
-            executor="codex",
+            executor="host_agent",
             executor_id="worker-stale",
             claim_token="claim-source-stale",
             now=NOW + timedelta(seconds=1),
@@ -711,7 +711,7 @@ def test_claim_fails_when_source_is_not_current_or_page_receipt_drifted(tmp_path
     with pytest.raises(CorrectionJobTransitionError, match="page artifact receipt changed"):
         claim_job(
             drift_path,
-            executor="codex",
+            executor="host_agent",
             executor_id="worker-drift",
             claim_token="claim-source-drift",
             now=NOW + timedelta(seconds=1),
@@ -1119,7 +1119,7 @@ def test_a_two_or_three_lens_panel_from_before_still_completes(tmp_path: Path, l
     path = correction_job_path(package_root, _queued(package_root).job_id)
     claim_job(
         path,
-        executor="codex",
+        executor="host_agent",
         executor_id="executor-1",
         now=NOW + timedelta(seconds=1),
         claim_token="claim-00000001",
