@@ -29,6 +29,11 @@ _NEUTRAL_PASSTHROUGH_IMPLEMENTATIONS = NEUTRAL_PASSTHROUGH_IMPLEMENTATIONS
 MAX_FULLSCREEN_TRANSITION_SHOW_SEC = 4.0
 MAX_TITLE_OR_IDENTITY_SHOW_SEC = 8.0
 MAX_ASSET_BACKED_BROLL_SHOW_SEC = 12.0
+#: 金句卡停留 4–9 秒，與 YouTube 照稿影片的金句卡同一組數字（測試鎖住一致）。
+MIN_QUOTE_CARD_SHOW_SEC = 4.0
+MAX_QUOTE_CARD_SHOW_SEC = 9.0
+#: 重點概念 title 是短關鍵詞，停久了變壁紙；上限同 YouTube 線，下限同其他字卡。
+MAX_CONCEPT_TITLE_SHOW_SEC = 4.0
 # 字卡要讀得完。中文上字閱讀約每字 0.35 秒，加上進退場動畫約 0.8 秒，並保底 2.5 秒。
 #
 # 2026-09-08 蘇予昕 punch-L04：Hero「花了快一百萬」語意跨度 7 秒，卡片只給 1.07 秒
@@ -45,6 +50,11 @@ _READABLE_FLOOR_IMPLEMENTATIONS = frozenset({"hero_title", "identity_card"})
 
 def readable_floor_sec(implementation_kind: str, display: str) -> float | None:
     """回傳這張字卡至少要停留幾秒；不受此限的實作回 None。"""
+    if implementation_kind == "quote_card":
+        # 金句是跟著講者唸的，停多久看那幾句字幕，不照字數推；只保底。
+        return MIN_QUOTE_CARD_SHOW_SEC
+    if implementation_kind == "concept_title":
+        return MIN_READABLE_SHOW_SEC
     if implementation_kind not in _READABLE_FLOOR_IMPLEMENTATIONS:
         return None
     return max(
@@ -74,6 +84,8 @@ _PLACEMENT_DURATION_CEILINGS_SEC = {
     "fullscreen_transition": MAX_FULLSCREEN_TRANSITION_SHOW_SEC,
     "hero_title": MAX_TITLE_OR_IDENTITY_SHOW_SEC,
     "identity_card": MAX_TITLE_OR_IDENTITY_SHOW_SEC,
+    "concept_title": MAX_CONCEPT_TITLE_SHOW_SEC,
+    "quote_card": MAX_QUOTE_CARD_SHOW_SEC,
     "stock_video": MAX_ASSET_BACKED_BROLL_SHOW_SEC,
     "photo": MAX_ASSET_BACKED_BROLL_SHOW_SEC,
     "non_editorial_clip": MAX_ASSET_BACKED_BROLL_SHOW_SEC,

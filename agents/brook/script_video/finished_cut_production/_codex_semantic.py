@@ -655,6 +655,8 @@ def _stage_prompt(stage: StageName) -> str:
             "combinations. For every non-chapter visual, choose the smallest useful contiguous "
             "cue subset rather than the complete Semantic Evidence Range: hero_title and "
             "identity_card placement must be no longer than 8 seconds; "
+            "quote_card placement must be no longer than 9 seconds; "
+            "concept_title placement must be no longer than 4 seconds; "
             "stock_video, photo, and non_editorial_clip placement must be no "
             "longer than 12 seconds. Calculate duration from the selected candidates' t0/t1. "
             "intentional_aroll must use an empty placement_cue_ids array; chapter "

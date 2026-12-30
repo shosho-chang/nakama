@@ -121,7 +121,7 @@ LONG_TITLE_CLUSTER_MAX_CARDS = 2
 LONG_MAX_NONSTRUCTURAL_VISUAL_GAP_SEC = 75.0
 LONG_MAX_ASSET_BACKED_BROLL_GAP_SEC = 75.0
 LONG_MIN_DISTINCT_STOCK_VIDEO_EVENTS = 3
-TITLE_LIKE_LANES = frozenset({"hero_title", "fullscreen_transition"})
+TITLE_LIKE_LANES = frozenset({"hero_title", "concept_title", "fullscreen_transition"})
 #: 視覺覆蓋率算的是「畫面上有取得素材」的那幾種。person_inset 退役之後它與
 #: passthrough 完全重合，所以不再有第二個名字。名單本體在 `_projection.VOCABULARY`。
 VISUAL_COVERAGE_BROLL_IMPLEMENTATIONS = NEUTRAL_PASSTHROUGH_IMPLEMENTATIONS
@@ -465,6 +465,7 @@ class LongV2Policy:
                     component
                     for component in candidate.components
                     if component.lane in TITLE_LIKE_LANES
+                    or component.lane == "quote_card"
                     or (
                         component.semantic_kind == "b_roll"
                         and component.lane == "b_roll"

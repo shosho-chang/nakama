@@ -56,6 +56,8 @@ correction 並停止該 downstream；不得在 Director events 另改時間或�
 - Hero 是章內重點，不是導航。Director 只標重要性、exact quote 與手動換行；不得用 Hero
   category 夾帶 `transition_title` 實現。交付 Bridge 時 `chapter/transition_title` 與
   `hero/punch_card_wide` 必須保留不同 semantic category。
+- `quote_card` 只給有出處、原文查證過的名言，`display` 寫「金句｜出處」；來賓自己剛講的話不算。
+  `concept_title` 只給一個短關鍵詞（一行、最多 12 個全形字），不寫主張。字數超過或缺出處會整份退回。
 - 人名搭配單張 headshot 一律是 `person_inset` + overlay：negative constraints 明列「縮小、
   有進退場動畫、放說話者負空間、不遮臉、不可滿版」。只有具有環境／證物語意的 image，
   且這個 section 需要觀眾仔細看該證物時，才可明確要求 deliberate full-screen image。

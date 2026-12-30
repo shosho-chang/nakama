@@ -5,7 +5,7 @@ description: >
   上核准的重點概念列，渲成透明 overlay 素材（白色字牌黑字＋品牌碎片 pattern），交件到
   `<episode>/visuals/`。Triggers: /youtube-concept-title、「渲重點概念 title」「做重點概念字卡」
   「這集的重點概念卡做出來」。只做這一類；其他類畫面各有自己的 skill。
-  不用在：長精華（舊 punch_card 系統，之後才會改套本元件）、短片字卡（shortform-cut）。
+  不用在：長精華（用同一個元件檔，但由 longform-cut 產線渲染）、短片字卡（shortform-cut）。
 ---
 
 # youtube-concept-title — 重點概念 title

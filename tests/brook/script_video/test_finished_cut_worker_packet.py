@@ -327,7 +327,13 @@ def test_long_worker_brief_exposes_exact_core_policy_without_repo_skills() -> No
         "stock_min_distinct_asset_backed_events": LONG_MIN_DISTINCT_STOCK_VIDEO_EVENTS,
         "stock_native_landscape": True,
         "dp_catalog_references_only": True,
-        "brand_orange_implementation_kinds": ["fullscreen_transition", "identity_card"],
+        "brand_orange_implementation_kinds": [
+            "fullscreen_transition",
+            "identity_card",
+            "quote_card",
+            "concept_title",
+            "non_editorial_clip",
+        ],
         "other_cards_single_paper_family": True,
         "other_cards_orange_allowed": False,
         "ink_allowed": False,
@@ -365,6 +371,19 @@ def test_long_worker_brief_prevents_fragmented_or_semantically_duplicated_card_c
             "semantic_duplicate_or_rephrased_cluster_allowed": False,
         },
         "fullscreen_transition": {"canonical_chapter_only": True},
+        "concept_title": {
+            "short_keyword_only": True,
+            "max_fullwidth_chars": 12,
+            "max_show_sec": 4.0,
+        },
+        "quote_card": {
+            "display_format": "金句（可用換行分行）｜出處",
+            "source_required": True,
+            "enlarged_guest_caption_allowed": False,
+            "max_lines": 3,
+            "max_fullwidth_chars_per_line": 15,
+            "show_sec_range": [4.0, 9.0],
+        },
     }
 
 

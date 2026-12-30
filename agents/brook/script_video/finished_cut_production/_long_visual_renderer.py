@@ -10,12 +10,19 @@ from typing import Literal, Protocol
 
 from ._brand_cards import (
     CHAPTER_TITLE_FONT_PX,
+    CONCEPT_FONT_PX,
     NAME_FONT_PX,
+    QUOTE_FONT_PX,
     BrandCardDocument,
+    BrandCardError,
     chapter_card_document,
     chapter_title_fits,
+    concept_title_document,
+    concept_title_text,
     document_digest,
     name_card_document,
+    quote_card_document,
+    quote_card_text,
 )
 from ._projection import BROWSER_ROLE_BY_IMPLEMENTATION, layout_identity
 
@@ -23,6 +30,8 @@ LongVisualRole = Literal[
     "chapter",
     "hero_title",
     "identity_card",
+    "quote_card",
+    "concept_title",
     "visual_effect",
 ]
 
@@ -129,6 +138,30 @@ _RECIPES: dict[LongVisualRole, dict[str, object]] = {
         "codec_name": "prores",
         "pixel_format": "yuva444p12le",
     },
+    "quote_card": {
+        "layout_identity": layout_identity("quote_card"),
+        "style_name": "brand",
+        "content_width_ratio": 0.75,
+        "font_size_px": QUOTE_FONT_PX,
+        "safe_region": "full",
+        "full_frame": True,
+        "has_alpha": True,
+        "extension": ".mov",
+        "codec_name": "prores",
+        "pixel_format": "yuva444p12le",
+    },
+    "concept_title": {
+        "layout_identity": layout_identity("concept_title"),
+        "style_name": "brand",
+        "content_width_ratio": 0.76,
+        "font_size_px": CONCEPT_FONT_PX,
+        "safe_region": "lower",
+        "full_frame": False,
+        "has_alpha": True,
+        "extension": ".mov",
+        "codec_name": "prores",
+        "pixel_format": "yuva444p12le",
+    },
     "visual_effect": {
         "layout_identity": layout_identity("visual_effect"),
         "style_name": "concept_accent",
@@ -169,6 +202,14 @@ class LongVisualRenderer:
             raise LongVisualRenderError("long visual geometry does not match its canonical layout")
         if request.role == "chapter" and not chapter_title_fits(request.display):
             raise LongVisualRenderError("chapter title is too long for one line")
+        text_check = {"quote_card": quote_card_text, "concept_title": concept_title_text}.get(
+            request.role
+        )
+        if text_check is not None:
+            try:
+                text_check(request.display)
+            except BrandCardError as exc:
+                raise LongVisualRenderError(str(exc)) from exc
         document = _html_document(
             display=request.display,
             role=request.role,
@@ -378,6 +419,20 @@ def _html_document(
         )
     if role == "identity_card":
         return name_card_document(
+            display=display,
+            canvas_width=canvas_width,
+            canvas_height=canvas_height,
+            duration_sec=duration_sec,
+        )
+    if role == "quote_card":
+        return quote_card_document(
+            display=display,
+            canvas_width=canvas_width,
+            canvas_height=canvas_height,
+            duration_sec=duration_sec,
+        )
+    if role == "concept_title":
+        return concept_title_document(
             display=display,
             canvas_width=canvas_width,
             canvas_height=canvas_height,

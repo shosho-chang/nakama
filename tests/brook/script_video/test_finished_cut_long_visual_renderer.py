@@ -175,6 +175,8 @@ def test_recipe_document_digest_describes_the_document_that_gets_rendered(tmp_pa
     for implementation_kind, display in (
         ("fullscreen_transition", "你誤植了快樂的因果"),
         ("identity_card", "蘇予昕｜諮商心理師"),
+        ("quote_card", "致富跟聰明無關，\n跟行為有關。｜Morgan Housel《致富心態》"),
+        ("concept_title", "愧疚感"),
     ):
         role = renderer_module.BROWSER_ROLE_BY_IMPLEMENTATION[implementation_kind]
         output = renderer.render(

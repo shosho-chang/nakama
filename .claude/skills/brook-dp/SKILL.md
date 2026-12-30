@@ -59,6 +59,9 @@ Director 的 semantic category 不能在實現層被改寫。DP 先讀 canonical
 | `chapter` | 品牌章節卡 `chapter_card`（2.0s 蓋在畫面上，標題最多 14 個全形字）；chapter id/title/time 與 YouTube timestamp 相同 | 非 section 起點、章內方向／步驟、連續兩張 transition |
 | Hero | `punch_card_wide` tier1 + `style:"paper"`；1080p 每行 ≤96px，短橘 accent，放在說話者負空間 | 黑底／橘底／ink 等逐張換 style、滿寬大劃線、壓迫或遮住臉 |
 | supporting `keyword` | compact overlay title；保留 A-roll | 冒充 `transition_title` 或為了 composition 方便改成滿版章節卡 |
+| `quote_card` | 品牌金句卡 `quote_card`（滿版，4–9 秒，`display`＝金句｜出處） | 沒有出處、把來賓字幕放大 |
+| `concept_title` | 品牌重點概念 title `concept_title`（2.5–4 秒，最多 12 個全形字） | 寫成完整主張、當章節卡用 |
+| 文件劃線／解釋動畫（`b_roll`） | 素材庫裡的 `non_editorial_clip`，落點照素材說明寫的 cue 起訖 | 自行縮短或移動落點、素材庫沒有卻自己編參照 |
 | `person_inset` | 小型橘框 headshot，帶明確進／退場動畫，放說話者負空間 | `broll_track2` full-frame photo、靜態貼圖、遮臉、缺 inset 時降級滿版 |
 
 Full-screen static image 不是 `person_inset` 的 fallback。只有 image 本身具有環境／證物語意，

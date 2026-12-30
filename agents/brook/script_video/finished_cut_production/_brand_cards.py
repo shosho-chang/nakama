@@ -20,6 +20,10 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
+from agents.brook.youtube_video.visuals import concept_title as youtube_concept_title
+from agents.brook.youtube_video.visuals import quote_card as youtube_quote_card
+from agents.brook.youtube_video.visuals.delivery import DeliveryError
+
 from ._digest import file_digest
 
 _COMPOSITIONS_ROOT = Path(__file__).resolve().parents[4] / "video" / "compositions"
@@ -40,6 +44,11 @@ _NAME_TITLE_MIN_FONT_PX = 26
 #: 頭銜太長就縮字級，讓橘條盡量留在來賓左側的空位。
 _NAME_TITLE_MAX_WIDTH_PX = 800
 _NAMECARD_SEPARATORS = "／｜/|"
+
+#: 金句卡的 `display`：金句（可用換行分行）與出處之間的分隔號。
+QUOTE_SEPARATOR = "｜"
+QUOTE_FONT_PX = 96
+CONCEPT_FONT_PX = 96
 
 
 class BrandCardError(ValueError):
@@ -90,6 +99,60 @@ def name_card_document(
             "name": name,
             "title": title,
             "title_px": max(_NAME_TITLE_MIN_FONT_PX, min(_NAME_TITLE_FONT_PX, fitted)),
+            "show_sec": round(duration_sec, 6),
+        },
+        canvas=(canvas_width, canvas_height),
+        duration_sec=duration_sec,
+    )
+
+
+def quote_card_text(display: str) -> tuple[tuple[str, ...], str]:
+    """`display` 形如「金句第一行\\n第二行｜出處」；回傳（排好的行, 出處）。
+
+    斷行與長度規則直接用 YouTube 金句卡那一份。出處在這條線是必填：沒有出處的
+    「金句」就是把來賓的字幕放大，那正是退役的 Hero 卡被打掉的原因。
+    """
+    quote, separator, who = display.rpartition(QUOTE_SEPARATOR)
+    if not separator or not quote.strip() or not who.strip():
+        raise BrandCardError("quote card display must be 金句｜出處")
+    row = {"id": "quote_card", "onscreen_text": quote, "source": who}
+    try:
+        lines = youtube_quote_card.quote_lines(row)
+        return tuple(lines), youtube_quote_card.attribution(row)
+    except DeliveryError as exc:
+        raise BrandCardError(str(exc)) from exc
+
+
+def quote_card_document(
+    *, display: str, canvas_width: int, canvas_height: int, duration_sec: float
+) -> BrandCardDocument:
+    lines, who = quote_card_text(display)
+    return _document(
+        "quote_dim",
+        {"lines": "\n".join(lines), "who": who, "show_sec": round(duration_sec, 6)},
+        canvas=(canvas_width, canvas_height),
+        duration_sec=duration_sec,
+    )
+
+
+def concept_title_text(display: str) -> str:
+    """一行、最多 12 個全形字，規則直接用 YouTube 那一份。"""
+    try:
+        return youtube_concept_title.card_text({"id": "concept_title", "onscreen_text": display})
+    except DeliveryError as exc:
+        raise BrandCardError(str(exc)) from exc
+
+
+def concept_title_document(
+    *, display: str, canvas_width: int, canvas_height: int, duration_sec: float
+) -> BrandCardDocument:
+    text = concept_title_text(display)
+    return _document(
+        "concept_title",
+        {
+            "text": text,
+            # 四種碎片條形狀由文字決定，同一張卡重渲永遠同一種。
+            "shape": youtube_concept_title.shape_for(text),
             "show_sec": round(duration_sec, 6),
         },
         canvas=(canvas_width, canvas_height),

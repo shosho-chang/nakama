@@ -591,13 +591,27 @@ def test_an_oversized_asset_backed_broll_builds_and_is_left_to_policy(
     assert store.resolve_calls == 1
 
 
-def test_stock_placement_longer_than_source_by_more_than_one_frame_fails_before_resolution(
+@pytest.mark.parametrize(
+    ("implementation_kind", "asset_kind", "error_code"),
+    [
+        ("stock_video", AssetKind.STOCK, "stock_placement_exceeds_source_duration"),
+        (
+            "non_editorial_clip",
+            AssetKind.NON_EDITORIAL_CLIP,
+            "clip_placement_exceeds_source_duration",
+        ),
+    ],
+)
+def test_placement_longer_than_source_by_more_than_one_frame_fails_before_resolution(
     tmp_path: Path,
+    implementation_kind: str,
+    asset_kind: AssetKind,
+    error_code: str,
 ) -> None:
     reference = "asset-sha256:" + "a" * 64
     catalog_item = WorkerCatalogItem(
         reference=reference,
-        kind=AssetKind.STOCK,
+        kind=asset_kind,
         visual_summary="Current landscape stock",
         width=1920,
         height=1080,
@@ -623,13 +637,13 @@ def test_stock_placement_longer_than_source_by_more_than_one_frame_fails_before_
                 component_id="component-stock",
                 event_id="event-stock",
                 semantic_kind="b_roll",
-                implementation_kind="stock_video",
+                implementation_kind=implementation_kind,
                 lane="b_roll",
                 display="Current landscape stock",
                 t0=100.0,
                 t1=110.0,
                 source_asset_ref=reference,
-                geometry=DerivedAssetGeometry(1920, 1080, "stock_video:v1"),
+                geometry=DerivedAssetGeometry(1920, 1080, f"{implementation_kind}:v1"),
                 recipe_identity=None,
             ),
         ),
@@ -639,7 +653,7 @@ def test_stock_placement_longer_than_source_by_more_than_one_frame_fails_before_
     result = builder.build(request)
 
     assert result.status == "failed"
-    assert result.error_code == "stock_placement_exceeds_source_duration"
+    assert result.error_code == error_code
     assert store.resolve_calls == 0
 
 

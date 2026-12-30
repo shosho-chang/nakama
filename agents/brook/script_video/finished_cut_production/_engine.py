@@ -17,6 +17,7 @@ from ._assets import (
     InMemoryAssetResolver,
     WorkerSelectionCatalog,
 )
+from ._brand_cards import BrandCardError, concept_title_text, quote_card_text
 from ._commands import (
     ApprovedCutCommand,
     CommandRejectedError,
@@ -2009,6 +2010,17 @@ def _events_for_acceptance(
                     event.display, anchor.text
                 ):
                     return None
+                # 金句卡、重點概念 title 排不下，或金句沒寫出處，要在 Director 這一關退回：
+                # 文字是 Director 寫的，等到渲染才失敗，DP 怎麼改都救不回來。
+                text_check = {
+                    "quote_card": quote_card_text,
+                    "concept_title": concept_title_text,
+                }.get(event.semantic_kind)
+                if text_check is not None:
+                    try:
+                        text_check(event.display)
+                    except BrandCardError:
+                        return None
                 derived_events.append(
                     EventRecord(
                         event_id=event.event_id,

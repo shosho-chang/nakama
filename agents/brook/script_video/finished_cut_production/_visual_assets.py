@@ -130,7 +130,7 @@ class LongDerivedAssetBuilder:
             ):
                 # 登錄時就會擋；這裡接的是換新卡之前就登錄好的 cut。
                 return "chapter_title_too_long"
-            if instruction.implementation_kind != "stock_video":
+            if instruction.implementation_kind not in {"stock_video", "non_editorial_clip"}:
                 continue
             reference = instruction.source_asset_ref
             if reference is None:
@@ -154,13 +154,20 @@ class LongDerivedAssetBuilder:
             # 掃 stock，多一個判斷不用多讀一次索引。
             if current_item.width is None or current_item.height is None:
                 return "stock_video_dimensions_unknown"
-            if current_item.width <= current_item.height:
+            is_stock = instruction.implementation_kind == "stock_video"
+            if is_stock and current_item.width <= current_item.height:
                 return "stock_video_not_native_landscape"
             if (
                 instruction.show_sec
                 > current_item.duration_sec + STOCK_PLACEMENT_DURATION_TOLERANCE_SEC
             ):
-                return "stock_placement_exceeds_source_duration"
+                # 滿版品牌動畫（文件劃線、解釋動畫）也走這裡：片段比落點短，會在 Resolve
+                # 交易中間才失敗，所以在建置前就擋。
+                return (
+                    "stock_placement_exceeds_source_duration"
+                    if is_stock
+                    else "clip_placement_exceeds_source_duration"
+                )
         return None
 
     def _passthrough(

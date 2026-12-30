@@ -38,6 +38,8 @@ ComponentLane = Literal[
     "identity_card",
     "hero_title",
     "fullscreen_transition",
+    "quote_card",
+    "concept_title",
     # core-only 的結構性覆蓋層：不是 component，但要有 lane 才查得到 track。
     "brand_badge",
     # 已退役，僅為既有 receipt／run 保留（見模組 docstring）。
@@ -108,6 +110,31 @@ VOCABULARY: dict[str, ImplementationSpec] = {
         generated=True,
         asset_kind=AssetKind.CONCEPT_RENDER,
         layout_version="v3",
+        media_suffix=".mov",
+        worker_selectable=True,
+    ),
+    # quote_card v1：2026-12-30 直接用 YouTube 照稿影片的金句卡元件
+    #   （`video/compositions/quote_dim`）：整個畫面壓暗、白字、橘色出處。放在最上面那一軌，
+    #   才不會被 badge 或 B-roll 蓋住。
+    "quote_card": ImplementationSpec(
+        semantic_kind="quote_card",
+        lane="quote_card",
+        track_index=7,
+        generated=True,
+        asset_kind=AssetKind.CONCEPT_RENDER,
+        layout_version="v1",
+        media_suffix=".mov",
+        worker_selectable=True,
+    ),
+    # concept_title v1：2026-12-30 直接用 YouTube 照稿影片的重點概念 title
+    #   （`video/compositions/concept_title`）。
+    "concept_title": ImplementationSpec(
+        semantic_kind="concept_title",
+        lane="concept_title",
+        track_index=3,
+        generated=True,
+        asset_kind=AssetKind.CONCEPT_RENDER,
+        layout_version="v1",
         media_suffix=".mov",
         worker_selectable=True,
     ),
@@ -304,6 +331,8 @@ BROWSER_ROLE_BY_IMPLEMENTATION: dict[str, str] = {
     "fullscreen_transition": "chapter",
     "hero_title": "hero_title",
     "identity_card": "identity_card",
+    "quote_card": "quote_card",
+    "concept_title": "concept_title",
     "visual_effect": "visual_effect",
 }
 
