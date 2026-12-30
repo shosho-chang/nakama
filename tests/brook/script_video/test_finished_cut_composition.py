@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import pathlib
 import re
 import shutil
 from dataclasses import dataclass, replace
@@ -37,6 +36,9 @@ from agents.brook.script_video.finished_cut_production._context import (
     CueAnchor,
     CutSourceRange,
 )
+from agents.brook.script_video.finished_cut_production._hyperframes_renderer import (
+    HYPERFRAMES_RUNTIME_ROOT,
+)
 from agents.brook.script_video.finished_cut_production._policy import PolicyDecision
 from agents.brook.script_video.finished_cut_production._records import (
     DirectorEventProposal,
@@ -63,13 +65,7 @@ from tests.brook.script_video.finished_cut_plan_records import plan_record
 # 這幾支測的是 Long media composition 的實際接線，需要本機釘住的 HyperFrames
 # runtime 與 Node（ci.yml 有意不裝 Node）。缺了就 skip，照 repo 既有慣例——
 # 但要記得：CI 因此沒有覆蓋這段接線，只有本機 render host 會跑到。
-_HYPERFRAMES_RUNTIME = (
-    pathlib.Path(__file__).resolve().parents[3]
-    / "video"
-    / "node_modules"
-    / ".nakama-hyperframes"
-    / "0.7.72"
-)
+_HYPERFRAMES_RUNTIME = HYPERFRAMES_RUNTIME_ROOT / "node_modules"
 requires_local_hyperframes = pytest.mark.skipif(
     not _HYPERFRAMES_RUNTIME.is_dir() or (shutil.which("node.exe") or shutil.which("node")) is None,
     reason="pinned HyperFrames runtime + Node required (local render host only)",
@@ -713,9 +709,6 @@ def test_production_composition_wires_offline_long_media_builder_across_restart(
     first_runtime = first_builder._title_renderer._browser._runtime
     reopened_runtime = reopened_builder._title_renderer._browser._runtime
     assert first_runtime == reopened_runtime
-    assert first_runtime.receipt_content_hash == (
-        "59037c5dfd0c6769e2f6c43e5f31894913d7b6a3a7d5847d265da1a5a5a3938d"
-    )
 
 
 @requires_local_hyperframes

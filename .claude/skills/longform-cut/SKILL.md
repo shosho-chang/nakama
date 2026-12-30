@@ -42,6 +42,14 @@ esolve\subtitle-template.drt"
 
 `PYTHONPATH` 沒設 → `Resolve scripting module is unavailable`。
 
+### 0. 渲染套件（換機器、開新 worktree、或報「not installed」時才要做）
+
+```bash
+npm ci --prefix video/hyperframes-runtime/0.7.72
+```
+
+版本由同資料夾的 `package-lock.json` 決定，壞掉或不見就重跑這行，不必去找舊檔。
+
 ### 1. 綁定檔（每次物化之後都會失效，先同步）
 
 ```bash

@@ -47,6 +47,7 @@ data/*
 # Build artifacts
 *.egg-info/
 video/node_modules/
+video/hyperframes-runtime/*/node_modules/
 video/dist/
 
 # Test fixtures (large audio + pipeline outputs)
