@@ -219,9 +219,14 @@ HyperFrames 不讀文字 prompt，它把一頁網頁（HTML＋GSAP）逐格渲�
 2. **場景**：每格一張不含人的背景（`tools/gen_panel.py`），鏡頭（景別、角度、要留空給人偶的位置）寫在每格的 prompt。
    - **不用生的格子**：物件插入格、特寫用素色底（cream）就好；同一個場景換景別，沿用已經生的圖放大或打模糊；
      沿用別段的圖要寫來源（例：高收入段格 6 沿用咖啡段 `assets/scenes/coffee/a3_high.png`）。
-   - **畫風參考**固定用 `assets/scenes/explore/b/b1_hi.png`（`FIDELITY=low`，只借畫風）——咖啡段、高收入段、冷測都是這張。要換畫風先問修修。
-   - **prompt 固定開頭**照抄 `storyboards/prompts/income/c1_tower.txt` 開頭到「no panel border.」那段（只借畫風、不准畫人、
-     不准有字和商標），後面接「Scene: …」寫這格。沒寫這段，模型會畫出人或字。
+   - **畫風參考**一次給兩張：從 `assets/scenes/income/c1_tower.png`、`assets/scenes/income/c9_street.png`、
+     `assets/scenes/coffee/a3_high.png` 挑跟這格場景不同的兩張。要換畫風先問修修。
+     不要再用 `explore/b/b1_hi.png`：它是粗黑線平塗，新模型會照著畫。
+   - **prompt 固定開頭**照抄 `storyboards/prompts/style_opening.txt`，後面接這格的場景。
+     不要沿用舊 prompt 的開頭（「thick clean black outlines、flat cel coloring」）：那是寫給已下架的 `chatgpt-image-latest`，
+     它沒有照做；`gpt-image-2.6` 會照字面做，畫面變成粗線平塗、沒有光影（2026-12-31 三個場景分開測過，主因是提示詞）。
+   - **場景要把構圖講完整**：鏡頭高度、透視（消失點在哪）、主體佔畫面多少、整個入鏡還是裁切、哪裡留空、天空的顏色。
+     新模型照字面做，沒寫的它自己決定。
    - prompt 檔放 `storyboards/prompts/<段名>/<格>.txt`（進 git），圖放 `assets/scenes/<段名>/`（費用自動記在那裡的 `_cost_log.jsonl`）。
    - **生成的背景圖不進 git**（修修 2026-11-24：圖大多只用在那一段，放 git 會讓 repo 一直變大）。實體在 `E:\data\explainer-scenes\`，
      專案裡的 `assets/scenes` 是指過去的 junction（已在 `.gitignore`）。新開的 worktree 沒有這個 junction，先在 cmd 建一次：
