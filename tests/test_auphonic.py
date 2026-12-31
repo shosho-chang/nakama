@@ -9,13 +9,15 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from shared import auphonic
 from shared.auphonic import (
+    AuphonicAlignmentError,
+    _align_trim,
     _download_result,
     _find_available_account,
     _get_audio_duration,
     _load_accounts,
     _load_env_defaults,
-    _trim_jingle,
     normalize,
 )
 
@@ -195,35 +197,68 @@ def test_find_available_account_api_error_skips(monkeypatch):
     assert account.email == "good@test.com"
 
 
-# ── Trim Jingle ──
+# ── Jingle 對齊裁切 ──
+
+np = pytest.importorskip("numpy")
+SR = 200  # 測試用低取樣率，整支運算才快
 
 
-def test_trim_jingle():
-    audio_path = Path("/fake/audio.wav")
+def _run_align(monkeypatch, source, output) -> tuple[Path, list[str]]:
+    """用記憶體裡的聲音跑 _align_trim，回傳 (結果路徑, ffmpeg 指令)。"""
+    audio = {"source.wav": source, "out_normalized.wav": output}
 
-    with (
-        patch("shared.auphonic._get_audio_duration", return_value=120.0),
-        patch("shared.auphonic.subprocess.run") as mock_run,
-    ):
-        mock_run.return_value = MagicMock(returncode=0)
-        result = _trim_jingle(audio_path, 6.0)
+    def decode(path, duration, start=0.0):
+        first = int(round(start * SR))
+        return audio[path.name][first : first + int(round(duration * SR))]
 
-    assert result.stem == "audio_trimmed"
-    cmd = mock_run.call_args[0][0]
-    assert "ffmpeg" in cmd[0]
-    ss_idx = cmd.index("-ss")
-    assert cmd[ss_idx + 1] == "6.0"
-    to_idx = cmd.index("-to")
-    assert cmd[to_idx + 1] == "114.0"
+    monkeypatch.setattr(auphonic, "_ALIGN_SR", SR)
+    monkeypatch.setattr(auphonic, "_decode_mono", decode)
+    monkeypatch.setattr(auphonic, "_get_audio_duration", lambda p: len(audio[p.name]) / SR)
+    with patch("shared.auphonic.subprocess.run") as run:
+        result = _align_trim(Path("/fake/out_normalized.wav"), Path("/fake/source.wav"))
+    return result, run.call_args[0][0]
 
 
-def test_trim_jingle_audio_too_short():
-    audio_path = Path("/fake/short.wav")
+def _noise(seconds: float, seed: int):
+    return np.random.default_rng(seed).normal(size=int(seconds * SR)).astype(np.float32)
 
-    with patch("shared.auphonic._get_audio_duration", return_value=10.0):
-        result = _trim_jingle(audio_path, 6.0)
 
-    assert result == audio_path
+def _with_quiet_opening(source, seed: int = 9):
+    """開頭 25 秒降噪後跟原始檔不相關（2026-12-31 高見龍、王梓沅的狀況）。"""
+    processed = source.copy()
+    processed[: 25 * SR] = _noise(25, seed) * 0.01
+    return processed
+
+
+@pytest.mark.parametrize("head", [0.0, 6.41])
+def test_align_trim_ignores_uncorrelated_opening(monkeypatch, head):
+    source = _noise(600, 1)
+    output = np.concatenate([_noise(head, 2), _with_quiet_opening(source), _noise(3.44, 3)])
+
+    result, cmd = _run_align(monkeypatch, source, output)
+
+    assert result.stem == "out_normalized_trimmed"
+    assert float(cmd[cmd.index("-ss") + 1]) == pytest.approx(head, abs=0.01)
+    assert float(cmd[cmd.index("-t") + 1]) == pytest.approx(600.0)
+
+
+def test_align_trim_short_recording(monkeypatch):
+    source = _noise(12, 4)
+    _, cmd = _run_align(monkeypatch, source, np.concatenate([_noise(6.41, 5), source]))
+    assert float(cmd[cmd.index("-ss") + 1]) == pytest.approx(6.41, abs=0.01)
+
+
+def test_align_trim_refuses_to_guess(monkeypatch):
+    """整支都對不起來時停下來，不能退回固定裁 6 秒。"""
+    with pytest.raises(AuphonicAlignmentError, match="對不齊"):
+        _run_align(monkeypatch, _noise(600, 6), _noise(612, 7))
+
+
+def test_align_trim_refuses_when_offset_changes_midway(monkeypatch):
+    source = _noise(600, 8)
+    output = np.concatenate([source[: 300 * SR], _noise(2, 10), source[300 * SR :]])
+    with pytest.raises(AuphonicAlignmentError):
+        _run_align(monkeypatch, source, output)
 
 
 # ── normalize 整合測試（全 mock）──
@@ -264,7 +299,7 @@ def test_normalize_full_flow(tmp_path, monkeypatch):
             },
         ),
         patch("shared.auphonic._download_result") as mock_download,
-        patch("shared.auphonic._trim_jingle") as mock_trim,
+        patch("shared.auphonic._align_trim") as mock_trim,
     ):
         normalized = tmp_path / "test_normalized.wav"
         mock_download.return_value = normalized
@@ -315,7 +350,7 @@ def test_normalize_skip_jingle_trim(tmp_path, monkeypatch):
             },
         ),
         patch("shared.auphonic._download_result") as mock_download,
-        patch("shared.auphonic._trim_jingle") as mock_trim,
+        patch("shared.auphonic._align_trim") as mock_trim,
     ):
         normalized = tmp_path / "test_normalized.wav"
         mock_download.return_value = normalized
@@ -363,7 +398,7 @@ def test_normalize_override_params(tmp_path, monkeypatch):
             },
         ),
         patch("shared.auphonic._download_result") as mock_download,
-        patch("shared.auphonic._trim_jingle") as mock_trim,
+        patch("shared.auphonic._align_trim") as mock_trim,
     ):
         normalized = tmp_path / "test_normalized.wav"
         mock_download.return_value = normalized

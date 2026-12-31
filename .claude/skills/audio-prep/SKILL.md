@@ -37,8 +37,8 @@ python E:\nakama\scripts\run_audio_prep.py "<episode 資料夾>"
 
 - 63 分鐘音檔全程約 10–25 分鐘（上傳 1GB 級 wav + Auphonic 雲端處理）——**放背景跑**，完成後回報
 - **時間軸鐵則：normalized.wav 時間軸必須與原始錄影完全一致**（字幕要對回
-  DaVinci 的原始影片）。Auphonic 免費方案外加的頭尾 Jingle 各 6 秒會自動裁掉
-  （裁掉才「還原」原始時間軸）；**頭尾靜音預設不裁**——僅純音訊用途
+  DaVinci 的原始影片）。Auphonic 免費方案外加的 Jingle 會自動裁掉
+  （裁掉才「還原」原始時間軸；有時只加在結尾，長度也不固定，所以一律用量的）；**頭尾靜音預設不裁**——僅純音訊用途
   （podcast 上架、不對影片）才用 `--trim-silence` 明確開啟（修修 2026-07-25 裁決）
 - `--audio <path>` 指定非慣例檔名；`--no-auphonic` 跳過 Auphonic（額度不足時的
   fallback：直接複製 raw 當 normalized.wav，時間軸不變）
@@ -53,11 +53,11 @@ python E:\nakama\scripts\run_audio_prep.py "<episode>" --pre-processed "<episode
 
 不重傳（省額度、省 20 分鐘上傳），只把免費方案的頭尾 Jingle 裁掉——走
 `_align_trim` 與 **raw 交叉相關對齊**，輸出時間軸還原成原始錄影。判斷是否
-需要這條路徑：processed 檔比 raw 長 ~12s（頭尾各 6s）即是。
+需要這條路徑：processed 檔比 raw 長幾秒即是（2026-07 頭尾共 12.8s，2026-12 只有結尾 3.4s）。
 
 驗收：`ffprobe` 出來的 normalized.wav 長度必須與 raw **完全一致**（例：安吉集
-4588.158s = 4588.158s）；log 會印對齊偏移與相關峰值（peak <0.5 會退回固定
-秒數裁切，此時要人工確認頭尾）。
+4588.158s = 4588.158s）；log 會印開頭裁掉幾秒。整支取 9 點比對，答案不一致就
+停下來報 `AuphonicAlignmentError` 並列出各點的偏移與相關峰值，不會猜裁切點。
 
 ## 完成後回報
 
