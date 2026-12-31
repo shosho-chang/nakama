@@ -146,8 +146,8 @@ HyperFrames 不讀文字 prompt，它把一頁網頁（HTML＋GSAP）逐格渲�
     `pose(tl, name, at, dur)` 換姿勢、`jump(tl, at, h)` 跳。身體用**線條**款（`style: "line"`，修修 2026-11-17：
     「線條還蠻可愛的」）；剪影、剪紙兩款留在程式裡但不用，比較稿 `compositions/figure_study.html`。
   - 同一支動畫只用一種畫風。
-  - 3D 場景、表情不在這裡做：那是第 15 類「Avatar 動畫」，用生成影片模型（修修 2026-11-17 選 C 混合）。
-    本 skill 只做要精準對字幕／數字的 2D 解釋動畫。
+  - 人偶一律是平面的；要人物本身變成 3D、有立體表情，是第 15 類「Avatar 動畫」，用生成影片模型（修修 2026-11-17 選 C 混合）。
+    漫畫的場景可以是 3D，見下面「漫畫」的「3D 格」。
 - 要新的人物或道具：照同樣格式加，渲出來給修修看過再用。
 
 ## DP：規則
@@ -238,6 +238,12 @@ HyperFrames 不讀文字 prompt，它把一頁網頁（HTML＋GSAP）逐格渲�
    - 生圖不一定照 prompt 的方向（2026-11-21 格 10 寫「石階從左下往右上斜」，生出來是正對鏡頭往上延伸）。
      那格要傳達的事還做得到 → 改分鏡表配合背景（構圖、人偶動線），改的地方寫回分鏡表、交件時跟修修說；
      做不到 → 改 prompt 重生。
+   - **3D 格**（修修 2026-12-31 試過同意）：鏡頭要在場景裡移動時用（繞著石階走、從街道拉高到俯瞰），一段一兩格；其他格照舊用背景圖。
+     場景程式請 GPT-6.3 Astra 寫，人偶還是平面的 `figure.js`。需求照 `storyboards/prompts/3d/stairs.txt` 改，
+     參考圖給一張同畫風的背景圖和 `assets/character/puppet_views.png`：
+     `python -I tools/astra_scene.py <repo 外的工作資料夾> <需求.txt> <背景圖> assets/character/puppet_views.png`
+     （用 OpenAI credit，石階那格約 US$3；看過要改就加 `--note <意見.txt>`）。
+     選定的 `scene.html` 存成 `compositions/comic3d_<名稱>.html`，之後跟其他漫畫頁一樣渲染、交件。成品範例：`comic3d_stairs.html`。
 3. **人偶**一律用 `assets/kit/figure.js`（不讓生圖模型畫人：會走樣、也不會動）。特寫＝同一隻人偶放大對準部位
    （`lineWidth`＋`aim`），規則見 `assets/character/README.md`。
    人偶手臂比頭寬還短：只拍手的插入格要用小而方的格子（≤500px 寬）、手斜伸進畫面；寬格放大對準手，頭和身體一定會入鏡
