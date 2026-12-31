@@ -48,7 +48,6 @@ from shared.audio_trim import (  # noqa: E402
 )
 from shared.auphonic import (  # noqa: E402
     _align_trim,
-    _env_float,
     _get_audio_duration,
     normalize,
 )
@@ -161,7 +160,7 @@ def run_prep(
         if not pre_processed.is_file():
             raise FileNotFoundError(f"--pre-processed 檔案不存在: {pre_processed}")
         logger.info(f"已處理音檔: {pre_processed}（跳過 Auphonic 上傳）")
-        processed = _align_trim(pre_processed, source, _env_float("AUPHONIC_JINGLE_SECONDS", 6.0))
+        processed = _align_trim(pre_processed, source)
         if processed != pre_processed:
             intermediates.append(processed)
     elif use_auphonic:
