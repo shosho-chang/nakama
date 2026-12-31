@@ -54,6 +54,7 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "explainer"
@@ -63,7 +64,7 @@ KIT_FILES = (
     COMPOSITION_DIR / "assets" / "kit" / "explainer-kit.js",
     COMPOSITION_DIR / "assets" / "kit" / "explainer-kit.css",
 )
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 SOURCES_DIR = "visual_sources"
 CHROME = os.environ.get("CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe")
 

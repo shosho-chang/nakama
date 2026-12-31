@@ -5,9 +5,9 @@
   "description": "Hyperframes compositions for Brook Video Production Line (ADR-032 render layer; DSL parser retired by ADR-050 D3)",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19.0"
   },
   "dependencies": {
-    "hyperframes": "0.8.206"
+    "hyperframes": "0.10.84"
   }
 }

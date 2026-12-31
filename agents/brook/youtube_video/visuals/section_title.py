@@ -33,6 +33,7 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "section_title"
@@ -40,7 +41,7 @@ COMPONENT = "section_title"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "section_title"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "section_title.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 
 SHOW_SEC = 2.5  # 元件本身就是 2.5 秒（75 格），不用再截
 MAX_FONT_PX = 96

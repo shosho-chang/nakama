@@ -41,6 +41,7 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "person"
@@ -48,7 +49,7 @@ COMPONENT = "person_pop"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "person_pop"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "person_pop.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 FACE_MODEL = Path(os.environ.get("FACE_LANDMARKER_MODEL", r"E:\data\models\face_landmarker.task"))
 
 # 《財富階梯》成片 50.5s 量到的（1920×1080）：Nick 的眼睛位置與眼睛到下巴的距離

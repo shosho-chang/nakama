@@ -33,6 +33,7 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "quote_card"
@@ -40,7 +41,7 @@ COMPONENT = "quote_dim"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "quote_dim"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "quote_dim.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 
 MIN_SEC = 4.0
 MAX_SEC = 9.0  # 元件本身渲 9 秒，交件截到停留秒數

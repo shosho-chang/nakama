@@ -38,6 +38,11 @@ def pinned_version(video_dir: Path = DEFAULT_VIDEO_DIR) -> str:
     return version
 
 
+def package_spec(video_dir: Path = DEFAULT_VIDEO_DIR) -> str:
+    """給 npx 的套件名：``hyperframes@<pinned>``。字卡、短片、封面都從這裡拿版本。"""
+    return f"hyperframes@{pinned_version(video_dir)}"
+
+
 def npx_argv(*args: str, video_dir: Path = DEFAULT_VIDEO_DIR) -> list[str]:
     """``npx --yes hyperframes@<pinned> <args…>``。argv[0] 交給呼叫端解析成 npx.cmd。"""
-    return ["npx", "--yes", f"hyperframes@{pinned_version(video_dir)}", *args]
+    return ["npx", "--yes", package_spec(video_dir), *args]

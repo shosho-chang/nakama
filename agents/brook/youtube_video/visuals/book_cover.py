@@ -38,6 +38,7 @@ from PIL import Image
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
 from shared.book_storage import books_root
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "book_cover"
@@ -45,7 +46,7 @@ COMPONENT = "book_cover_frame"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "book_cover_frame"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "book_cover_frame.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 
 MIN_SEC = 2.0
 MAX_SEC = 6.0

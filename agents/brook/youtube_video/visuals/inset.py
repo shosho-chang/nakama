@@ -44,6 +44,7 @@ from PIL import Image
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 # 分類 → 框左上的字塊（空＝不加）
@@ -52,7 +53,7 @@ COMPONENT = "inset_card"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "inset_card"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "inset_card.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 SOURCES_DIR = "visual_sources"
 INSET_DIR = PurePosixPath("assets/inset")
 

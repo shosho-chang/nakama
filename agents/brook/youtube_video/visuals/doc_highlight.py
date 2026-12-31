@@ -41,6 +41,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "doc_highlight"
@@ -48,7 +49,7 @@ COMPONENT = "doc_highlight"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "doc_highlight"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "doc_highlight.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 SOURCES_DIR = "visual_sources"
 
 MIN_SEC = 4.0

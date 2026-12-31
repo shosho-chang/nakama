@@ -35,6 +35,7 @@ from typing import Any
 from agents.brook.youtube_video import clips
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "others_clip"
@@ -63,7 +64,7 @@ def window_rect(win_w: int = WIN_W) -> tuple[int, int, int, int]:
 # 跟 framed.html 的 INTRO／OUTRO 一樣。總長＝INTRO＋片段＋OUTRO。
 INTRO_SEC = 0.5
 OUTRO_SEC = 0.3
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 OVER_TOLERANCE_SEC = 1.0
 
 Runner = Callable[[list[str], Path], None]

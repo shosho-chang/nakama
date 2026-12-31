@@ -29,6 +29,7 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "concept_title"
@@ -36,7 +37,7 @@ COMPONENT = "concept_title"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "concept_title"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "concept_title.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 
 MIN_SEC = 1.5
 MAX_SEC = 4.0

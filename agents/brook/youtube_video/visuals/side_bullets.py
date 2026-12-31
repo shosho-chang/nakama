@@ -38,6 +38,7 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "side_bullets"
@@ -45,7 +46,7 @@ COMPONENT = "side_bullets"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "side_bullets"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "side_bullets.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 
 TITLE = "重點整理"
 MIN_SEC = 3.0
