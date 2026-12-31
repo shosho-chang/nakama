@@ -87,7 +87,7 @@ def test_override_takes_effect_live_via_mtime():
 
 
 def test_registry_default_lookup():
-    assert r.registry_default("robin", "daily_review") == "claude-sonnet-4-5-20250929"
+    assert r.registry_default("robin", "daily_review") == "claude-sonnet-4-6"
     assert r.registry_default("robin", "no_such_task") is None
     assert r.registry_default(None, "default") is None
 
