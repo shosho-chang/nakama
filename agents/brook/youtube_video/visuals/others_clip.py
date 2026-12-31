@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
@@ -35,8 +34,7 @@ from typing import Any
 from agents.brook.youtube_video import clips
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
-from shared.hyperframes_cli import package_spec
-from shared.quiet_subprocess import quiet_kwargs
+from shared.hyperframes_cli import package_spec, run_render
 
 CATEGORY = "others_clip"
 COMPONENT = "others_clip"
@@ -174,23 +172,8 @@ def concat_argv(segs: Sequence[Mapping[str, Any]], out: Path) -> list[str]:
     ]
 
 
-def _run(argv: list[str], cwd: Path) -> None:
-    proc = subprocess.run(
-        argv,
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        shell=sys.platform == "win32" and argv[0] == "npx",
-        **quiet_kwargs(),
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"{argv[0]} 失敗：{(proc.stderr or proc.stdout or '')[-600:]}")
-
-
 def render(
-    segs: Sequence[Mapping[str, Any]], total: float, out: Path, runner: Runner = _run
+    segs: Sequence[Mapping[str, Any]], total: float, out: Path, runner: Runner = run_render
 ) -> dict:
     variables = label_variables(segs, total)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -263,7 +246,7 @@ def deliver_row(
     row: Mapping[str, Any],
     *,
     force: bool = False,
-    runner: Runner = _run,
+    runner: Runner = run_render,
     cut_check: Callable[[Path], list[float]] = clips.shot_cuts,
 ) -> tuple[dict[str, Any], bool]:
     """接片段＋來源標示並寫收據。回傳（收據, 這次有沒有真的渲）。

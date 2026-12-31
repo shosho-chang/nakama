@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from shared import hyperframes_cli
 from shared.hyperframes_cli import DEFAULT_VIDEO_DIR, npx_argv, pinned_version
 
 
@@ -45,3 +47,28 @@ def test_call_sites_go_through_the_pinned_helper(path: str):
     assert "npx_argv(" in source
     assert '"npx",\n        "hyperframes"' not in source
     assert '"hyperframes", "remove-background"' not in source
+
+
+def _fake_run(results: list[tuple[int, str]], calls: list):
+    def run(argv, **kwargs):
+        calls.append(argv)
+        code, stderr = results[len(calls) - 1]
+        return subprocess.CompletedProcess(argv, code, stdout="", stderr=stderr)
+
+    return run
+
+
+def test_silent_failure_is_retried_once(monkeypatch, tmp_path: Path):
+    calls: list = []
+    monkeypatch.setattr(hyperframes_cli.subprocess, "run", _fake_run([(1, ""), (0, "")], calls))
+    monkeypatch.setattr(hyperframes_cli.time, "sleep", lambda _s: None)
+    hyperframes_cli.run_render(["npx", "x"], tmp_path)
+    assert len(calls) == 2
+
+
+def test_failure_with_a_message_is_raised_without_retry(monkeypatch, tmp_path: Path):
+    calls: list = []
+    monkeypatch.setattr(hyperframes_cli.subprocess, "run", _fake_run([(3, "字型不見了")], calls))
+    with pytest.raises(RuntimeError, match="代碼 3.*字型不見了"):
+        hyperframes_cli.run_render(["npx", "x"], tmp_path)
+    assert len(calls) == 1

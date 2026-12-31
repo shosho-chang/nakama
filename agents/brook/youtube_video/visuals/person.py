@@ -31,7 +31,6 @@ import argparse
 import base64
 import json
 import os
-import subprocess
 import sys
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -41,8 +40,7 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
-from shared.hyperframes_cli import package_spec
-from shared.quiet_subprocess import quiet_kwargs
+from shared.hyperframes_cli import package_spec, run_render
 
 CATEGORY = "person"
 COMPONENT = "person_pop"
@@ -246,21 +244,6 @@ def card_variables(
     return variables, start, seconds
 
 
-def _hyperframes_render(argv: list[str], cwd: Path) -> None:
-    proc = subprocess.run(
-        argv,
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        shell=sys.platform == "win32",  # npx 在 Windows 是 .cmd
-        **quiet_kwargs(),
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"{argv[3]} 失敗：{(proc.stderr or proc.stdout or '')[-600:]}")
-
-
 def _render(
     variables: Mapping[str, Any], seconds: float, paths: delivery.AssetPaths, runner: Runner
 ) -> None:
@@ -330,7 +313,7 @@ def deliver_row(
     row: Mapping[str, Any],
     *,
     force: bool = False,
-    runner: Runner = _hyperframes_render,
+    runner: Runner = run_render,
     measure: Measure = measure_face,
 ) -> tuple[dict[str, Any], bool]:
     """渲一列並寫收據。回傳（收據, 這次有沒有真的渲）。"""
