@@ -298,6 +298,23 @@ def test_comic_pages_are_rendered_joined_and_carry_sound(tmp_path, comic_dir):
     assert changed and len(runner.calls) == 6
 
 
+def test_comic_page_without_sound_gets_a_silent_track(tmp_path, comic_dir):
+    page = comic_dir / "compositions/comic_t_p1.html"
+    html = page.read_text(encoding="utf-8")
+    silent = html.replace('<audio src="assets/sfx/jump.wav" data-start="1.0"></audio>', "")
+    page.write_text(silent, encoding="utf-8")
+    ep = tmp_path / "ep"
+    _write_spec(ep, COMIC_SPEC)
+    plan = _plan()
+    runner = FakeRunner()
+    ex.deliver_row(ep, plan, plan["rows"][0], runner=runner)
+    p1, silence, p2, _join = runner.calls
+    assert "compositions/comic_t_p1.html" in p1 and "compositions/comic_t_p2.html" in p2
+    assert "anullsrc=r=48000:cl=stereo" in silence  # 只有沒音效的那一頁要補
+    media = delivery.asset_paths(ep, "row-a").media
+    assert sorted(p.name for p in media.parent.iterdir()) == ["row-a.json", "row-a.mov"]
+
+
 def test_comic_check_lists_the_pages(tmp_path, comic_dir):
     _write_spec(tmp_path, COMIC_SPEC)
     plan = _plan()

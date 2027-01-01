@@ -469,6 +469,21 @@ def comic_sha(names: list[str]) -> str:
     return digest.hexdigest()
 
 
+def _add_silence(part: Path, runner: Runner) -> None:
+    """沒有音效的頁補一條靜音軌：少一條，接頁時其他頁的聲音會不見或錯位。
+
+    格式跟 HyperFrames 的音軌一樣（AAC、48k、立體聲），concat 才接得起來。"""
+    silent = part.with_name(part.stem + ".silent.mov")
+    try:
+        cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(part), "-f", "lavfi"]
+        cmd += ["-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v", "-map", "1:a"]
+        cmd += ["-c:v", "copy", "-c:a", "aac", "-shortest", str(silent)]
+        runner(cmd, COMPOSITION_DIR)
+        silent.replace(part)
+    finally:
+        silent.unlink(missing_ok=True)
+
+
 def _render_comic(
     pages: list[tuple[str, float]], total: float, paths: delivery.AssetPaths, runner: Runner
 ) -> None:
@@ -501,6 +516,9 @@ def _render_comic(
                 ],
                 COMPOSITION_DIR,
             )
+            html = (COMPOSITION_DIR / "compositions" / f"{name}.html").read_text(encoding="utf-8")
+            if "<audio" not in html:
+                _add_silence(part, runner)
         # concat 清單裡的路徑是相對於清單檔本身
         listing.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
         runner(
