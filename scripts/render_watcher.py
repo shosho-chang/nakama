@@ -15,7 +15,7 @@ Chrome／hyperframes／LINE Seed 字型，那些只在桌機（ADR-054 D11：VPS
 - **已有成品的配方不出**：`render_recipe.rendered_png` 有值 = 這份配方已經出過圖
   （render_request 回填，或 attach 交付時就填好）。gate 存配方一律不帶它，所以只有
   修修真的存了新配方才會觸發；手改配方要重出圖，得把 rendered_png 清成 null
-- working-set packaging 目錄靠掃 `G:/Footages/*/packaging/packages.json` 的
+- working-set packaging 目錄靠掃各集數磁碟（`shared.episode_roots`）`*/packaging/packages.json` 的
   `episode` 欄位對回來（vault 端沒有這個路徑，也不該有——D10 硬規則①）
 - 失敗不靜默：寫 log、記進 state 的 `last_error`，下一輪不會無限重試同一份
   （requested_at 沒變就不再跑，避免壞配方把 GPU/CPU 打滿）
@@ -54,12 +54,13 @@ _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
 
 from shared.config import get_vault_path  # noqa: E402
+from shared.episode_roots import episode_dirs, primary_root  # noqa: E402
 from shared.render_timeout import looks_like_render_timeout  # noqa: E402
 
 RENDER_REQUEST = (
     _REPO / ".claude" / "skills" / "thumbnail-brainstorm" / "scripts" / "render_request.py"
 )
-FOOTAGE_ROOTS = (Path("G:/Footages"), Path("G:/footages"))
+DEFAULT_FOOTAGE_ROOT = Path("G:/Footages")
 
 
 def _log(msg: str, log_path: Path | None) -> None:
@@ -73,15 +74,13 @@ def _log(msg: str, log_path: Path | None) -> None:
 def find_packaging_dir(episode_slug: str, *, episode_name: str | None = None) -> Path | None:
     """Find the working set by canonical episode name (vault slug may differ)."""
     expected_episode = episode_name or episode_slug
-    for root in FOOTAGE_ROOTS:
-        if not root.is_dir():
+    for episode_dir in episode_dirs(primary_root() or DEFAULT_FOOTAGE_ROOT):
+        pkg = episode_dir / "packaging" / "packages.json"
+        try:
+            if json.loads(pkg.read_text(encoding="utf-8")).get("episode") == expected_episode:
+                return pkg.parent
+        except (json.JSONDecodeError, OSError):
             continue
-        for pkg in root.glob("*/packaging/packages.json"):
-            try:
-                if json.loads(pkg.read_text(encoding="utf-8")).get("episode") == expected_episode:
-                    return pkg.parent
-            except (json.JSONDecodeError, OSError):
-                continue
     return None
 
 
@@ -353,7 +352,7 @@ def render_one(job: dict, state: dict, state_path: Path, log_path: Path | None) 
     packaging_dir = find_packaging_dir(slug, episode_name=job.get("episode"))
     if packaging_dir is None:
         _log(
-            f"SKIP {slug}/{cut_id}：找不到 working-set packaging 目錄（G:/Footages/*/packaging）",
+            f"SKIP {slug}/{cut_id}：找不到 working-set packaging 目錄（<集數資料夾>/packaging）",
             log_path,
         )
         state[job["key"]] = {

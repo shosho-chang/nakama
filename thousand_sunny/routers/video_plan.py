@@ -22,6 +22,7 @@ from fastapi.templating import Jinja2Templates
 from agents.brook.youtube_video import clips
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.categories import load_categories
+from shared.episode_roots import episode_dirs, resolve_episode_dir
 from thousand_sunny.auth import check_auth
 
 page_router = APIRouter(prefix="/bridge/video-plan", tags=["bridge-video-plan"])
@@ -84,13 +85,8 @@ def _episode_dir(episode: str) -> Path:
         or any(character in episode for character in ("/", "\\", ":", "\x00"))
     ):
         raise HTTPException(status_code=404, detail="invalid episode")
-    root = _root()
-    candidate = root / episode
-    try:
-        candidate.resolve().relative_to(root.resolve())
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail="invalid episode") from exc
-    if not candidate.is_dir():
+    candidate = resolve_episode_dir(_root(), episode)
+    if candidate is None:
         raise HTTPException(status_code=404, detail=f"episode not found: {episode}")
     return candidate
 
@@ -221,7 +217,7 @@ async def video_plan_index(request: Request, nakama_auth: str | None = Cookie(No
     if not check_auth(nakama_auth):
         return RedirectResponse("/login?next=/bridge/video-plan", status_code=302)
     root = _root()
-    episodes = sorted((path.parent.name for path in root.glob(f"*/{vp.PLAN_FILE}")), reverse=True)
+    episodes = [p.name for p in reversed(episode_dirs(root)) if (p / vp.PLAN_FILE).is_file()]
     return _templates.TemplateResponse(
         request,
         "video_plan_index.html",

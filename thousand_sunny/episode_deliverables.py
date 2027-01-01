@@ -25,14 +25,13 @@ IG 限時動態              ``ig-stories/*.png`` → 連結（完整節目的�
                          ``story:*``）→ 排進 Meta 後台與發出去的紀錄（同一個 json）
 ======================  =====================================================================
 
-讀不到的東西就照實說讀不到，不猜。集數資料夾在桌機的 G 槽（``PODCAST_EPISODES_ROOT``），
+讀不到的東西就照實說讀不到，不猜。集數資料夾在桌機（``shared.episode_roots``：G 槽與 NAS 的 Z 槽），
 所以這一區只有本機 Bridge 算得出來。
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -41,7 +40,8 @@ from typing import Any, Callable, Optional
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from shared import ig_stories
+from shared import episode_roots, ig_stories
+from shared.episode_roots import resolve_episode_dir
 from shared.export_paths import FULL_CUT_ID, export_audio_path, is_exported
 from shared.log import get_logger
 from thousand_sunny import publish_time
@@ -51,7 +51,7 @@ logger = get_logger("nakama.web.episode_deliverables")
 
 TAIPEI = ZoneInfo("Asia/Taipei")
 
-_DATE_PREFIX = re.compile(r"^\d{8}[\s_-]+")  # 集數資料夾「20261128 毛巾」
+_DATE_PREFIX = episode_roots.DATE_PREFIX
 _BRACKET_PREFIX = re.compile(r"^【[^】]*】")  # 專案名「【Pod】毛巾」
 
 # 誰要動手。顏色只上在標籤文字上（bridge-projects.css 的 .pjd-who--*）。
@@ -212,17 +212,23 @@ def _at(done: list[bool]) -> int:
 
 
 def episodes_root() -> Optional[Path]:
-    value = os.environ.get("PODCAST_EPISODES_ROOT", "").strip()
-    return Path(value) if value else None
+    """主要的集數根目錄；另外掛的磁碟（NAS）由 ``shared.episode_roots`` 一起找。"""
+    return episode_roots.primary_root()
 
 
-def list_episode_folders(root: Optional[Path], limit: int = 60) -> list[str]:
+def missing_episode_error(episode: str) -> str:
+    """找不到集數資料夾時給人看的原因；有磁碟連不上就一起說，免得以為檔案不見了。"""
+    offline = "、".join(str(root) for root in episode_roots.offline_roots())
+    return f"找不到集數資料夾「{episode}」。" + (f"{offline} 現在連不上。" if offline else "")
+
+
+def list_episode_folders(root: Optional[Path], limit: int = 300) -> list[str]:
     """給 Project 頁連結集數用：日期開頭的資料夾（``YYYYMMDD 名字``，同
     ``shared.vault_interviews`` 的規則）新的在前；其他資料夾（直播錄影、工具輸出、
     素材庫）不是集數，排到最後，不拿掉——萬一真有一集沒照命名也還選得到。"""
     if root is None or not root.is_dir():
         return []
-    names = [p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))]
+    names = [p.name for p in episode_roots.episode_dirs(root) if not p.name.startswith((".", "_"))]
     dated = sorted((n for n in names if _DATE_PREFIX.match(n)), reverse=True)
     other = sorted(n for n in names if not _DATE_PREFIX.match(n))
     return (dated + other)[:limit]
@@ -236,20 +242,6 @@ def suggest_episode(project_name: str, folders: list[str]) -> str:
         return ""
     hits = [f for f in folders if _DATE_PREFIX.match(f) and _DATE_PREFIX.sub("", f).strip() == bare]
     return hits[0] if len(hits) == 1 else ""
-
-
-def resolve_episode_dir(root: Optional[Path], episode: str) -> Optional[Path]:
-    """``root/episode``，只接受單一層資料夾名（同 highlight_review 的規則）。"""
-    if root is None or not episode or episode in {".", ".."}:
-        return None
-    if any(ch in episode for ch in ("/", "\\", ":", "\x00")) or len(episode) > 120:
-        return None
-    candidate = root / episode
-    try:
-        candidate.resolve().relative_to(root.resolve())
-    except (OSError, ValueError):
-        return None
-    return candidate if candidate.is_dir() else None
 
 
 # ── 手動標記（Spotify、FB 貼文：沒有 API，修修發完按一下） ───────────────────
@@ -1339,7 +1331,7 @@ def for_project(episode: str, *, vault: Optional[Path]) -> Optional[EpisodeDeliv
         return EpisodeDeliverables(episode=episode, error=NO_ROOT_ERROR)
     episode_dir = resolve_episode_dir(root, episode)
     if episode_dir is None:
-        return EpisodeDeliverables(episode=episode, error=f"找不到集數資料夾「{episode}」。")
+        return EpisodeDeliverables(episode=episode, error=missing_episode_error(episode))
     try:
         return collect(episode_dir, vault=vault)
     except Exception as error:  # noqa: BLE001 — 讀狀態失敗要照實顯示，不能讓任務區一起消失

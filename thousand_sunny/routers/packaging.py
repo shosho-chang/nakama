@@ -46,6 +46,7 @@ from shared.background_job import (
     new_job,
 )
 from shared.config import get_db_path, get_vault_path
+from shared.episode_roots import primary_root, resolve_episode_dir
 from shared.export_paths import export_roots
 from shared.log import get_logger
 from shared.release_store import ensure_target, get_release, register_release, update_target
@@ -1222,19 +1223,11 @@ def _description_state(
 
 
 def _episode_dir(episode: str) -> Path:
-    configured = os.environ.get("PODCAST_EPISODES_ROOT", "").strip()
-    if not configured:
+    root = primary_root()
+    if root is None:
         raise HTTPException(status_code=503, detail="PODCAST_EPISODES_ROOT 未設定")
-    root = Path(configured).resolve()
-    episode_dir = (root / episode).resolve()
-    try:
-        episode_dir.relative_to(root)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=403,
-            detail="episode 路徑超出 PODCAST_EPISODES_ROOT",
-        ) from exc
-    if not episode_dir.is_dir():
+    episode_dir = resolve_episode_dir(root, episode)
+    if episode_dir is None:
         raise HTTPException(status_code=404, detail=f"episode 不存在: {episode}")
     return episode_dir
 
@@ -1359,19 +1352,7 @@ def _require_editorial_master(episode: str) -> None:
 def _ensure_publish_prep(episode: str, cut_id: str) -> None:
     """Start or resume the full-resolution export for an approved package."""
     acceptance.refuse("用 Resolve 輸出影片")
-    root_value = os.environ.get("PODCAST_EPISODES_ROOT", "").strip()
-    if not root_value:
-        raise HTTPException(status_code=503, detail="PODCAST_EPISODES_ROOT 未設定")
-    root = Path(root_value).resolve()
-    episode_dir = (root / episode).resolve()
-    try:
-        episode_dir.relative_to(root)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=403, detail="episode 路徑超出 PODCAST_EPISODES_ROOT"
-        ) from exc
-    if not episode_dir.is_dir():
-        raise HTTPException(status_code=404, detail=f"episode 不存在: {episode}")
+    episode_dir = _episode_dir(episode)
     key = (str(episode_dir.resolve()), cut_id)
     running = _PUBLISH_PREP_PROCESSES.get(key)
     root_path = Path(__file__).resolve().parent.parent.parent
@@ -1438,14 +1419,8 @@ def _release_from_receipt(episode: str, cut_id: str) -> dict | None:
     release = get_release(episode, cut_id)
     if release is not None:
         return release
-    root_value = os.environ.get("PODCAST_EPISODES_ROOT", "").strip()
-    if not root_value:
-        return None
-    root = Path(root_value).resolve()
-    episode_dir = (root / episode).resolve()
-    try:
-        episode_dir.relative_to(root)
-    except ValueError:
+    episode_dir = resolve_episode_dir(primary_root(), episode)
+    if episode_dir is None:
         return None
     receipt = episode_dir / "highlights" / "exports" / f".publish_prep_{cut_id}.json"
     if not receipt.is_file():

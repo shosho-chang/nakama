@@ -31,6 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 from shared.comment_keyword import clashing_episode, comment_keyword  # noqa: E402
+from shared.config import load_config  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
@@ -297,6 +298,7 @@ def check_keyword(text: str, episode: Path) -> list[tuple[str, str]]:
     keyword = comment_keyword(text)
     if not keyword:
         return [("FAIL", "結尾沒有請讀者留言關鍵字：「…在底下留言「○○」，我把連結傳給你。」")]
+    load_config()  # 集數磁碟設在 .env，別的磁碟上的集數也要比
     clash = clashing_episode(keyword, episode)
     if clash:
         return [
