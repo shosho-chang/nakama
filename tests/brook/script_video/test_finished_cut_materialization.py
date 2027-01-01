@@ -177,6 +177,9 @@ class _TimelineAdapter:
     def rollback(self, workspace: TimelineWorkspace) -> None:
         self.rollbacks += 1
 
+    def archive_superseded(self, workspace: TimelineWorkspace) -> None:
+        return None
+
 
 class _BadPreviewAdapter(_TimelineAdapter):
     def __init__(

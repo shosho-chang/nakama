@@ -136,6 +136,8 @@ class ResolveFacade(Protocol):
 
     def save_project(self) -> None: ...
 
+    def archive_superseded(self, *, current: str, cut_id: str) -> None: ...
+
 
 class MediaProbe(Protocol):
     def inspect(self, path: Path) -> MediaProbeResult: ...
@@ -437,6 +439,13 @@ class DaVinciResolveTimelineAdapter:
         self._exact_timeline(workspace.backup)
         self._facade.rename_timeline(workspace.backup.uid, workspace.canonical.name)
         self._exact_timeline(workspace.canonical)
+        self._facade.save_project()
+
+    def archive_superseded(self, workspace: TimelineWorkspace) -> None:
+        """做好的那條留在 Highlights，被取代的（含備份）收進「舊版時間軸」。"""
+        self._assert_project()
+        cut = self._cut_for_canonical(workspace.canonical)
+        self._facade.archive_superseded(current=workspace.work.name, cut_id=cut.cut_id)
         self._facade.save_project()
 
     def _assert_project(self) -> None:

@@ -47,6 +47,7 @@ from run_short_tighten import (  # noqa: E402
 )
 
 from shared.resolve_append import append_checked, delete_checked  # noqa: E402
+from shared.resolve_timeline_archive import tidy_after_build  # noqa: E402
 from shared.speaker_timing import (  # noqa: E402
     load_speaker_timing_tokens as _speaker_timing_tokens,
 )
@@ -794,6 +795,7 @@ def direct(
         fps=fps,
         master=master,
     )
+    tidy_after_build(pm, project, current=label, cut_id=cid)
 
     stills = []
     if stills_dir is not None:

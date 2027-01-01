@@ -755,5 +755,6 @@ python scripts/sync_resolve_config.py --config <runtime-root>/config/resolve-<ep
 
 **「其他關掉」做不到，不要假裝做得到。** Resolve 的 scripting API（Project／Timeline／
 MediaPool 三個物件）**沒有任何 close timeline 的方法**——tab 只能人在 UI 上關。
-API 能做的是 `SetCurrentTimeline` 把畫面停在最終那條，以及 `MediaPool.AddSubFolder`
-＋`MoveClips` 把其餘的收進一個 bin。要做後者請先問修修，那會動到他專案的媒體池結構。
+API 能做的是 `SetCurrentTimeline` 把畫面停在最終那條。其餘的程式每做完一步就自動收進
+「舊版時間軸」bin（`shared/resolve_timeline_archive.py`），所以「Highlights」裡每支精華只有最新一條。
+在這之前做的集數，跑一次 `scripts/archive_highlight_timelines.py "<episode>"` 補收。
