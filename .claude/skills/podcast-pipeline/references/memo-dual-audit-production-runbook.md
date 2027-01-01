@@ -409,6 +409,12 @@ flagged at all. Each brief must carry these rules verbatim:
    Uncertain readings go in with lower confidence (A `"medium"`, B < 0.97) so that Arbitration C sees them.
    A `risk_cues` entry with `proposed: null` is a last resort: it can never be accepted.
 5. **Fixed expressions and idioms** are matched whole: 身體力行, 凡走過必留下痕跡, 呼口號.
+6. **The recording outranks the news.** A search settles how a sound is written; it never replaces a name the
+   recording clearly says. 20261229 cue 2649: every listen of the guest's track gave 黃仁勳 or its homophone,
+   yet 高虹安 was raised with the owner because only her 復職 had been searched. Search every candidate the
+   same way, and do not suggest that the speaker misspoke because a news story fits better.
+7. **Write Taiwanese with its proper characters** (盤撋, 搏感情), not Mandarin sound-alikes (搬瓜) and not an
+   English word that merely sounds close (bargain). The owner asked to keep this (2027-01-01).
 
 Still out of reach of the text audit: short utterances that Memo dropped entirely. In 20261118 the owner
 added 「OK」, 「turns out」, 「所以我」 and 「但是我也不知道怎麼搞的」. Find these with an audio coverage
