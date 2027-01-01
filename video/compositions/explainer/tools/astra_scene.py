@@ -27,6 +27,10 @@ every 5th frame. Judge it as an animation director would, against the brief and 
 Fix the biggest problems first and return the complete new HTML in the same format.
 If nothing important is left to improve, answer with the single word DONE and no code."""
 
+# 版本跟其他渲染同一個來源：video/package.json
+package = json.loads(Path("../../package.json").read_text("utf-8"))
+HYPERFRAMES = "hyperframes@" + package["dependencies"]["hyperframes"]
+
 ap = argparse.ArgumentParser()
 ap.add_argument("work", type=Path)
 ap.add_argument("files", nargs="*", type=Path, help="需求.txt，後面接參考圖")
@@ -130,7 +134,7 @@ def ask(content: list[dict]) -> str | None:
 def render(html: str, out: Path) -> tuple[bool, str]:
     (proj / "compositions/scene.html").write_text(html, "utf-8")
     mp4 = out / "shot.mp4"
-    cmd = ["npx.cmd" if os.name == "nt" else "npx", "--yes", "hyperframes@0.7.72", "render", "."]
+    cmd = ["npx.cmd" if os.name == "nt" else "npx", "--yes", HYPERFRAMES, "render", "."]
     cmd += ["-c", "compositions/scene.html", "-o", str(mp4), "--fps", "30000/1001"]
     cmd += ["-q", "standard", "--no-browser-gpu"]
     p = subprocess.run(
