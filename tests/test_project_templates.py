@@ -188,6 +188,13 @@ def test_shipped_yaml_is_valid():
     tpls = load_templates()
     assert set(tpls) >= {"podcast", "youtube-book", "youtube-explanation"}
     assert [s.name for s in tpls["podcast"].stages] == ["訪綱撰寫", "節目錄製", "後製與上架"]
+    # 書籍介紹第一階段是寫腳本（修修 2026-12-03：腳本就放在這個任務裡）。
+    assert [s.name for s in tpls["youtube-book"].stages] == [
+        "腳本撰寫",
+        "拍攝",
+        "後製",
+        "上架",
+    ]
     assert [s.name for s in tpls["youtube-explanation"].stages] == [
         "前期研究",
         "拍攝",
