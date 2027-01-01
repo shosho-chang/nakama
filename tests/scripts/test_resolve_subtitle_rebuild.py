@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from fractions import Fraction
 from pathlib import Path
@@ -14,6 +15,7 @@ import pytest
 
 from scripts import resolve_subtitle_rebuild as rsr
 from scripts.resolve_subtitle_rebuild import Cue, Fix, Piece, RebuildError, Split
+from shared.subtitle_finalize import finalize_cues
 
 NTSC_30 = Fraction(30000, 1001)
 
@@ -189,6 +191,57 @@ def test_map_cues_rejects_unknown_piece_and_overlap() -> None:
         rsr.map_cues(PIECES, _adjudicated([("P9", 1.0, 2.0)]))
     with pytest.raises(RebuildError, match="overlap"):
         rsr.map_cues(PIECES, _adjudicated([("P1", 11.44, 15.0), ("P1", 14.96, 15.92)]))
+
+
+def _rows(*cues: tuple[int, int]) -> list[dict]:
+    return [
+        {"text": f"cue {i}", "tl_start_frame": start, "tl_end_frame": end}
+        for i, (start, end) in enumerate(cues, 1)
+    ]
+
+
+def _spans(rows) -> list[tuple[int, int]]:
+    return [(r["tl_start_frame"], r["tl_end_frame"]) for r in rows]
+
+
+def test_close_gaps_extends_the_previous_cue_inside_a_piece() -> None:
+    rows = _rows((54, 100), (110, 150), (150, 180))
+    out, closed, silences = rsr.close_gaps(PIECES, rows)
+    assert _spans(out) == [(54, 110), (110, 150), (150, 180)]
+    assert (closed, silences) == (1, [])
+    assert _spans(rows) == [(54, 100), (110, 150), (150, 180)]  # 輸入不被改動
+
+
+def test_close_gaps_meets_at_the_cut_between_adjacent_pieces() -> None:
+    out, closed, _ = rsr.close_gaps(PIECES, _rows((660, 698), (712, 760)))  # P1｜P2 接點 705
+    assert _spans(out) == [(660, 705), (705, 760)]
+    assert closed == 1
+
+
+def test_close_gaps_leaves_the_interview_between_intro_and_outro_alone() -> None:
+    rows = _rows((4100, 4212), (199_731, 199_800))
+    out, closed, silences = rsr.close_gaps(PIECES, rows)
+    assert _spans(out) == _spans(rows)
+    assert (closed, silences) == (0, [])
+
+
+def test_close_gaps_does_not_cross_a_short_block_break() -> None:
+    pieces = {"A": Piece(0, 100, 0, NTSC_30), "B": Piece(130, 300, 0, NTSC_30)}
+    out, closed, _ = rsr.close_gaps(pieces, _rows((10, 90), (135, 200)))
+    assert _spans(out) == [(10, 90), (135, 200)]
+    assert closed == 0
+
+
+def test_close_gaps_keeps_and_reports_silence_over_the_limit() -> None:
+    out, closed, silences = rsr.close_gaps(PIECES, _rows((100, 200), (290, 300), (391, 400)))
+    assert _spans(out) == [(100, 290), (290, 300), (391, 400)]  # 90 格＝3.0 秒補，91 格不補
+    assert closed == 1
+    assert silences == [("cue 2", "cue 3", 3.03)]
+
+
+def test_gap_limit_matches_the_display_finalizer() -> None:
+    default = inspect.signature(finalize_cues).parameters["gap_close_max"].default
+    assert rsr.GAP_CLOSE_MAX_SEC == default
 
 
 def test_load_pieces_reads_named_pieces() -> None:
@@ -537,6 +590,19 @@ def test_map_cues_cli_writes_rebuild_input(tmp_path: Path) -> None:
     assert rsr.main(["map-cues", "--input", str(source), "--out", str(out)]) == rsr.EXIT_OK
     assert rsr.load_add_cues(out) == [Cue(54, 159, "cue 1"), Cue(159, 188, "cue 2")]
     assert json.loads(out.read_text(encoding="utf-8"))["episode_id"] == "20260722 李海碩"
+
+
+def test_map_cues_cli_closes_gaps_and_prints_silences(tmp_path: Path, capsys) -> None:
+    source, out = tmp_path / "adjudicated.json", tmp_path / "cues.json"
+    cues = _adjudicated([("P1", 11.44, 14.0), ("P1", 14.96, 15.92), ("P1", 20.74, 22.84)])
+    source.write_text(
+        json.dumps({"pieces": {"P1": PIECES["P1"].to_json()}, "cues": cues}), encoding="utf-8"
+    )
+    assert rsr.main(["map-cues", "--input", str(source), "--out", str(out)]) == rsr.EXIT_OK
+    assert [c[:2] for c in rsr.load_add_cues(out)] == [(54, 159), (159, 188), (333, 396)]
+    printed = capsys.readouterr().out
+    assert "closed 1 gap(s); 1 silence(s) over 3s kept" in printed
+    assert "silence 4.83s: cue 2 / cue 3" in printed
 
 
 def test_map_cues_cli_exits_2_on_bad_input(tmp_path: Path) -> None:
