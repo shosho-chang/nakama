@@ -1,8 +1,9 @@
 """集數資料夾放在哪幾個磁碟：主要的一個，加上另外掛的（NAS）。
 
 - ``PODCAST_EPISODES_ROOT``：主要的根目錄（桌機 ``G:/Footages``），行為跟以前一樣。
-- ``PODCAST_EPISODES_EXTRA_ROOTS``：另外的根目錄，用分號隔開（桌機 ``Z:/``，NAS 上的網路磁碟；
-  修修 2027-01-01）。
+- ``EXTRA_ROOTS``：另外的根目錄，直接寫在這裡，要多一個磁碟就加一項（修修 2027-01-01：不要
+  為了多讀一個磁碟去改設定檔）。沒有這些磁碟的機器會自動略過。環境變數
+  ``PODCAST_EPISODES_EXTRA_ROOTS`` 只給測試與預覽覆寫用，空字串＝都不看。
 
 找一集時先看主要的，沒有才看另外的；兩邊同名以主要的為準。另外的根目錄底下可能還有跟節目
 無關的東西，所以只認 ``YYYYMMDD 名字`` 的資料夾。NAS 連不上時當作沒有那些集數，主要磁碟照常用。
@@ -26,6 +27,7 @@ logger = get_logger("nakama.shared.episode_roots")
 
 ROOT_ENV = "PODCAST_EPISODES_ROOT"
 EXTRA_ENV = "PODCAST_EPISODES_EXTRA_ROOTS"
+EXTRA_ROOTS = ("Z:/",)  # NAS 上的網路磁碟
 DATE_PREFIX = re.compile(r"^\d{8}[\s_-]+")  # 集數資料夾「20261128 毛巾」
 
 #: 連不上的網路磁碟每問一次可能卡好幾秒，問過一次就先記著，別讓一頁問幾十次。
@@ -39,8 +41,9 @@ def primary_root() -> Optional[Path]:
 
 
 def extra_roots() -> tuple[Path, ...]:
-    """設定裡另外的根目錄（不管連不連得上）。"""
-    parts = (part.strip() for part in os.environ.get(EXTRA_ENV, "").split(";"))
+    """主要磁碟以外的根目錄（不管連不連得上）。"""
+    override = os.environ.get(EXTRA_ENV)
+    parts = EXTRA_ROOTS if override is None else (part.strip() for part in override.split(";"))
     return tuple(dict.fromkeys(Path(part) for part in parts if part))
 
 
