@@ -24,7 +24,6 @@ import argparse
 import json
 import math
 import os
-import subprocess
 import sys
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -33,14 +32,14 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
-from shared.quiet_subprocess import quiet_kwargs
+from shared.hyperframes_cli import package_spec, run_render
 
 CATEGORY = "section_title"
 COMPONENT = "section_title"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "section_title"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "section_title.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 
 SHOW_SEC = 2.5  # 元件本身就是 2.5 秒（75 格），不用再截
 MAX_FONT_PX = 96
@@ -87,21 +86,6 @@ def card_variables(plan: Mapping[str, Any], row: Mapping[str, Any]) -> tuple[dic
     return {"title": title, "font_px": size}, start
 
 
-def _hyperframes_render(argv: list[str], cwd: Path) -> None:
-    proc = subprocess.run(
-        argv,
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        shell=sys.platform == "win32",  # npx 在 Windows 是 .cmd
-        **quiet_kwargs(),
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"render 失敗：{(proc.stderr or proc.stdout or '')[-600:]}")
-
-
 def _render(variables: Mapping[str, Any], paths: delivery.AssetPaths, runner: Runner) -> None:
     paths.media.parent.mkdir(parents=True, exist_ok=True)
     raw = paths.media.with_name(paths.media.stem + ".full.mov")
@@ -144,7 +128,7 @@ def deliver_row(
     row: Mapping[str, Any],
     *,
     force: bool = False,
-    runner: Runner = _hyperframes_render,
+    runner: Runner = run_render,
 ) -> tuple[dict[str, Any], bool]:
     """渲一列並寫收據。回傳（收據, 這次有沒有真的渲）。"""
     variables, start = card_variables(plan, row)

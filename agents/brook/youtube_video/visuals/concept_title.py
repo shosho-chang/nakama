@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import subprocess
 import sys
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -29,14 +28,14 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
-from shared.quiet_subprocess import quiet_kwargs
+from shared.hyperframes_cli import package_spec, run_render
 
 CATEGORY = "concept_title"
 COMPONENT = "concept_title"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "concept_title"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "concept_title.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 
 MIN_SEC = 1.5
 MAX_SEC = 4.0
@@ -79,21 +78,6 @@ def card_variables(plan: Mapping[str, Any], row: Mapping[str, Any]) -> tuple[dic
     seconds = show_seconds(span)
     variables = {"text": card_text(row), "shape": shape_for(row["id"]), "show_sec": seconds}
     return variables, start, seconds
-
-
-def _hyperframes_render(argv: list[str], cwd: Path) -> None:
-    proc = subprocess.run(
-        argv,
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        shell=sys.platform == "win32",  # npx 在 Windows 是 .cmd
-        **quiet_kwargs(),
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"render 失敗：{(proc.stderr or proc.stdout or '')[-600:]}")
 
 
 def _render(
@@ -156,7 +140,7 @@ def deliver_row(
     row: Mapping[str, Any],
     *,
     force: bool = False,
-    runner: Runner = _hyperframes_render,
+    runner: Runner = run_render,
 ) -> tuple[dict[str, Any], bool]:
     """渲一列並寫收據。回傳（收據, 這次有沒有真的渲）。"""
     variables, start, seconds = card_variables(plan, row)

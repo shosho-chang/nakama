@@ -302,7 +302,7 @@ HyperFrames 不讀文字 prompt，它把一頁網頁（HTML＋GSAP）逐格渲�
    頁面 `EXK_COMIC.page(root, { …, fps: 24000 / 1001 })` 讓一拍二照同一個影格率走，渲染和預覽也給同一個值：
    ```bash
    cd video/compositions/explainer
-   npx --yes hyperframes@0.7.72 render . -c compositions/<頁>.html -o <頁>.mp4 \
+   npx --yes hyperframes@0.10.84 render . -c compositions/<頁>.html -o <頁>.mp4 \
      --fps 30000/1001 -q standard --quiet --no-browser-gpu
    ```
    漫畫頁出 **mp4**（預覽工具吃 mp4），不用 `--format mov`、不用 `--variables-file`（那是圖表用的）。
@@ -355,7 +355,7 @@ HyperFrames 不讀文字 prompt，它把一頁網頁（HTML＋GSAP）逐格渲�
 手動試渲（不經規劃表，給設計檢查用）：
 ```bash
 cd video/compositions/explainer
-npx --yes hyperframes@0.7.72 render . -c compositions/<chart>.html -o <out>.mov --format mov   --fps 30000/1001 -q standard --quiet --no-browser-gpu --variables-file <vars.json>
+npx --yes hyperframes@0.10.84 render . -c compositions/<chart>.html -o <out>.mov --format mov   --fps 30000/1001 -q standard --quiet --no-browser-gpu --variables-file <vars.json>
 ```
 `vars.json`＝`{"spec": "<整份 spec 的 JSON 字串，含 layout、show_sec、title>"}`。
 瀏覽器直接開 `compositions/<chart>.html?spec=<JSON>&check` 也會在頁尾印出版面檢查結果。

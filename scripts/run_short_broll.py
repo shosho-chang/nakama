@@ -93,6 +93,7 @@ from shared.highlight_materialization import (  # noqa: E402
     HighlightSource,
     verify_materialization_receipt,
 )
+from shared.hyperframes_cli import package_spec
 from shared.quiet_subprocess import quiet_kwargs
 
 logger = logging.getLogger("short_broll")
@@ -185,7 +186,7 @@ def _render_card(comp: str, variables: dict, out_path: Path, suffix: str = "") -
     vars_file = out_path.with_suffix(".vars.json")
     vars_file.write_text(json.dumps(variables, ensure_ascii=False, indent=1), encoding="utf-8")
     cmd = (
-        f"npx --yes hyperframes@0.7.72 render . -c compositions/{_comp_file(comp, suffix)} "
+        f"npx --yes {package_spec()} render . -c compositions/{_comp_file(comp, suffix)} "
         f'-o "{out_path}" --format mov -q standard --quiet --no-browser-gpu '
         f'--variables-file "{vars_file}"'
     )
