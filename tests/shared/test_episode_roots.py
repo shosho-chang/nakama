@@ -123,3 +123,17 @@ def test_finished_review_watcher_survives_a_nas_drop(roots, capsys):
     seen.clear()
     _each_root(main, work)
     assert seen == [main]
+
+
+def test_nas_is_built_in_without_any_setting(monkeypatch):
+    monkeypatch.delenv("PODCAST_EPISODES_EXTRA_ROOTS")
+    assert episode_roots.extra_roots() == (Path("Z:/"),)
+
+
+def test_machine_without_the_nas_just_skips_it(roots, monkeypatch):
+    """VPS 與沒接 NAS 的電腦：沒有 Z 槽，主要磁碟照常。"""
+    main, _ = roots
+    monkeypatch.delenv("PODCAST_EPISODES_EXTRA_ROOTS")
+    monkeypatch.setattr(episode_roots, "EXTRA_ROOTS", (str(main.parent / "沒有這個磁碟"),))
+    assert resolve_episode_dir(main, ON_G) == main / ON_G
+    assert ed.list_episode_folders(main) == [ON_G]
