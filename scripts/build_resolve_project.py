@@ -58,9 +58,16 @@ from shared.subtitle_corrections import (  # noqa: E402
 )
 from shared.subtitle_finalize import (  # noqa: E402
     finalize_srt_file,
+    format_srt,
     parse_srt_text,
     space_han_latin_srt_file,
     strip_fillers_srt_file,
+)
+from shared.subtitle_long_cues import (  # noqa: E402
+    find_long_cues,
+    qwen_aligner,
+    read_manual_splits,
+    split_long_cues,
 )
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -75,6 +82,10 @@ DEFAULT_SCRIPT_LIB = r"C:\Program Files\Blackmagic Design\DaVinci Resolve\fusion
 SUBTITLE_NAME = "transcript.srt"
 # 版本化 SRT 複本目錄（Resolve 依路徑快取，同路徑重匯拿到舊內容）
 RESOLVE_SUBS_DIR = "subs/resolve_subs"
+LONG_CUES_NAME = "long-cues.txt"
+LONG_CUES_HEADER = (
+    "# 太長的字幕，一行一句，| 是切點。切得不順就移動 |，字不要改。建 Resolve 專案時照這份切。\n"
+)
 RESOLVE_LINEAGE_RECEIPT = Path(".stage5") / "resolve-project-lineage.v1.json"
 RESOLVE_LINEAGE_CONTRACT = "podcast-resolve-project-subtitle-lineage-v1"
 # 字幕樣式模板（DRT）：帶著已套用 preset（如「Shosho YT」）的空字幕軌。
@@ -224,39 +235,8 @@ def _versioned_srt(
         n += 1
     dst = out_dir / f"transcript_r{n:03d}.srt"
     if subtitle.mode in HASH_BOUND_RELEASE_MODES:
-        # Hash-bound release 不跑完整定版（標點／空隙屬顯示層處理，會默默改動
-        # 已審核文字）。但語助詞清理是修修 2026-09-03 的明示編輯決策，套用並
-        # 報數；release.srt 本體不動，lineage 仍綁來源 release identity。
-        #
-        # 人工勘誤（修修 2026-09-11 定的流程）走同一條顯示層，且**先於**語助詞
-        # 清理：勘誤單上的 cue 編號與原文都是對著 release.srt 抄的，清理會刪 cue
-        # 也會改字，跑完就對不上了。沒有勘誤檔是常態，不是錯誤。
-        corrections = open_for_release(episode_dir, release_srt=src)
-        if corrections is not None:
-            corrected, applied = apply_corrections_text(
-                src.read_text(encoding="utf-8-sig"), corrections
-            )
-            dst.write_text(corrected, encoding="utf-8")
-            src = dst
-            logger.info(
-                "人工勘誤：套用 %d 筆（具名 %s，release %s）",
-                applied["corrections_applied"],
-                corrections.attested_by,
-                corrections.release_srt_sha256[:12],
-            )
-        stats = strip_fillers_srt_file(src, dst)
-        # 半形↔漢字之間補空白（修修 2026-09-11：「AI5分鐘 全部連在一起，觀眾看不懂」）。
-        # 純顯示層、冪等，放在最後一關，對 release 與人工勘誤都不回頭影響。
-        spacing = space_han_latin_srt_file(dst, dst)
-        if spacing["spaced"]:
-            logger.info("半形空白：補了 %d 句", spacing["spaced"])
-        logger.info(
-            "Hash-bound 字幕：語助詞清理 %d → %d 句（整條刪 %d、刪字保句 %d）",
-            stats["cues_in"],
-            stats["cues"],
-            stats["filler_cues_dropped"],
-            stats["filler_stripped"],
-        )
+        _write_release_display_copy(episode_dir, src, dst)
+        _split_long_cues_file(episode_dir, dst)
         return dst
     stats = finalize_srt_file(src, dst)
     msg = f"字幕定版: 尾標點剝 {stats['stripped']} 句、空隙補平 {stats['closed']} 處"
@@ -270,6 +250,109 @@ def _versioned_srt(
             logger.warning(f"斷句疑點 cue{f['cue']}: …{f['tail']}｜{f['head']}…（{f['reason']}）")
     logger.info(msg)
     return dst
+
+
+def _write_release_display_copy(episode_dir: Path, src: Path, dst: Path) -> None:
+    # Hash-bound release 不跑完整定版（標點／空隙屬顯示層處理，會默默改動
+    # 已審核文字）。但語助詞清理是修修 2026-09-03 的明示編輯決策，套用並
+    # 報數；release.srt 本體不動，lineage 仍綁來源 release identity。
+    #
+    # 人工勘誤（修修 2026-09-11 定的流程）走同一條顯示層，且**先於**語助詞
+    # 清理：勘誤單上的 cue 編號與原文都是對著 release.srt 抄的，清理會刪 cue
+    # 也會改字，跑完就對不上了。沒有勘誤檔是常態，不是錯誤。
+    corrections = open_for_release(episode_dir, release_srt=src)
+    if corrections is not None:
+        corrected, applied = apply_corrections_text(
+            src.read_text(encoding="utf-8-sig"), corrections
+        )
+        dst.write_text(corrected, encoding="utf-8")
+        src = dst
+        logger.info(
+            "人工勘誤：套用 %d 筆（具名 %s，release %s）",
+            applied["corrections_applied"],
+            corrections.attested_by,
+            corrections.release_srt_sha256[:12],
+        )
+    stats = strip_fillers_srt_file(src, dst)
+    # 半形↔漢字之間補空白（修修 2026-09-11：「AI5分鐘 全部連在一起，觀眾看不懂」）。
+    # 純顯示層、冪等，放在最後一關，對 release 與人工勘誤都不回頭影響。
+    spacing = space_han_latin_srt_file(dst, dst)
+    if spacing["spaced"]:
+        logger.info("半形空白：補了 %d 句", spacing["spaced"])
+    logger.info(
+        "Hash-bound 字幕：語助詞清理 %d → %d 句（整條刪 %d、刪字保句 %d）",
+        stats["cues_in"],
+        stats["cues"],
+        stats["filler_cues_dropped"],
+        stats["filler_stripped"],
+    )
+
+
+def _display_cues(episode_dir: Path, subtitle: Stage5SubtitleSelection) -> list:
+    """上 timeline 的字幕副本（切長句之前），不留檔。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "display.srt"
+        _write_release_display_copy(episode_dir, subtitle.srt_path, copy)
+        return parse_srt_text(copy.read_text(encoding="utf-8-sig"))
+
+
+def _split_long_cues_file(episode_dir: Path, srt: Path) -> None:
+    """顯示副本的最後一關：切開太長的句子（修修 2027-01-01）。
+
+    切不了（沒有 normalized.wav、對齊模型不能用）不擋建置，但一定要講——
+    漏報的話，他校對時才會自己發現。
+    """
+    cues = parse_srt_text(srt.read_text(encoding="utf-8-sig"))
+    long = find_long_cues(cues)
+    if not long:
+        return
+    audio = _normalized_audio(episode_dir)
+    if audio is None:
+        logger.warning("長句 %d 句沒有切：找不到 normalized.wav", len(long))
+        return
+    manual = read_manual_splits(episode_dir / RESOLVE_SUBS_DIR / LONG_CUES_NAME)
+    try:
+        out, stats = split_long_cues(cues, qwen_aligner(audio), manual=manual)
+    except Exception:
+        logger.exception("長句 %d 句沒有切：對齊失敗", len(long))
+        return
+    srt.write_text(format_srt(out), encoding="utf-8")
+    logger.info("長句：%d 句切開 %d 句", stats["long"], stats["split"])
+    for start, _, text in stats["left"]:
+        logger.warning("長句沒切開 %s：%s", _clock(start), text)
+
+
+def _clock(seconds: float) -> str:
+    return f"{int(seconds // 3600)}:{int(seconds // 60 % 60):02d}:{int(seconds % 60):02d}"
+
+
+def review_long_cues(episode_dir: Path, subtitle: Stage5SubtitleSelection) -> dict:
+    """列出所有長句與切點，寫成可改的文字檔。不碰 Resolve。
+
+    已經在檔案裡的句子（可能改過切點）原樣保留，只補上新的。
+    """
+    path = episode_dir / RESOLVE_SUBS_DIR / LONG_CUES_NAME
+    audio = _normalized_audio(episode_dir)
+    if audio is None:
+        raise FileNotFoundError(f"找不到 {episode_dir / 'normalized.wav'}（先跑 audio-prep）")
+    manual = read_manual_splits(path)
+    cues = _display_cues(episode_dir, subtitle)
+    _, stats = split_long_cues(cues, qwen_aligner(audio), manual=manual)
+    added = []
+    for parts in stats["parts"]:
+        key = "".join("".join(parts).split())
+        if key not in manual and " | ".join(parts) not in added:
+            added.append(" | ".join(parts))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    old = path.read_text(encoding="utf-8-sig") if path.exists() else LONG_CUES_HEADER
+    path.write_text(old.rstrip("\n") + "\n" + "".join(f"{x}\n" for x in added), encoding="utf-8")
+    print(path.read_text(encoding="utf-8"))
+    return {
+        "path": str(path),
+        "long": stats["long"],
+        "added": len(added),
+        "left": [f"{_clock(start)} {text}" for start, _, text in stats["left"]],
+    }
 
 
 def _versioned_srt_exact(episode_dir: Path, source: Path) -> Path:
@@ -1000,6 +1083,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="既有 timeline 的音軌換成 normalized.wav（移除影片內嵌音軌）",
     )
     parser.add_argument(
+        "--long-cues",
+        action="store_true",
+        help="不碰 Resolve：列出太長的字幕與切點，寫成可改的 subs/resolve_subs/long-cues.txt",
+    )
+    parser.add_argument(
         "--review-markers",
         action="store_true",
         help=(
@@ -1046,6 +1134,8 @@ def main(argv: list[str] | None = None) -> int:
         result = swap_audio(episode_dir)
     elif args.refresh_subtitles:
         result = refresh_subtitles(episode_dir, subtitle_request=args.subtitle_request)
+    elif args.long_cues:
+        result = review_long_cues(episode_dir, args.subtitle_request.open(episode_dir))
     elif args.review_markers:
         result = review_markers_only(
             episode_dir,

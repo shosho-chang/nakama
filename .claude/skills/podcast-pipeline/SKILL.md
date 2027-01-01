@@ -476,6 +476,28 @@ E:\nakama\.venv-v2\Scripts\python.exe `
   scripts\build_resolve_project.py "<episode>"
 ```
 
+### 沒定案的專有名詞，交出去之前查完（修修 2027-01-01）
+
+`retain_memo_original` 不會有 marker，錯的名字會無聲上架（20261229 王梓沅「維格」）。Finalize 後把 ledger 裡
+retain 與待確認的專有名詞，照 runbook 校對規則第 1 條定案；混音聽不清楚就分別聽寫兩支麥克風軌。
+要改的在 timeline 建好後用 `rebuild --fix` 改，仍分不出的才列給修修。
+
+### 太長的字幕在建專案之前切好（修修 2027-01-01）
+
+> 「還是有很多字幕放太長了……你要把這個檢查加入程式裡面。」（20261229 王梓沅）
+
+Release 定稿後、上面的 actual build **之前**先跑（不碰 Resolve，約 20 秒）：
+
+```powershell
+E:\nakama\.venv-v2\Scripts\python.exe scripts\build_resolve_project.py "<episode>" --long-cues
+```
+
+它找出視覺寬度超過 16 個漢字的句子（半形算 0.5，空白不算），對 `normalized.wav` 做 forced alignment，
+把建議切點寫進 `<episode>\subs\resolve_subs\long-cues.txt`：一行一句，`|` 是切點。規則挑的切點大約九成通順，
+**agent 要逐行讀過**，不順的直接移動 `|`（只移切點，不改字；時間由程式從錄音取）。接著才跑 actual build，
+它會照這份檔案切；沒有這份檔案就全用規則切。Log 出現「長句沒切開」或「長句 N 句沒有切」要處理完再交出去，
+不可以把長句留給修修。實作在 `shared/subtitle_long_cues.py`；`release.srt` 本體不動。
+
 ### 字幕待確認 marker（release v2／v3）
 
 v2／v3 release 的 `review_items`（兩份 audit 都標、兩家 ASR 都不支持 Memo 的句子）在完整建置時自動打成
@@ -736,14 +758,15 @@ S3–S6 的 release 只涵蓋訪談本體，片頭片尾沒有字幕；這一步
    **不要再傳 `--add-cues`**：第一次重建後 live ST1 已含片頭片尾，同一份 cues 再加一次會被重疊檢查擋下。
    live 原文對不上也會擋（exit 2）——代表修修已經改過那句，先重讀現況再下修正。
 
-10. **seal 前必做：長句切分＋書名號**（修修 2026-11-13，20261111 李惠貞：「有一些句子太長，沒有分段好；
-    書名沒有用括號括起來」）。ADR-063 產線沒有任何一步切長句或補《》，Memo 的 cue 最長到 54 字；
-    這一步不做，修修就得自己在 Resolve 手切。
+10. **seal 前必做：長句複查＋書名號**（修修 2026-11-13，20261111 李惠貞：「有一些句子太長，沒有分段好；
+    書名沒有用括號括起來」）。正片的長句在建專案時已經切過（見〈太長的字幕在建專案之前切好〉），
+    這裡處理後來才出現的（片頭片尾、他手改過的句子）與《》。`podcast_editorial_master.py inspect`
+    輸出的 `long_cues` 會列出 live timeline 上還太長的句子，seal 前逐句看過；切開後只超出一點、讀起來通順的半句可以留。
 
     - **《》**：照 [[feedback_subtitle_house_style]]，只在提到書名本身時加（「並不是《成為自由人》」），
       「成為自由人之後」這種當事件用的不加。先從本集 Vault 參考資料收書名清單，再掃 live ST1 文字＋
       `這本／新書／叫做` 等語境找漏網的，用 `--fix` 補。
-    - **長句**：去空白後超過 18 字的 cue 都切。切點優先順序：兩人對話的 ` -` 換人處 → 原有空格（Memo
+    - **長句**：`long_cues` 列出的都切。切點優先順序：兩人對話的 ` -` 換人處 → 原有空格（Memo
       的停頓）→ jieba 詞邊界；一律挑**錄音裡真的有停頓**的位置（Qwen3-ForcedAligner 對該句原音做
       forced alignment，revision 同 S5），且不可切開辭典詞（「公｜部門」「盡｜量」「中山女｜高」都是
       2026-11-13 第一版切出來的錯）、不可切開英文專名（Shopping Design）、不可落在《》內。

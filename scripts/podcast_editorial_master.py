@@ -25,6 +25,8 @@ from agents.brook.script_video.subtitle_handoff import (  # noqa: E402
     Stage5SubtitleContractError,
     Stage5SubtitleRequest,
 )
+from shared.subtitle_finalize import parse_srt_text  # noqa: E402
+from shared.subtitle_long_cues import find_long_cues  # noqa: E402
 
 logger = logging.getLogger("podcast_editorial_master")
 
@@ -107,6 +109,12 @@ def _connect_resolve():
     return connect_resolve()
 
 
+def _long_cues(srt_text: str) -> list[dict[str, object]]:
+    """太長、封存前該切開的句子（只回報，不擋）。"""
+    cues = parse_srt_text(srt_text)
+    return [{"start_sec": cues[i][0], "text": cues[i][2]} for i in find_long_cues(cues)]
+
+
 def _print(payload: object) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
 
@@ -131,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
                         inspected.srt_text.encode("utf-8")
                     ).hexdigest(),
                     "timing_qc": inspected.timing_qc,
+                    "long_cues": _long_cues(inspected.srt_text),
                 }
             )
             return 0
