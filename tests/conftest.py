@@ -19,6 +19,8 @@ os.environ.setdefault("NAKAMA_LOG_DB_DISABLE", "1")
 # route 測試靠「不設密碼＝放行」直接打 handler，這裡統一 opt-in；測 fail closed 的測試自己
 # monkeypatch.delenv 掉。
 os.environ.setdefault("NAKAMA_ALLOW_OPEN_AUTH", "1")
+# 桌機 `.env` 會設 NAS 的集數磁碟；先放空值，load_dotenv 就不會蓋上去，測試碰不到真實節目。
+os.environ["PODCAST_EPISODES_EXTRA_ROOTS"] = ""
 
 
 @pytest.fixture(autouse=True)

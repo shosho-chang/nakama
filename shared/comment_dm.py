@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from shared.comment_keyword import comment_ask, comment_keyword
+from shared.episode_roots import resolve_episode_dir
 
 RECEIPT = Path("repurpose") / ".comment-dm.json"
 ON, PROBLEM, OFF = "on", "problem", "off"
@@ -100,8 +101,8 @@ def due(root: Path, videos: dict[str, str]) -> list[Setup]:
     """現在該設的，舊到新。``videos``：集數資料夾名 → 完整節目的 YouTube 影片編號。"""
     found = []
     for name in sorted(videos):
-        folder = Path(root) / name
-        if folder.is_dir() and (setup := plan(folder, videos[name])):
+        folder = resolve_episode_dir(Path(root), name)
+        if folder and (setup := plan(folder, videos[name])):
             found.append(setup)
     return found
 

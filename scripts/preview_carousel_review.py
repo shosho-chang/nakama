@@ -27,6 +27,7 @@ def parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     args = parse_args()
     os.environ["PODCAST_EPISODES_ROOT"] = str(args.episodes_root.resolve())
+    os.environ["PODCAST_EPISODES_EXTRA_ROOTS"] = ""  # 預覽只看指定的資料夾
     app = FastAPI(docs_url=None, redoc_url=None)
     app.include_router(page_router)
     static_dir = Path(__file__).resolve().parents[1] / "thousand_sunny" / "static"

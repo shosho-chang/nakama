@@ -12,7 +12,7 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Optional
 from urllib.parse import quote
 
@@ -41,6 +41,7 @@ from scripts.podcast_carousel_publish_job import (
 from shared import comment_dm
 from shared.carousel_caption import INSTAGRAM_MAX, latest_caption, tidy
 from shared.comment_keyword import comment_keyword
+from shared.episode_roots import episode_dirs, resolve_episode_dir
 from shared.log import get_logger
 from shared.publish_plan import get_plans, set_plan
 from shared.schemas.carousel_publish import (
@@ -182,18 +183,30 @@ def _episode_dir(episode_slug: str) -> Path:
     root = Path(root_value)
     if not root.is_dir():
         raise HTTPException(status_code=503, detail="PODCAST_EPISODES_ROOT is not a directory")
-    candidate = root / episode_slug
-    try:
-        candidate.resolve().relative_to(root.resolve())
-    except ValueError as error:
-        raise HTTPException(status_code=404, detail="invalid episode slug") from error
-    if not candidate.is_dir():
+    candidate = resolve_episode_dir(root, episode_slug)
+    if candidate is None:
         raise HTTPException(status_code=404, detail=f"episode not found: {episode_slug}")
     return candidate
 
 
-def _contained_file(path_value: str, root: Path) -> Path:
+def _current_location(path_value: str | Path, root: Path) -> Path:
+    """紀錄裡寫的路徑 → 檔案現在的位置。
+
+    manifest 記的是製作當時的絕對路徑；整集從 G 槽搬到 NAS 之後，同一個檔案在
+    ``<現在的集數資料夾>/ig-carousel/`` 底下同樣的位置。越界檢查與雜湊比對照舊做。
+    """
     path = Path(path_value)
+    if path.exists():
+        return path
+    parts = PureWindowsPath(path_value).parts
+    for index in range(len(parts) - 1):
+        if parts[index : index + 2] == (root.parent.name, root.name):
+            return root.joinpath(*parts[index + 2 :])
+    return path
+
+
+def _contained_file(path_value: str, root: Path) -> Path:
+    path = _current_location(path_value, root)
     try:
         path.resolve().relative_to(root.resolve())
     except ValueError as error:
@@ -206,7 +219,7 @@ def _contained_file(path_value: str, root: Path) -> Path:
 
 
 def _contained_directory(path_value: str, root: Path) -> Path:
-    path = Path(path_value)
+    path = _current_location(path_value, root)
     try:
         path.resolve().relative_to(root.resolve())
     except ValueError as error:
@@ -590,7 +603,8 @@ def _context(episode_slug: str) -> dict:
         ),
         # 這一版的圖是舊尺寸（正方形）：一送出整組都會重出成現在的尺寸
         "old_canvas": any(
-            _image_size(page.image.path) != CAROUSEL_CANVAS for page in manifest.pages
+            _image_size(str(_current_location(page.image.path, package_root))) != CAROUSEL_CANVAS
+            for page in manifest.pages
         ),
         "cover_layout": (spec.layout_overrides.cover or CoverLayoutOverride()).model_dump(
             mode="json"
@@ -1166,7 +1180,7 @@ def sweep_queued_autorunnable_jobs() -> list[tuple[str, str]]:
     if root is None:
         return []
     pending: list[tuple[datetime, str, str]] = []
-    for episode_dir in sorted(root.iterdir()):
+    for episode_dir in episode_dirs(root):
         package_root = episode_dir / "ig-carousel"
         if not (package_root / "correction_jobs").is_dir():
             continue

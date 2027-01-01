@@ -137,7 +137,7 @@ def social_cover_page(request: Request, episode: str, nakama_auth: str | None = 
         ctx["error_msg"] = (
             episode_deliverables.NO_ROOT_ERROR
             if root is None or not root.is_dir()
-            else f"找不到集數資料夾「{episode}」。"
+            else episode_deliverables.missing_episode_error(episode)
         )
         return _templates.TemplateResponse(request, "social_cover.html", ctx, status_code=404)
     try:

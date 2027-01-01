@@ -213,7 +213,7 @@ def _render(
             episode_deliverables.NO_ROOT_ERROR
             if episode_deliverables.episodes_root() is None
             or not episode_deliverables.episodes_root().is_dir()
-            else f"找不到集數資料夾「{episode}」。"
+            else episode_deliverables.missing_episode_error(episode)
         )
         return _templates.TemplateResponse(
             request, "social_post_review.html", ctx, status_code=status_code
