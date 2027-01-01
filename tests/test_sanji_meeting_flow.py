@@ -111,6 +111,59 @@ def test_non_trigger(text):
     assert not sanji_meeting.is_meeting_request(text)
 
 
+# 2026-12-06：這兩句是修修實際打的，以前都掉進沒有工具的聊天模式
+@pytest.mark.parametrize(
+    "text",
+    [
+        "安排明天星期一下午 2 點的週會",
+        "安排開會：12/7（一）14:00，與會者 曉宣、修修",
+        "幫我排週三下午的例會",
+        "約曉宣明天開會",
+        "明天兩點的週會幫我排一下",
+        "12/7 14:00 開會，與會者 曉宣、修修",
+        "開週會",
+        "開個例會",
+        "幫我安排一個會議",
+        "預約下週一的會議",
+    ],
+)
+def test_trigger_everyday_phrasing(text):
+    assert sanji_meeting.is_meeting_request(text)
+    assert not sanji_meeting.has_trigger_keyword(text)  # 一般說法不跳過 freedom-fleet
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "今天開完會議好累",
+        "這週排滿了會議",
+        "排好會議了嗎",
+        "安排了一個會議",
+        "週會紀錄可以核准了",
+        "安排一下週會的逐字稿",
+        "大約十個會議",
+        "週會的與會者有哪些？",
+        "我覺得週會應該安排得更有效率",
+        "我明天開會，晚點回你",
+        "跟女友約會",
+    ],
+)
+def test_non_trigger_everyday_phrasing(text):
+    assert not sanji_meeting.is_meeting_request(text)
+
+
+def test_everyday_phrasing_starts_meeting_flow_not_chat():
+    """「安排明天…的週會」要進開會流程（出確認卡），不是聊天。"""
+    with (
+        patch.object(sanji_meeting, "start_flow", return_value="MEETING") as mt_start,
+        patch("gateway.handlers.sanji.ask") as m_ask,
+    ):
+        out = SanjiHandler().handle("general", "安排明天星期一下午 2 點的週會", "U1")
+    assert out == "MEETING"
+    mt_start.assert_called_once()
+    m_ask.assert_not_called()
+
+
 def test_event_keyword_wins_over_meeting():
     """「建活動」走社群活動流程，不被開會關鍵字搶走。"""
     with (
