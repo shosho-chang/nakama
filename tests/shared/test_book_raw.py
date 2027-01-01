@@ -143,3 +143,62 @@ def test_extract_book_text_bad_epub_raises_epubtext(wired, monkeypatch):
     _make_book("bad-ex")
     with pytest.raises(EPUBTextError):
         br.extract_book_text("bad-ex")
+
+
+# ── 字元上限：整本讀完，超過防呆上限才截斷（且記 warning，不再靜默）────────────
+
+
+def _long_epub(n_chars: int) -> bytes:
+    return _tiny_epub("<p>" + "字" * n_chars + "</p>")
+
+
+def test_extract_book_text_over_old_240k_is_not_truncated(wired, monkeypatch):
+    """舊上限 24 萬會把《花錢的藝術》截在 77%——30 萬字元級的書現在要整本讀完。"""
+    from unittest.mock import MagicMock
+
+    log = MagicMock()
+    monkeypatch.setattr(br, "logger", log)
+    monkeypatch.setattr(br, "read_book_blob", lambda book_id, *, lang: _long_epub(312_645))
+    _make_book("long-ok")
+
+    info = br.extract_book_text_info("long-ok")
+    assert info.truncated is False
+    assert info.full_char_count == len(info.text) == 312_645
+    _, _, text = br.extract_book_text("long-ok")
+    assert len(text) == 312_645
+    log.warning.assert_not_called()
+
+
+def test_extract_book_text_over_new_limit_truncates_and_warns(wired, monkeypatch):
+    """超過 1,000,000 防呆上限 → 截到上限 + warning（book_id、原長度、截斷後長度）。"""
+    from unittest.mock import MagicMock
+
+    assert br._MAX_BOOK_CHARS == 1_000_000
+    log = MagicMock()
+    monkeypatch.setattr(br, "logger", log)
+    monkeypatch.setattr(br, "read_book_blob", lambda book_id, *, lang: _long_epub(1_200_000))
+    _make_book("huge")
+
+    info = br.extract_book_text_info("huge")
+    assert info.truncated is True
+    assert info.full_char_count == 1_200_000
+    assert len(info.text) == 1_000_000
+    log.warning.assert_called_once()
+    args = log.warning.call_args.args
+    assert "huge" in args and 1_200_000 in args and 1_000_000 in args
+
+    # extract_book_text / prepare_book_raw 維持原契約：回截斷後文字
+    _, _, text = br.extract_book_text("huge")
+    assert len(text) == 1_000_000
+    raw = br.prepare_book_raw("huge", vault=wired)
+    body = raw.read_text(encoding="utf-8").split("---\n", 2)[-1]
+    assert body.count("字") == 1_000_000
+
+
+def test_extract_book_text_info_bad_epub_and_missing(wired, monkeypatch):
+    with pytest.raises(LookupError):
+        br.extract_book_text_info("ghost")
+    monkeypatch.setattr(br, "read_book_blob", lambda book_id, *, lang: _tiny_epub("<p> </p>"))
+    _make_book("empty-ex")
+    with pytest.raises(EPUBTextError):
+        br.extract_book_text_info("empty-ex")

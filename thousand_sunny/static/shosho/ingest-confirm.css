@@ -79,6 +79,20 @@ dialog.ingest-confirm::backdrop {
   letter-spacing: 0.02em;
   min-height: 1em;
 }
+/* Truncation warning — book over the char cap, only the first N% is read.
+   Same warning tint + full hairline as .ic-est.is-error (no side stripe). */
+.ingest-confirm .ic-warn {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in oklch, var(--sho-warning) 40%, transparent);
+  background: color-mix(in oklch, var(--sho-warning) 8%, transparent);
+  border-radius: var(--sho-r-1, 4px);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--sho-text);
+}
+.ingest-confirm .ic-warn[hidden] { display: none; }
 .ingest-confirm .ic-note {
   margin: 12px 0 0;
   font-size: 12.5px;
