@@ -135,10 +135,13 @@ powershell -ExecutionPolicy Bypass -File E:\nakama\scripts\repair_venv_v2.ps1
 人物去背只需要原始機位檔、兩軌麥克風與說話者時間，跟剪輯、master 都無關，所以 **S0 三軌驗過就派**，
 不問、不等。一個背景 subagent，照 `thumbnail-brainstorm` Step 3 分兩段：
 
-1. **開工就做（CPU）**：認機位（看畫面，不猜）→ `Audio/1_COMBO-1.wav`（主持人）、`Audio/2_COMBO-2.wav`
-   （來賓）能量找強表情窗 → 抽格 → mediapipe blendshape 量表情 → vision 挑格（每人至少
-   serious／surprised／excited／laughing，同一個裁切框）。產物在 `<episode>\packaging\_work\frames\`。
-2. **S6 release 定稿後接著做（GPU）**：這時才有 release ledger，補跑 `guest_cutout.py sample` 的正式
+1. **開工就做（CPU）**：認機位（看畫面，不猜）→ 兩個角色各跑一次
+   `expression_candidates.py --measure-only`（整集每秒 1 格量表情，快取在
+   `<episode>\packaging\_work\expr_<role>\measured.json`）。
+2. **S6 release 定稿後接著做**：這時才有 release ledger（說話者時間）。同一個 `--out-dir` 再跑一次
+   `expression_candidates.py`（不加 `--measure-only`）→ 依每種表情的判準排候選、每秒 5 格重抽 →
+   **agent 自己挑定六種表情各兩張**（修修 2026-12-18：不再出候選板給他挑；判準見 `thumbnail-brainstorm`
+   〈強表情素材怎麼找〉）→ 補跑 `guest_cutout.py sample` 的正式
    來賓機位驗證（紅線 2；ledger 不存在時它會 SystemExit，這是為什麼不能一開始就跑完）→ BiRefNet 去背
    （`finalize`）→ 懸臂處理 → `face_measure.py cutouts --write` → `cutouts_manifest.json`。
    要等到這時才碰 GPU：S3 Memo、S5 Faster-Whisper／Qwen 也在 GPU 上，同時跑輕則互拖、重則 OOM。
