@@ -1208,3 +1208,17 @@ def test_quote_geometry_must_be_bound_to_the_rendered_quote_page(client):
     body["quote_layout_overrides"]["page_id"] = "quote"
     body["quote_layout_overrides"]["artifact_sha256"] = "0" * 64
     assert app.post(f"/bridge/ig-cards/{EPISODE}/apply-edits", json=body).status_code == 409
+
+
+def test_board_still_opens_after_the_episode_moves_to_the_nas(client, monkeypatch):
+    """manifest 記的是搬家前的絕對路徑（修修 2027-01-01：洪元建從 G 槽搬到 Z 槽）。"""
+    app, root = client
+    main, nas = root / "main", root / "nas"
+    main.mkdir()
+    nas.mkdir()
+    (root / EPISODE).rename(nas / EPISODE)
+    monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(main))
+    monkeypatch.setenv("PODCAST_EPISODES_EXTRA_ROOTS", str(nas))
+
+    assert app.get(f"/bridge/ig-cards/{EPISODE}").status_code == 200
+    assert app.get(f"/bridge/ig-cards/{EPISODE}/media/cover").status_code == 200

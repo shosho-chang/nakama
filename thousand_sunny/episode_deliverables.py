@@ -222,7 +222,7 @@ def missing_episode_error(episode: str) -> str:
     return f"找不到集數資料夾「{episode}」。" + (f"{offline} 現在連不上。" if offline else "")
 
 
-def list_episode_folders(root: Optional[Path], limit: int = 60) -> list[str]:
+def list_episode_folders(root: Optional[Path], limit: int = 300) -> list[str]:
     """給 Project 頁連結集數用：日期開頭的資料夾（``YYYYMMDD 名字``，同
     ``shared.vault_interviews`` 的規則）新的在前；其他資料夾（直播錄影、工具輸出、
     素材庫）不是集數，排到最後，不拿掉——萬一真有一集沒照命名也還選得到。"""

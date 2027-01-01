@@ -12,7 +12,7 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Optional
 from urllib.parse import quote
 
@@ -189,8 +189,24 @@ def _episode_dir(episode_slug: str) -> Path:
     return candidate
 
 
-def _contained_file(path_value: str, root: Path) -> Path:
+def _current_location(path_value: str | Path, root: Path) -> Path:
+    """紀錄裡寫的路徑 → 檔案現在的位置。
+
+    manifest 記的是製作當時的絕對路徑；整集從 G 槽搬到 NAS 之後，同一個檔案在
+    ``<現在的集數資料夾>/ig-carousel/`` 底下同樣的位置。越界檢查與雜湊比對照舊做。
+    """
     path = Path(path_value)
+    if path.exists():
+        return path
+    parts = PureWindowsPath(path_value).parts
+    for index in range(len(parts) - 1):
+        if parts[index : index + 2] == (root.parent.name, root.name):
+            return root.joinpath(*parts[index + 2 :])
+    return path
+
+
+def _contained_file(path_value: str, root: Path) -> Path:
+    path = _current_location(path_value, root)
     try:
         path.resolve().relative_to(root.resolve())
     except ValueError as error:
@@ -203,7 +219,7 @@ def _contained_file(path_value: str, root: Path) -> Path:
 
 
 def _contained_directory(path_value: str, root: Path) -> Path:
-    path = Path(path_value)
+    path = _current_location(path_value, root)
     try:
         path.resolve().relative_to(root.resolve())
     except ValueError as error:
