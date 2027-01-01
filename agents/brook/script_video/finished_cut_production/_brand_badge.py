@@ -2,9 +2,10 @@
 
 ## 為什麼不走語意管線
 
-手冊（`.claude/skills/longform-cut/SKILL.md` 第 197 行）把 badge 的落點寫死了：
+手冊（`.claude/skills/longform-cut/SKILL.md` 的事件表）把 badge 的落點寫死了：
 
-> 左下角 logo，**只出現開場（收在名牌進場前，如 7.4s）+ 每個轉場卡結束後 ~8s**。
+> 左下角 logo，**只在每個轉場卡結束後出現 ~8s**。開場的左下角留給來賓名牌
+> （修修 2027-01-01：「來賓的介紹字卡應該在第一時間就出來了，但現在是放上我的 logo」）。
 > `kind:"badge"` + slug `brand-badge-7s`/`brand-badge-8s`/`brand-badge-10s`：
 > **定長 fade 預合成**（180px、alpha fade in/out 0.5s）……鋪 track 5
 
@@ -51,8 +52,6 @@ BRAND_BADGE_SLUG_SECONDS: tuple[tuple[str, float], ...] = (
     ("brand-badge-7s", 7.4),
 )
 
-#: 開場 badge 的窗口上限；實際還要收在名牌進場前。
-OPENING_WINDOW_SEC = 7.4
 #: 每張滿版轉場卡結束後的窗口上限。
 AFTER_TRANSITION_WINDOW_SEC = 8.0
 
@@ -132,22 +131,6 @@ def derive_brand_badge_overlays(
 
     overlays: list[BrandBadgeOverlay] = []
 
-    # 開場：從 0 開始，收在名牌進場前（名牌也在左下角，同框會擠）。
-    opening_limit = min([OPENING_WINDOW_SEC, duration_sec, *(t0 for t0, _ in namecards)])
-    chosen = _slug_for_window(opening_limit)
-    if chosen is not None:
-        slug, seconds = chosen
-        overlays.append(
-            BrandBadgeOverlay(
-                overlay_id="badge:opening",
-                slug=slug,
-                track_index=BRAND_BADGE_TRACK_INDEX,
-                t0=0.0,
-                t1=seconds,
-                origin="opening",
-            )
-        )
-
     # 每張滿版轉場卡結束後一段。窗口收在「下一張轉場卡進場前」與片尾之間，
     # 免得 badge 壓在下一個章節的滿版卡上。
     for index, transition in enumerate(transitions):
@@ -156,9 +139,8 @@ def derive_brand_badge_overlays(
             start + AFTER_TRANSITION_WINDOW_SEC,
             duration_sec,
             *([transitions[index + 1].t0] if index + 1 < len(transitions) else []),
-            # 名牌也在左下角，同框就是擠——手冊：「開場 badge 窗必須在名牌進場前收掉」。
-            # 這條對每一段 badge 都成立，不是只有開場那一段：2026-09-09 第一版只擋了
-            # 開場，結果 0:52 轉場卡之後那段 badge 正好壓在 0:55 進場的名牌上。
+            # 名牌也在左下角，同框就是擠。2026-09-09：0:52 轉場卡之後那段 badge
+            # 正好壓在 0:55 進場的名牌上。
             *(
                 t0
                 for t0, t1 in namecards

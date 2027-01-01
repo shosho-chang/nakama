@@ -1,4 +1,4 @@
-"""媒體身分有三種，不是兩種——品牌 badge 是第三種。
+"""媒體身分有四種：母帶、素材庫、品牌 badge、原始機位檔。
 
 2026-09-14：badge 的鋪軌接線補上之後，第一次真的跑到 Resolve 就死在
 `Resolve media object is neither the Master nor content-addressed`。接線那一輪的
@@ -77,6 +77,7 @@ def _resolver(tmp_path: Path) -> tuple[_ProductionMediaIdentityResolver, Path, P
         editorial_master_content_hash=MASTER_HASH,
         assets=_UnusedAssetStore(),
         brand_badge_root=badge_root,
+        raw_camera_root=tmp_path / "Video",
     )
     return resolver, master, badge_root
 
@@ -119,3 +120,30 @@ def test_an_undeclared_file_in_the_badge_folder_is_not_a_badge(tmp_path: Path) -
 
     with pytest.raises(ValueError, match="neither the Master nor content-addressed"):
         resolver.digest_for(_FakeMediaPoolItem(stray))
+
+
+def test_a_raw_camera_of_this_episode_has_a_stable_identity(tmp_path: Path) -> None:
+    """機位修正疊的是原始機位檔；不認得它，修過機位的片就再也重建不了。"""
+    resolver, _, _ = _resolver(tmp_path)
+    video = tmp_path / "Video"
+    video.mkdir()
+    cam1, cam2 = video / "1_CAMERA 1.mp4", video / "2_CAMERA 2.mp4"
+    cam1.write_bytes(b"camera")
+    cam2.write_bytes(b"camera")
+
+    first = resolver.digest_for(_FakeMediaPoolItem(cam2))
+    assert len(first) == 64
+    assert resolver.digest_for(_FakeMediaPoolItem(cam2)) == first
+    assert resolver.digest_for(_FakeMediaPoolItem(cam1)) != first
+
+
+def test_a_camera_file_outside_this_episode_has_no_identity(tmp_path: Path) -> None:
+    resolver, _, _ = _resolver(tmp_path)
+    (tmp_path / "Video").mkdir()
+    other = tmp_path / "other-episode" / "Video"
+    other.mkdir(parents=True)
+    camera = other / "2_CAMERA 2.mp4"
+    camera.write_bytes(b"camera")
+
+    with pytest.raises(ValueError, match="neither the Master nor content-addressed"):
+        resolver.digest_for(_FakeMediaPoolItem(camera))

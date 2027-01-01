@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -451,6 +452,11 @@ class _ProductionMediaIdentityResolver:
     2026-09-14：badge 的鋪軌接線補上之後，第一次真的跑到 Resolve 就死在這裡——
     `Resolve media object is neither the Master nor content-addressed`。接線那一輪
     的驗證是離線投影，沒有經過媒體識別這一關，所以看不出來。
+
+    第四種是**原始機位檔**（`<episode>/Video/` 底下那幾支）。機位修正
+    （`run_short_broll.py --camera-corrections-only`）會把它疊在 V2，不認得它，
+    修過機位的那支片就再也重建不了（2026-12 洪元建長1）。檔案動輒幾十 GB，不讀內容，
+    身分用檔名、大小、修改時間算；重建時 V2 本來就會清空重鋪，它不會變成成品的依據。
     """
 
     def __init__(
@@ -461,12 +467,14 @@ class _ProductionMediaIdentityResolver:
         editorial_master_content_hash: str,
         assets: ActiveAssetStore,
         brand_badge_root: Path,
+        raw_camera_root: Path,
     ) -> None:
         self._editorial_master = editorial_master
         self._episode_id = episode_id
         self._editorial_master_content_hash = editorial_master_content_hash
         self._assets = assets
         self._brand_badge_root = Path(brand_badge_root)
+        self._raw_camera_root = Path(raw_camera_root)
         # 同一支 badge 在一次物化裡會被問三次（鋪軌、鋪完覆驗、快照），一支片又有
         # 六段。算過就記住——檔案在不在每次都還是重驗，那是 `resolve(strict=True)`
         # 做的事。
@@ -492,6 +500,9 @@ class _ProductionMediaIdentityResolver:
         badge_digest = self._brand_badge_digest(media_path)
         if badge_digest is not None:
             return badge_digest
+        camera_digest = self._raw_camera_digest(media_path)
+        if camera_digest is not None:
+            return camera_digest
         digest = media_path.stem.lower()
         if not _sha256(digest):
             raise ValueError("Resolve media object is neither the Master nor content-addressed")
@@ -521,6 +532,19 @@ class _ProductionMediaIdentityResolver:
             cached = file_digest(media_path)
             self._brand_badge_digests[media_path] = cached
         return cached
+
+    def _raw_camera_digest(self, media_path: Path) -> str | None:
+        """直接放在這一集 `Video/` 底下的原始機位檔；不讀內容。"""
+
+        try:
+            root = self._raw_camera_root.resolve(strict=True)
+        except OSError:
+            return None
+        if media_path.parent != root:
+            return None
+        stat = media_path.stat()
+        identity = f"raw-camera\0{media_path.name}\0{stat.st_size}\0{stat.st_mtime_ns}"
+        return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
 def _default_resolve_facade_factory(
@@ -586,6 +610,7 @@ def _build_resolve_materialization_composition(
         editorial_master_content_hash=configuration.editorial_master_content_hash,
         assets=assets,
         brand_badge_root=brand_badge_root(episode_root),
+        raw_camera_root=Path(episode_root) / "Video",
     )
     facade = (ports.facade_factory or _default_resolve_facade_factory)(
         configuration.locator,

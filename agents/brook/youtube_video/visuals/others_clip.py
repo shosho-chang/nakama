@@ -189,9 +189,17 @@ def _run(argv: list[str], cwd: Path) -> None:
 
 
 def render(
-    segs: Sequence[Mapping[str, Any]], total: float, out: Path, runner: Runner = _run
+    segs: Sequence[Mapping[str, Any]],
+    total: float,
+    out: Path,
+    runner: Runner = _run,
+    *,
+    tag: str | None = None,
 ) -> dict:
+    """`tag`：來源前面那塊字牌；不給就是元件預設的「影片來源」。"""
     variables = label_variables(segs, total)
+    if tag is not None:
+        variables["tag"] = tag
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         base = Path(tmp) / "clips.mov"
