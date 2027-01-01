@@ -632,6 +632,12 @@ def _init_tables(conn: sqlite3.Connection) -> None:
     # r2_backup_checks 曾經沒有 prefix 欄位（migration 008 前）。
     # ALTER TABLE ADD COLUMN 沒有 IF NOT EXISTS 語法，用 try/except 補。
     for col_ddl in (
+        # agent_runs 最早沒有 token 累計欄位。`CREATE TABLE IF NOT EXISTS` 不會替既有的表
+        # 補欄位，所以 2026-04 就建好的 DB（VPS）一直缺這兩欄，record_api_call 的
+        # `UPDATE agent_runs SET input_tokens = ...` 每次都 `no such column`
+        # （2026-12-13 事故：交易卡在共用連線上，state.db 被鎖到 agent run 結束）。
+        "ALTER TABLE agent_runs ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE agent_runs ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE api_calls ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE api_calls ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE api_calls ADD COLUMN latency_ms INTEGER NOT NULL DEFAULT 0",
@@ -860,46 +866,53 @@ def record_api_call(
     """
     conn = _get_conn()
     now = datetime.now(timezone.utc).isoformat()
-    conn.execute(
-        """INSERT INTO api_calls
-              (agent, run_id, model, input_tokens, output_tokens,
-               cache_read_tokens, cache_write_tokens, latency_ms,
-               auth_requested, auth_actual, fallback_reason, scope_json,
-               cost_usd, lane_actual, model_actual, rate_limit_status,
-               rate_limit_type, rate_limit_resets_at, called_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            agent,
-            run_id,
-            model,
-            input_tokens,
-            output_tokens,
-            cache_read_tokens,
-            cache_write_tokens,
-            latency_ms,
-            auth_requested,
-            auth_actual,
-            fallback_reason,
-            scope_json,
-            cost_usd,
-            lane_actual,
-            model_actual,
-            rate_limit_status,
-            rate_limit_type,
-            rate_limit_resets_at,
-            now,
-        ),
-    )
-    # 同步累加到 agent_runs（只累計 input/output，cache 統計查 api_calls 即可）
-    if run_id is not None:
+    try:
         conn.execute(
-            """UPDATE agent_runs
-               SET input_tokens  = input_tokens  + ?,
-                   output_tokens = output_tokens + ?
-               WHERE id = ?""",
-            (input_tokens, output_tokens, run_id),
+            """INSERT INTO api_calls
+                  (agent, run_id, model, input_tokens, output_tokens,
+                   cache_read_tokens, cache_write_tokens, latency_ms,
+                   auth_requested, auth_actual, fallback_reason, scope_json,
+                   cost_usd, lane_actual, model_actual, rate_limit_status,
+                   rate_limit_type, rate_limit_resets_at, called_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                agent,
+                run_id,
+                model,
+                input_tokens,
+                output_tokens,
+                cache_read_tokens,
+                cache_write_tokens,
+                latency_ms,
+                auth_requested,
+                auth_actual,
+                fallback_reason,
+                scope_json,
+                cost_usd,
+                lane_actual,
+                model_actual,
+                rate_limit_status,
+                rate_limit_type,
+                rate_limit_resets_at,
+                now,
+            ),
         )
-    conn.commit()
+        # 同步累加到 agent_runs（只累計 input/output，cache 統計查 api_calls 即可）
+        if run_id is not None:
+            conn.execute(
+                """UPDATE agent_runs
+                   SET input_tokens  = input_tokens  + ?,
+                       output_tokens = output_tokens + ?
+                   WHERE id = ?""",
+                (input_tokens, output_tokens, run_id),
+            )
+        conn.commit()
+    except BaseException:
+        # 呼叫端（shared.llm_observability.record_call 等）會把這裡的例外吞掉。
+        # 不 rollback 的話，已經 INSERT 的那筆交易就一直開在共用連線上，寫鎖握到
+        # 下一次有人在這條連線上 commit 為止——其他 process 全部 `database is locked`。
+        conn.rollback()
+        raise
 
 
 # ── ADR-070 D2 第 5 項：L1 機器層級併發租約 ─────────────────────────────

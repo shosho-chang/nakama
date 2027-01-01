@@ -451,4 +451,4 @@ def _record_gemini_usage(response: Any, model: str, *, latency_ms: int = 0) -> N
             latency_ms=latency_ms,
         )
     except Exception as e:
-        logger.debug("cost tracking 失敗（忽略）：%s", e)
+        logger.warning("cost tracking 失敗（忽略）：%s", e)

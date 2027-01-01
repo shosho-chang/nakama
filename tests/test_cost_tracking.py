@@ -4,6 +4,8 @@ record_api_call with cache tokens, get_cost_summary, get_cost_timeseries.
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from shared import state
@@ -334,3 +336,35 @@ def test_pricing_has_openai_family_for_fallback():
     assert gpt5 == pytest.approx(1.25)  # gpt-5 input $1.25/Mtok
     assert gpt5_mini == pytest.approx(0.25)
     assert gpt5_mini < gpt5  # gpt-5-mini 必須比通用 gpt-5 早命中（更具名前綴）
+
+
+# ---------------------------------------------------------------------------
+# 寫到一半失敗，不能把交易留在共用連線上
+# ---------------------------------------------------------------------------
+
+
+def test_record_api_call_failure_does_not_leave_transaction_open():
+    """INSERT 成功、UPDATE 失敗時要 rollback，不能讓交易卡在共用連線上。
+
+    2026-12-13 事故：VPS 的 agent_runs 缺 input_tokens 欄位，UPDATE 每次都失敗；
+    呼叫端把例外吞掉，已經 INSERT 的那筆交易沒有 commit 也沒有 rollback，寫鎖一直
+    握到 agent run 結束（Robin PubMed 摘要約 15 分鐘），其他 process 全部
+    `database is locked`。這裡把欄位拿掉，重現同一個失敗點。
+    """
+    conn = state._get_conn()
+    run_id = state.start_run("robin")
+    conn.execute("ALTER TABLE agent_runs DROP COLUMN input_tokens")
+    conn.commit()
+
+    with pytest.raises(sqlite3.OperationalError):
+        state.record_api_call(
+            agent="robin",
+            model="claude-sonnet-4-6",
+            input_tokens=3,
+            output_tokens=6,
+            run_id=run_id,
+        )
+
+    assert conn.in_transaction is False
+    # 寫到一半的那筆 api_calls 一起退掉，不留半套
+    assert conn.execute("SELECT COUNT(*) FROM api_calls").fetchone()[0] == 0

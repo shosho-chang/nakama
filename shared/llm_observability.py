@@ -125,4 +125,4 @@ def record_call(
             rate_limit_resets_at=rate_limit_resets_at,
         )
     except Exception as e:
-        logger.debug("cost tracking 失敗（忽略）：%s", e)
+        logger.warning("cost tracking 失敗（忽略）：%s", e)
