@@ -42,6 +42,7 @@ from fastapi import APIRouter, Cookie, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from shared import episode_roots
 from shared.config import get_vault_path
 from shared.export_paths import FULL_CUT_ID
 from shared.log import get_logger
@@ -305,6 +306,8 @@ def _auto_link(vault: Path, projects: list[ProjectEntry]) -> list[ProjectEntry]:
     root = episode_deliverables.episodes_root()
     if not any(not p.archived for p in waiting) or root is None or acceptance.active():
         return projects
+    if episode_roots.offline_roots():
+        return projects  # 有磁碟連不上，清單不完整，「唯一一個」不可靠
     try:
         # 不設上限：清單被截斷的話，「唯一一個」就不可靠了
         folders = episode_deliverables.list_episode_folders(root, limit=sys.maxsize)

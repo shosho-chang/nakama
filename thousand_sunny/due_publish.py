@@ -24,6 +24,7 @@ from typing import Any, Optional
 
 from scripts.podcast_carousel_publish_job import list_publish_jobs
 from shared import heartbeat
+from shared.episode_roots import episode_dirs
 from shared.log import get_logger
 from thousand_sunny import acceptance, publish_time
 from thousand_sunny import fb_post_publish as fbp
@@ -71,7 +72,7 @@ def run_once(
     """看一輪；一集壞掉不影響別集。回這一輪各做了幾件（給 log 與測試）。"""
     now = now or datetime.now(UTC)
     done = {"cards": 0, "fb_posts": 0, "errors": 0}
-    folders = sorted(p for p in root.iterdir() if p.is_dir()) if root and root.is_dir() else []
+    folders = episode_dirs(root)
     for episode_dir in folders:
         for key, blocked, action, extra in (
             ("cards", "carousel_post", _cards, spawn),

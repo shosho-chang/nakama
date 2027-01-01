@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from shared.episode_roots import episode_dirs, extra_roots, primary_root
+
 _COMMENT = re.compile(r"留言[^「」\n]{0,4}「([^「」\n]{1,12})」")
 _ASK = re.compile(rf"[^。！？\n]*{_COMMENT.pattern}[^。！？\n]*[。！？]?")
 _FOOTER = re.compile(r"https?://|^#\S")  # 描述後半：節目連結、社群帳號、hashtag
@@ -48,8 +50,10 @@ def clashing_episode(keyword: str, episode_dir: Path) -> Optional[tuple[str, str
     """
     episode_dir = Path(episode_dir)
     mine = keyword.casefold()
-    for other in sorted(episode_dir.parent.iterdir()):
-        if other.name == episode_dir.name or not other.is_dir():
+    # 集數分在不只一個磁碟時，另外那些磁碟上的貼文也算
+    root = (primary_root() if extra_roots() else None) or episode_dir.parent
+    for other in episode_dirs(root):
+        if other.name == episode_dir.name:
             continue
         for path in (other / _FINAL, other / _POST):
             if not path.is_file():

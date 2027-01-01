@@ -392,7 +392,7 @@ def test_find_packaging_dir_matches_episode_name_not_vault_slug(tmp_path, monkey
     (packaging / "packages.json").write_text(
         json.dumps({"episode": "20260805 林之晨"}, ensure_ascii=False), encoding="utf-8"
     )
-    monkeypatch.setattr("scripts.render_watcher.FOOTAGE_ROOTS", (footage,))
+    monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(footage))
 
     assert find_packaging_dir("20260805-linzhichen", episode_name="20260805 林之晨") == packaging
 

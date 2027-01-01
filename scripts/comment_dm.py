@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from shared import comment_dm  # noqa: E402
+from shared.episode_roots import resolve_episode_dir  # noqa: E402
 
 
 def _videos() -> dict[str, str]:
@@ -65,8 +66,8 @@ def main(argv: list[str] | None = None) -> int:
         found = comment_dm.due(root, _videos())
         print(json.dumps([asdict(s) for s in found], ensure_ascii=False, indent=2))
         return 0
-    folder = root / args.episode
-    if Path(args.episode).name != args.episode or not folder.is_dir():
+    folder = resolve_episode_dir(root, args.episode)
+    if folder is None:
         print(f"沒有這一集：{args.episode}")
         return 1
     if args.command == "problem":

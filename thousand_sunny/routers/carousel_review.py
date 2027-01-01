@@ -41,6 +41,7 @@ from scripts.podcast_carousel_publish_job import (
 from shared import comment_dm
 from shared.carousel_caption import INSTAGRAM_MAX, latest_caption, tidy
 from shared.comment_keyword import comment_keyword
+from shared.episode_roots import episode_dirs, resolve_episode_dir
 from shared.log import get_logger
 from shared.publish_plan import get_plans, set_plan
 from shared.schemas.carousel_publish import (
@@ -182,12 +183,8 @@ def _episode_dir(episode_slug: str) -> Path:
     root = Path(root_value)
     if not root.is_dir():
         raise HTTPException(status_code=503, detail="PODCAST_EPISODES_ROOT is not a directory")
-    candidate = root / episode_slug
-    try:
-        candidate.resolve().relative_to(root.resolve())
-    except ValueError as error:
-        raise HTTPException(status_code=404, detail="invalid episode slug") from error
-    if not candidate.is_dir():
+    candidate = resolve_episode_dir(root, episode_slug)
+    if candidate is None:
         raise HTTPException(status_code=404, detail=f"episode not found: {episode_slug}")
     return candidate
 
@@ -1166,7 +1163,7 @@ def sweep_queued_autorunnable_jobs() -> list[tuple[str, str]]:
     if root is None:
         return []
     pending: list[tuple[datetime, str, str]] = []
-    for episode_dir in sorted(root.iterdir()):
+    for episode_dir in episode_dirs(root):
         package_root = episode_dir / "ig-carousel"
         if not (package_root / "correction_jobs").is_dir():
             continue
