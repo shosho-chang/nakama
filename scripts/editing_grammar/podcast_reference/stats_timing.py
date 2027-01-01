@@ -2,8 +2,15 @@
 # ruff: noqa: E501
 """Label-free timing statistics: ASL by segment/chapter, cuts vs speaker turns, cuts vs word/sentence boundaries.
 
-Usage: python -I stats_timing.py <episode_dir> <out.json>
-episode_dir contains meta.json and analysis/{shots,words,sentences}.json
+Usage: python -I stats_timing.py <episode_dir> <out.json> [--doac-nate-segments]
+episode_dir contains meta.json and analysis/{shots,words,sentences,segments}.json
+analysis/segments.json {cold_open_end, host_ask_end} is required (find_segments.py writes it);
+without it the script stops. --doac-nate-segments: use the main sample's 106.0 / 131.0 instead.
+A main segment without any cut (or without any shot) gives null for the shares of
+main_cut_context and for main_hist's time_share, not an error and not a made-up 0.
+load_inputs / segment_table / segment_name / speech_turns / speaker_changes are also what
+align_baseline.py builds on, so both scripts mean the same thing by main segment, turn and
+speaker change.
 """
 
 import json
@@ -12,10 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
-SEGMENTS = [  # (name, start, end) — DOAC Nate Soares episode layout (chapters "Intro" / "Ads")
-    ("cold_open", 0.0, 106.0),
-    ("host_ask", 106.0, 131.0),
-]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import episode_files  # noqa: E402
 
 
 def pct(a, q):
@@ -38,34 +43,89 @@ def summ(durs):
     }
 
 
-def main():
-    ep = Path(sys.argv[1])
+def load_inputs(ep, nate_segments=False):
+    """(meta, shots, words, sents, segments.json) of an episode folder. Stops when
+    analysis/segments.json is missing, unless nate_segments (--doac-nate-segments).
+    """
+    ep = Path(ep)
     a = ep / "analysis"
+    sj = episode_files.load_segments(a, nate_segments)  # stops when there is no file
     meta = json.load(open(ep / "meta.json", encoding="utf-8"))
     shots = json.load(open(a / "shots.json"))
     words = json.load(open(a / "words.json", encoding="utf-8"))
     sents = json.load(open(a / "sentences.json", encoding="utf-8"))
-    chapters = meta["chapters"]
-    segp = a / "segments.json"  # per-episode boundaries; defaults = Nate Soares episode
-    segments = SEGMENTS
-    if segp.exists():
-        sj = json.load(open(segp))
-        segments = [
-            ("cold_open", 0.0, sj["cold_open_end"]),
-            ("host_ask", sj["cold_open_end"], sj["host_ask_end"]),
-        ]
+    return meta, shots, words, sents, sj
+
+
+def segment_table(sj, chapters):
+    """(segments, ads): the intro segments [(name, start, end)] from segments.json and the ad
+    breaks [(start, end)], which are the chapters titled "Ads" (any case).
+    """
+    segments = [  # (name, start, end): per-episode boundaries from segments.json
+        ("cold_open", 0.0, sj["cold_open_end"]),
+        ("host_ask", sj["cold_open_end"], sj["host_ask_end"]),
+    ]
     ads = [
         (c["start_time"], c["end_time"]) for c in chapters if c["title"].strip().lower() == "ads"
     ]
+    return segments, ads
+
+
+def segment_name(t, segments, ads):
+    """cold_open / host_ask / ads, and main for everything else."""
+    for n, s, e in segments:
+        if s <= t < e:
+            return n
+    for s, e in ads:
+        if s <= t < e:
+            return "ads"
+    return "main"
+
+
+def speech_turns(words):
+    """Stretches of one speaker with no pause of 2.5 s or more: [{spk, s, e, nw, dur, kind}].
+    kind is interjection for 3 words or fewer, or shorter than 1.2 s; otherwise turn.
+    """
+    turns = []
+    for w in words:
+        if turns and turns[-1]["spk"] == w["spk"] and w["s"] - turns[-1]["e"] < 2.5:
+            turns[-1]["e"] = w["e"]
+            turns[-1]["nw"] += 1
+        else:
+            turns.append({"spk": w["spk"], "s": w["s"], "e": w["e"], "nw": 1})
+    for t in turns:
+        t["dur"] = t["e"] - t["s"]
+        t["kind"] = "interjection" if (t["nw"] <= 3 or t["dur"] < 1.2) else "turn"
+    return turns
+
+
+def speaker_changes(real):
+    """Speaker-change boundaries between consecutive real turns (interjections already left
+    out): t = the new speaker's first word.
+    """
+    bounds = []
+    for p, n in zip(real, real[1:]):
+        if p["spk"] != n["spk"]:
+            bounds.append(
+                {"t": n["s"], "gap": round(n["s"] - p["e"], 2), "to": n["spk"], "prev_end": p["e"]}
+            )
+    return bounds
+
+
+def share(k, n):
+    """k / n to 3 decimals; None when there is nothing to divide by."""
+    return round(k / n, 3) if n else None
+
+
+def main():
+    nate_segments = episode_files.pop_flag(sys.argv, episode_files.SEGMENTS_FLAG)
+    ep = Path(sys.argv[1])
+    meta, shots, words, sents, sj = load_inputs(ep, nate_segments)
+    chapters = meta["chapters"]
+    segments, ads = segment_table(sj, chapters)
 
     def segment_of(t):
-        for n, s, e in segments:
-            if s <= t < e:
-                return n
-        for s, e in ads:
-            if s <= t < e:
-                return "ads"
-        return "main"
+        return segment_name(t, segments, ads)
 
     def chapter_of(t):
         for i, c in enumerate(chapters):
@@ -106,22 +166,15 @@ def main():
             "time_share": round(
                 float(main_d[(main_d >= edges[i]) & (main_d < edges[i + 1])].sum() / main_d.sum()),
                 3,
-            ),
+            )
+            if main_d.sum()
+            else None,
         }
         for i in range(len(h))
     ]
 
     # ---- speaker turns (main + cold open, excluding ads)
-    turns = []
-    for w in words:
-        if turns and turns[-1]["spk"] == w["spk"] and w["s"] - turns[-1]["e"] < 2.5:
-            turns[-1]["e"] = w["e"]
-            turns[-1]["nw"] += 1
-        else:
-            turns.append({"spk": w["spk"], "s": w["s"], "e": w["e"], "nw": 1})
-    for t in turns:
-        t["dur"] = t["e"] - t["s"]
-        t["kind"] = "interjection" if (t["nw"] <= 3 or t["dur"] < 1.2) else "turn"
+    turns = speech_turns(words)
     cut_t = np.array([s["start"] for s in shots[1:]])
     main_turns = [t for t in turns if segment_of(t["s"]) == "main"]
     out["turns"] = {
@@ -135,12 +188,7 @@ def main():
 
     # speaker-change boundaries between real turns (skip interjections): time = start of new turn
     real = [t for t in main_turns if t["kind"] == "turn"]
-    bounds = []
-    for p, n in zip(real, real[1:]):
-        if p["spk"] != n["spk"]:
-            bounds.append(
-                {"t": n["s"], "gap": round(n["s"] - p["e"], 2), "to": n["spk"], "prev_end": p["e"]}
-            )
+    bounds = speaker_changes(real)
     offs = []
     for b in bounds:
         # nearest cut within [-3, +6] s of the new speaker's first word
@@ -208,15 +256,15 @@ def main():
     n = len(cls)
     out["main_cut_context"] = {
         "n_cuts": n,
-        "share_near_speaker_change": round(sum(c["near_speaker_change"] for c in cls) / n, 3),
-        "share_mid_turn": round(sum(not c["near_speaker_change"] for c in cls) / n, 3),
-        "share_in_word": round(sum(c["in_word"] for c in cls) / n, 3),
-        "share_in_pause>=0.15s": round(sum(c["in_pause"] for c in cls) / n, 3),
-        "share_near_sentence_boundary": round(sum(c["near_sentence_boundary"] for c in cls) / n, 3),
-        "mid_turn_cuts_near_sentence_boundary": round(
-            sum(c["near_sentence_boundary"] for c in cls if not c["near_speaker_change"])
-            / max(1, sum(not c["near_speaker_change"] for c in cls)),
-            3,
+        # share() gives None when the main segment has no cut at all
+        "share_near_speaker_change": share(sum(c["near_speaker_change"] for c in cls), n),
+        "share_mid_turn": share(sum(not c["near_speaker_change"] for c in cls), n),
+        "share_in_word": share(sum(c["in_word"] for c in cls), n),
+        "share_in_pause>=0.15s": share(sum(c["in_pause"] for c in cls), n),
+        "share_near_sentence_boundary": share(sum(c["near_sentence_boundary"] for c in cls), n),
+        "mid_turn_cuts_near_sentence_boundary": share(
+            sum(c["near_sentence_boundary"] for c in cls if not c["near_speaker_change"]),
+            sum(not c["near_speaker_change"] for c in cls),
         ),
     }
     out["main_cuts"] = cls

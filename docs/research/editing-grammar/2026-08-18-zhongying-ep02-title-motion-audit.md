@@ -42,11 +42,11 @@ Stage 5（製作）參考片校準。來源：`E:\data\鐘穎_Ep02_波旬Final.m
 | 15.6–17.7 | 我看到你了 →「第一句話叫／I see you.」 | hero 先撞入；縮回後改成橘 eyebrow＋白底英文 | 大主張降階成說明，不需整組退場重來 |
 | 23.9–24.5 | 魔 | 單字小卡貼在普通字幕旁 | 極短語意標記 |
 | 27.3–28.1 | 橘色 patterned rails | 上下橘色圖樣框從 motion blur 建立，talking head 被放進新的 stage | layout mode change，不只是 overlay |
-| 28.2–29.6 | 獲得什麼 | 左側先飛入橘色 smear，卡帶輕微旋轉後落定 | 問題／命題 |
-| 29.7–30.4 | 放輕鬆 | 巨大模糊文字 overshoot 後縮回標準尺寸 | 內容 replacement＋scale hit |
-| 30.5–32.0 | 坐著 | 同一 anchor 換成更大的 hero 尺寸，rails 繼續存在 | 尺寸再 promotion，完成三拍句列 |
-| 32.1–33.9 | B-roll＋武裝自己 | title 在 B-roll 上，不重開 talking-head card | 語意具象化 |
-| 34.0–34.8 | 黑暗地方 | 同一 B-roll 內換詞 | B-roll 內的連續 sentence state |
+| 28.2–30.6 | 獲得什麼 | 左側先飛入橘色 smear，卡帶輕微旋轉後落定 | 問題／命題 |
+| 30.8–31.4 | 放輕鬆 | 巨大模糊文字 overshoot 後縮回標準尺寸 | 內容 replacement＋scale hit |
+| 31.6–32.0 | 坐著 | 同一 anchor 換成更大的 hero 尺寸，rails 繼續存在 | 尺寸再 promotion，完成三拍句列 |
+| 32.2–34.0 | B-roll＋武裝自己（字在 33.2 出現） | title 在 B-roll 上，不重開 talking-head card | 語意具象化 |
+| 34.2–34.8 | 黑暗地方 | 同一 B-roll 內換詞 | B-roll 內的連續 sentence state |
 | 34.9–36.2 | 不用 → 你坐著 | 切回主持人；先超大單詞，再換較小完整短句 | 反差與幽默節奏 |
 | 37.2–39.5 | 焦慮 → 加「不安」→ 加「憤怒」→ 將頂行換成「悲傷」 | 每一行前都有左→右橘色 smear；逐行堆疊，最後只替換其中一行 | **stack/add/replace**，現有 engine 完全沒有 |
 | 39.6–43.1 | B-roll＋橘 eyebrow／白底正文 | 橘色小標先說「你就說／問他有」，白底字幕承載完整句子 | hybrid caption＋visual reset |
@@ -57,6 +57,10 @@ Stage 5（製作）參考片校準。來源：`E:\data\鐘穎_Ep02_波旬Final.m
 | 55.1–56.0 | 他會離開 | 切到主持人鏡位仍保留 title 語法 | 結果／承諾 |
 | 58.0–62.5 | patterned rails；這些情緒 → 無論正面 → 還是負面 → 都還要／來得大 | 先 blur/scale hit，之後在同一 stage 逐句 replacement；最後變成雙行 | closing thesis sequence，約 4.5 秒內有四次內容狀態 |
 | 62.5–67.6 | 品牌片尾 | talking head 疊化進全版品牌卡 | 獨立 outro，不與 title engine 混用 |
+
+**更正（2026-12-06）：** 28.2–34.8 秒這五列的時間改過。原表把第二、三個狀態的起點寫成 29.7、30.5 秒；
+用印有格號的拼圖（每 0.2 秒一格）重看，實際是 30.8、31.6 秒，差 1.1 秒。素材畫面從 32.2 秒開始，
+字在 33.2 秒才出現、34.2 秒換詞。其餘各列的起點與 2026-12-06 的重拆結果相差在 0.3 秒內（終點沒有逐列比對）。
 
 ## 真正使用的 motion primitives
 

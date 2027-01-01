@@ -5,6 +5,10 @@
 (2) annotated_transcript.md      (full transcript, every cut marked inline on the word where it happens)
 
 Usage: python -I build_transcript.py <episode_dir> <review_dir> <overlays.yaml|-> <out_dir>
+                                     [--doac-nate-segments] [--doac-nate-speakers]
+Needs <episode_dir>/analysis/segments.json {cold_open_end, host_ask_end} and speakers.json
+{"0": guest name, "1": host name}; without either file the script stops. The two flags use
+the main sample's values instead (106.0 / 131.0 and NATE / STEVEN).
 """
 
 import csv
@@ -13,6 +17,9 @@ import sys
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import episode_files  # noqa: E402
 
 CAM_ZH = {
     "G_FRONT_MS": "來賓正面中景",
@@ -48,8 +55,8 @@ PERSON_OF = {
     "OTS_TO_GUEST": "GUEST",
 }
 # speaker 0 = guest (assign_speakers orders by talk time), 1 = host; names per episode in
-# <episode>/analysis/speakers.json {"0": "NATE", "1": "STEVEN"} (default = the main sample)
-SPK = {0: "NATE", 1: "STEVEN"}
+# <episode>/analysis/speakers.json {"0": "NATE", "1": "STEVEN"}, filled in by main()
+SPK = {}
 SPK_PERSON = {0: "GUEST", 1: "HOST"}
 
 
@@ -70,11 +77,14 @@ def person_of(cam):
 
 
 def main():
+    nate_segments = episode_files.pop_flag(sys.argv, episode_files.SEGMENTS_FLAG)
+    nate_speakers = episode_files.pop_flag(sys.argv, episode_files.SPEAKERS_FLAG)
     ep, rev, ov_path, out = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4])
-    out.mkdir(parents=True, exist_ok=True)
     a = ep / "analysis"
-    if (a / "speakers.json").exists():
-        SPK.update({int(k): v for k, v in json.load(open(a / "speakers.json")).items()})
+    # both stop the script when the file is missing and the flag was not given
+    seg = episode_files.load_segments(a, nate_segments)
+    SPK.update({int(k): v for k, v in episode_files.load_speakers(a, nate_speakers).items()})
+    out.mkdir(parents=True, exist_ok=True)
     meta = json.load(open(ep / "meta.json", encoding="utf-8"))
     chapters = meta["chapters"]
     shots = json.load(open(a / "shots.json"))
@@ -93,12 +103,6 @@ def main():
     ads = [
         (c["start_time"], c["end_time"]) for c in chapters if c["title"].strip().lower() == "ads"
     ]
-
-    # per-episode boundaries in <episode>/analysis/segments.json; defaults = Nate Soares episode
-    segp = Path(sys.argv[1]) / "analysis" / "segments.json"
-    seg = (
-        json.load(open(segp)) if segp.exists() else {"cold_open_end": 106.0, "host_ask_end": 131.0}
-    )
 
     def segment_of(t):
         if t < seg["cold_open_end"]:

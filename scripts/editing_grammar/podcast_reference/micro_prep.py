@@ -2,6 +2,7 @@
 """Batch micro_scan events of graphic shots for vision review (see micro_brief.md).
 
 Usage: python -I micro_prep.py <A> <micro_dir> <out_dir> [--per 66] [--sample N] [--seed 0]
+                               [--with-context]
 Reads A/shots_annotated.json, A/words.json, micro_dir/events.json.
 Keeps events in shots that carry a graphic (layout != STUDIO_PLAIN or with overlays) and that are
 graphic_like, or any non-tiny event in FULL_GRAPHIC / TRANSITION shots.
@@ -9,6 +10,10 @@ graphic_like, or any non-tiny event in FULL_GRAPHIC / TRANSITION shots.
 one reviewer covers every kind of graphic in a new episode instead of every event (the main sample
 had all 330 events reviewed: about 1.3M subagent tokens).
 Writes out_dir/micro_batch{k}.json (shot-contiguous batches).
+The frame-level reviewer is blind to the shot-level review by default: what that pass wrote
+about the shot (description_zh, on_screen_text) is NOT passed on, so the second look cannot
+just agree with the first. --with-context adds them back as shot_description_zh and
+shot_on_screen_text.
 """
 
 import json
@@ -20,6 +25,7 @@ from pathlib import Path
 def main():
     A, micro, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
     per = int(sys.argv[sys.argv.index("--per") + 1]) if "--per" in sys.argv else 66
+    with_context = "--with-context" in sys.argv
     out.mkdir(parents=True, exist_ok=True)
     shots = {s["id"]: s for s in json.load(open(A / "shots_annotated.json", encoding="utf-8"))}
     words = json.load(open(A / "words.json", encoding="utf-8"))
@@ -50,8 +56,9 @@ def main():
     for e in keep:
         s = shots[e["shot"]]
         e["sheet"] = str((micro / "sheets" / e["sheet"]).resolve())
-        e["shot_description_zh"] = s.get("description_zh")
-        e["shot_on_screen_text"] = s.get("on_screen_text")
+        if with_context:  # off by default: the reviewer should not see the earlier answer
+            e["shot_description_zh"] = s.get("description_zh")
+            e["shot_on_screen_text"] = s.get("on_screen_text")
         e["words"] = [
             {"w": w["w"], "s": round(w["s"], 2), "spk": w["spk"]}
             for w in words

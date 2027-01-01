@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """CPU-cheap shot clustering for cross-validation episodes (no neural nets).
 
-Feature = shot middle-frame 64x36 thumbnail (+ start/end frames), blurred, PCA-50; KMeans k.
+Feature = shot middle-frame thumbnail from thumbs64.npy (+ start/end frames), blurred, PCA-50;
+KMeans k. Sheet tiles have long side 240 (16:9 -> 240x135, 9:16 -> 135x240).
 Writes analysis/xclusters.json {shot_id: cluster} and one overview sheet:
   <sheet> : per cluster a row of up to 6 sample b-frames, labelled "cXX n=.. dur=..s"
 
@@ -16,6 +17,11 @@ import cv2
 import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import videometa  # noqa: E402
+
+TILE_LONG = 240
 
 
 def main():
@@ -43,7 +49,8 @@ def main():
     json.dump({str(s["id"]): int(c) for s, c in zip(shots, lab)}, open(a / "xclusters.json", "w"))
     order = sorted(range(k), key=lambda c: -sum(s["dur"] for s, cl in zip(shots, lab) if cl == c))
     rows = []
-    tw = 240
+    # thumbs64.npy is (N, H, W, 3): its shape gives the aspect ratio of the video
+    tw, tile_h = videometa.fit_long_side(th.shape[2], th.shape[1], TILE_LONG)
     for c in order:
         idx = [i for i in range(len(shots)) if lab[i] == c]
         tot = sum(shots[i]["dur"] for i in idx)
@@ -54,11 +61,11 @@ def main():
         tiles = []
         for i in pick:
             img = cv2.imread(str(a / "shotframes" / shots[i]["frames"]["b"]))
-            img = cv2.resize(img, (tw, 135), interpolation=cv2.INTER_AREA)
+            img = cv2.resize(img, (tw, tile_h), interpolation=cv2.INTER_AREA)
             cv2.putText(
                 img,
                 f"#{shots[i]['id']} {shots[i]['start']:.0f}s",
-                (3, 130),
+                (3, tile_h - 5),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.4,
                 (0, 255, 255),
@@ -67,8 +74,8 @@ def main():
             )
             tiles.append(img)
         while len(tiles) < 6:
-            tiles.append(np.zeros((135, tw, 3), np.uint8))
-        bar = np.zeros((135, 150, 3), np.uint8)
+            tiles.append(np.zeros((tile_h, tw, 3), np.uint8))
+        bar = np.zeros((tile_h, 150, 3), np.uint8)
         cv2.putText(
             bar,
             f"c{c:02d}",

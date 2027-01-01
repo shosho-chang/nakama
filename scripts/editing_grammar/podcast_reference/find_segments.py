@@ -8,6 +8,8 @@ cold_open_end = start of the shot that contains the first ask sentence; host_ask
 
 Usage: python -I find_segments.py <episode_dir>
 Prints the ask sentence so the boundary can be checked by eye.
+Stops (exit 1) when meta.json has no chapter titled "Intro" or no ask sentence is found: such
+a video (a single speaker, an explainer) gets a hand-written segments.json, see the README.
 """
 
 import json
@@ -22,7 +24,14 @@ def main():
     ep = Path(sys.argv[1])
     A = ep / "analysis"
     meta = json.load(open(ep / "meta.json", encoding="utf-8"))
-    intro = next(c for c in meta["chapters"] if c["title"].strip().lower() == "intro")
+    intro = next((c for c in meta["chapters"] if c["title"].strip().lower() == "intro"), None)
+    if intro is None:
+        sys.exit(
+            'find_segments: no chapter titled "Intro" in meta.json (this script looks for that '
+            "chapter and for the host's ask to subscribe, as DOAC episodes have); for a "
+            "single-speaker or explainer video write analysis/segments.json by hand instead, "
+            "see the README section on single-speaker videos."
+        )
     shots = json.load(open(A / "shots.json"))
     sents = json.load(open(A / "sentences.json", encoding="utf-8"))
     ask = next(

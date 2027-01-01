@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """Where does music / sound design happen? Summarise audio_scan.py output by episode segment.
 
-Usage: python -I audio_summary.py <episode_dir>
-Reads A/audio/{audio_events.json, env.npz}, A/segments.json, meta.json chapters ("Ads"),
+Usage: python -I audio_summary.py <episode_dir> [--doac-nate-segments]
+Reads A/audio/{audio_events.json, env.npz}, A/segments.json (required; the flag uses the main
+sample's 106.0 / 131.0 when the file is missing), meta.json chapters (a chapter titled
+      "Ads", in any case, is the ad segment: the same rule as stats_timing.py),
       A/shots_annotated.json (optional: rise of the non-vocal stem at graphic entrances).
 Writes A/audio/audio_summary.json and prints it.
 
@@ -17,24 +19,27 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import episode_files  # noqa: E402
+
 LOUD = -38.0
 
 
 def main():
+    nate_segments = episode_files.pop_flag(sys.argv, episode_files.SEGMENTS_FLAG)
     ep = Path(sys.argv[1]).resolve()
     A = ep / "analysis"
+    seg = episode_files.load_segments(A, nate_segments)  # stops when there is no file
     au = A / "audio"
     a = json.load(open(au / "audio_events.json", encoding="utf-8"))
     E = np.load(au / "env.npz")
     er, hop = E["rest"], float(E["hop"])
     meta = json.load(open(ep / "meta.json", encoding="utf-8"))
     ads = [
-        (c["start_time"], c["end_time"]) for c in meta["chapters"] if c["title"].strip() == "Ads"
+        (c["start_time"], c["end_time"])
+        for c in meta["chapters"]
+        if c["title"].strip().lower() == "ads"  # any case, like stats_timing.py
     ]
-    segp = A / "segments.json"
-    seg = (
-        json.load(open(segp)) if segp.exists() else {"cold_open_end": 106.0, "host_ask_end": 131.0}
-    )
     dur = float(meta["duration"])
 
     def segment(t):
