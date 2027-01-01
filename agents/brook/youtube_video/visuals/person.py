@@ -31,7 +31,6 @@ import argparse
 import base64
 import json
 import os
-import subprocess
 import sys
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -41,14 +40,14 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
-from shared.quiet_subprocess import quiet_kwargs
+from shared.hyperframes_cli import package_spec, run_render
 
 CATEGORY = "person"
 COMPONENT = "person_pop"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSITION_DIR = REPO_ROOT / "video" / "compositions" / "person_pop"
 COMPOSITION_HTML = COMPOSITION_DIR / "compositions" / "person_pop.html"
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 FACE_MODEL = Path(os.environ.get("FACE_LANDMARKER_MODEL", r"E:\data\models\face_landmarker.task"))
 
 # 《財富階梯》成片 50.5s 量到的（1920×1080）：Nick 的眼睛位置與眼睛到下巴的距離
@@ -245,21 +244,6 @@ def card_variables(
     return variables, start, seconds
 
 
-def _hyperframes_render(argv: list[str], cwd: Path) -> None:
-    proc = subprocess.run(
-        argv,
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        shell=sys.platform == "win32",  # npx 在 Windows 是 .cmd
-        **quiet_kwargs(),
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"{argv[3]} 失敗：{(proc.stderr or proc.stdout or '')[-600:]}")
-
-
 def _render(
     variables: Mapping[str, Any], seconds: float, paths: delivery.AssetPaths, runner: Runner
 ) -> None:
@@ -329,7 +313,7 @@ def deliver_row(
     row: Mapping[str, Any],
     *,
     force: bool = False,
-    runner: Runner = _hyperframes_render,
+    runner: Runner = run_render,
     measure: Measure = measure_face,
 ) -> tuple[dict[str, Any], bool]:
     """渲一列並寫收據。回傳（收據, 這次有沒有真的渲）。"""

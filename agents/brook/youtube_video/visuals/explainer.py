@@ -54,6 +54,7 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec, run_render
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "explainer"
@@ -63,7 +64,7 @@ KIT_FILES = (
     COMPOSITION_DIR / "assets" / "kit" / "explainer-kit.js",
     COMPOSITION_DIR / "assets" / "kit" / "explainer-kit.css",
 )
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 SOURCES_DIR = "visual_sources"
 CHROME = os.environ.get("CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe")
 
@@ -323,21 +324,6 @@ def layout_problems(result: Mapping[str, Any]) -> list[str]:
 # ── 渲染與交件 ──────────────────────────────────────────────────────────
 
 
-def _hyperframes_render(argv: list[str], cwd: Path) -> None:
-    proc = subprocess.run(
-        argv,
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        shell=sys.platform == "win32",  # npx 在 Windows 是 .cmd
-        **quiet_kwargs(),
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"render 失敗：{(proc.stderr or proc.stdout or '')[-600:]}")
-
-
 def _render(
     chart: str,
     variables: Mapping[str, Any],
@@ -551,7 +537,7 @@ def deliver_comic(
     row: Mapping[str, Any],
     *,
     force: bool = False,
-    runner: Runner = _hyperframes_render,
+    runner: Runner = run_render,
 ) -> tuple[dict[str, Any], bool]:
     """接漫畫頁、渲、寫收據。回傳（收據, 這次有沒有真的渲）。"""
     pages, start, total = comic_pages(episode_dir, plan, row)
@@ -602,7 +588,7 @@ def deliver_row(
     row: Mapping[str, Any],
     *,
     force: bool = False,
-    runner: Runner = _hyperframes_render,
+    runner: Runner = run_render,
     checker: Checker = chrome_check,
 ) -> tuple[dict[str, Any], bool]:
     """檢查版面、渲一列並寫收據。回傳（收據, 這次有沒有真的渲）。漫畫走 deliver_comic。"""
