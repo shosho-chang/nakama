@@ -147,7 +147,7 @@ class TimelinePlacement:
     品牌 badge 也用這個型別——它就是「一段素材鋪在一條衍生軌上」，跟 component 在
     Resolve 那一端做的事完全一樣（`_resolve_fusion.append_pre_rendered` 只讀
     `source_path` / `lane` / `implementation_kind` / `t0` / `t1`）。差別在身分：badge
-    沒有 event，`component_id` 放的是 overlay id（`badge:opening`），`event_id` 是
+    沒有 event，`component_id` 放的是 overlay id（`badge:after:<component_id>`），`event_id` 是
     空字串。`is_brand_badge` 讓下游不必去比對字串前綴。
     """
 
