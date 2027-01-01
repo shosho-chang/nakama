@@ -81,6 +81,7 @@ def _upload_authed(tc: TestClient, cookie: str, book_id: str = "alpha") -> None:
         ("POST", "/robin/api/books/alpha/annotations/ops"),
         ("GET", "/robin/api/books/alpha/progress"),
         ("PUT", "/robin/api/books/alpha/progress"),
+        ("POST", "/robin/api/books/alpha/progress"),
     ],
 )
 def test_unauthenticated_returns_403(prod_client, method, path):
