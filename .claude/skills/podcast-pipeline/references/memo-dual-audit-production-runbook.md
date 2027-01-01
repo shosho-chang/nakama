@@ -405,6 +405,16 @@ flagged at all. Each brief must carry these rules verbatim:
    Uncertain readings go in with lower confidence (A `"medium"`, B < 0.97) so that Arbitration C sees them.
    A `risk_cues` entry with `proposed: null` is a last resort: it can never be accepted.
 5. **Fixed expressions and idioms** are matched whole: 身體力行, 凡走過必留下痕跡, 呼口號.
+6. **Check every person's name against a fixed name list before reading the cues.** The orchestrator
+   puts a 「固定人名」 section in each brief: the host 修修（張修修）, the host's wife 雨捷
+   (`memory/shared/user/shosho_wife_name.md`), and every person the guest report names (spouse,
+   children, co-founders, partners). The auditor greps the cues for each listed name and for anything
+   that sounds like it, English names included. A cue whose sound matches a listed name and whose
+   context fits is a `人名` finding with high confidence; the list is the source. 20261218 傑克飛:
+   the guest's wife Maggie is in `report.md`, 訪綱 and 親讀筆記, yet Memo's 「Megan」 passed both
+   auditors; the host's wife 雨捷 is in no guest report, so both guessed 「宇婕」 and arbitration
+   rightly refused an unsourced private name. Seven cues reached the timeline wrong, and the owner
+   found them himself in Resolve.
 
 Still out of reach of the text audit: short utterances that Memo dropped entirely. In 20261118 the owner
 added 「OK」, 「turns out」, 「所以我」 and 「但是我也不知道怎麼搞的」. Find these with an audio coverage
@@ -420,8 +430,10 @@ a whole adjudication round was spent on work the deterministic merge should have
 20260901 蘇予昕, whose B used 0.98 and whose merge accepted 34 up front. Phrase it as meaning, not as a
 number to hit: **0.97+ means "I would ship the release on this reading"**; anything you would want a
 second opinion on belongs below it, and anything you cannot substantiate belongs in `risk_cues`. Every finding/risk uses a non-empty,
-contiguous `cue_numbers` range, exact first/last timestamps, exact joined original text, and a boolean
-`major_risk`. `category` must come from exactly one of these two runtime enums; `risk_cues` uses the same
+contiguous `cue_numbers` range, exact first/last timestamps, exact original text, and a boolean
+`major_risk`. For a cross-cue record, `original` and `proposed` join the cue texts with `"\n"` (the
+importer compares `"\n".join(cue texts)`); a brief that says "concatenate directly" gets the whole audit
+rejected (20261218 傑克飛: `A findings[84] original differs from exact SRT text`). `category` must come from exactly one of these two runtime enums; `risk_cues` uses the same
 finding schema.
 
 Safe categories (`major_risk` may still be true when the exact finding itself is high-risk):
