@@ -603,7 +603,8 @@ def _context(episode_slug: str) -> dict:
         ),
         # 這一版的圖是舊尺寸（正方形）：一送出整組都會重出成現在的尺寸
         "old_canvas": any(
-            _image_size(page.image.path) != CAROUSEL_CANVAS for page in manifest.pages
+            _image_size(str(_current_location(page.image.path, package_root))) != CAROUSEL_CANVAS
+            for page in manifest.pages
         ),
         "cover_layout": (spec.layout_overrides.cover or CoverLayoutOverride()).model_dump(
             mode="json"
