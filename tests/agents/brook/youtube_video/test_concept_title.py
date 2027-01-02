@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 
@@ -124,3 +125,13 @@ def test_wrong_category_is_refused():
     plan["rows"][0]["category"] = "book_cover"
     with pytest.raises(delivery.DeliveryError, match="不是重點概念"):
         ct.card_variables(plan, plan["rows"][0])
+
+
+def test_command_line_reports_each_card(tmp_path, monkeypatch, capsys):
+    plan = _plan()
+    monkeypatch.setattr(ct.vp, "load_plan", lambda path: plan)
+    monkeypatch.setattr(ct, "deliver_row", functools.partial(ct.deliver_row, runner=FakeRunner()))
+    assert ct.main([str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "渲好 row-a：「萬分之一法則」 6.00s 起 3.80s" in out
+    assert "1/1 張完成" in out

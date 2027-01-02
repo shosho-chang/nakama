@@ -191,7 +191,6 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{label} {row['id']}：「{receipt['variables']['text']}」"
             f" {receipt['start_sec']:.2f}s 起 {receipt['duration_sec']:.2f}s"
-            f" 形狀 {receipt['variables']['shape']}"
         )
     print(f"重點概念 title：{len(rows) - failures}/{len(rows)} 張完成")
     return 1 if failures else 0
