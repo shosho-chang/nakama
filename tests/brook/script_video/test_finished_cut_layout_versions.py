@@ -42,6 +42,8 @@ _ROLE_TO_IMPLEMENTATION = {
     "chapter": "fullscreen_transition",
     "hero_title": "hero_title",
     "identity_card": "identity_card",
+    "quote_card": "quote_card",
+    "concept_title": "concept_title",
     # 已退役，但渲染器仍有配方（既有 receipt 讀得回來）。
     "visual_effect": "visual_effect",
 }

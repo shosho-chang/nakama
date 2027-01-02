@@ -17,6 +17,7 @@ from ._assets import (
     InMemoryAssetResolver,
     WorkerSelectionCatalog,
 )
+from ._brand_cards import BrandCardError, concept_title_text, quote_card_text
 from ._commands import (
     ApprovedCutCommand,
     CommandRejectedError,
@@ -1788,7 +1789,7 @@ def _visual_retry_context(
 
 # 每個字卡實作的版面版本。改設計就要 bump，否則新舊兩版會共用同一個 recipe
 # 快取鍵，畫面改了卻拿到舊的渲染檔。
-# - fullscreen_transition v4：滿版紙紋轉場（B2 定版）
+# - fullscreen_transition v5、identity_card v3：2026-12-29 換成品牌卡（見 _brand_cards）
 # - hero_title v2：2026-09-08 從 ADR-066 自創的 compact_paper 單行藥丸，改回頻道
 #   定版的 punch_card_wide tier1 + style:paper（錯位雙行紙卡、96px、手繪橘底線、
 #   落在說話者負空間）。手冊：.claude/skills/longform-cut/SKILL.md「Hero 大字卡」
@@ -2009,6 +2010,17 @@ def _events_for_acceptance(
                     event.display, anchor.text
                 ):
                     return None
+                # 金句卡、重點概念 title 排不下，或金句沒寫出處，要在 Director 這一關退回：
+                # 文字是 Director 寫的，等到渲染才失敗，DP 怎麼改都救不回來。
+                text_check = {
+                    "quote_card": quote_card_text,
+                    "concept_title": concept_title_text,
+                }.get(event.semantic_kind)
+                if text_check is not None:
+                    try:
+                        text_check(event.display)
+                    except BrandCardError:
+                        return None
                 derived_events.append(
                     EventRecord(
                         event_id=event.event_id,

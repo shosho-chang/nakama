@@ -80,6 +80,8 @@ _LANE_LABELS = {
     "supporting_title": "補充標題／SUPPORTING",
     "badge": "BADGE",
     "fullscreen_transition": "滿版章節卡／CHAPTER",
+    "quote_card": "金句卡／QUOTE",
+    "concept_title": "重點概念／CONCEPT",
     "title_card": "字卡與斷句",
     "visual_effect": "ICON／動畫",
     "pacing": "剪輯節奏",
@@ -90,6 +92,8 @@ _COMPONENT_ACTIONS = {
     "hero_title": ["approve", "remove", "edit_text", "move", "comment"],
     "supporting_title": ["approve", "remove", "edit_text", "move", "comment"],
     "fullscreen_transition": ["approve", "remove", "edit_text", "move", "comment"],
+    "quote_card": ["approve", "remove", "edit_text", "move", "comment"],
+    "concept_title": ["approve", "remove", "edit_text", "move", "comment"],
     "visual_effect": [
         "approve",
         "remove",

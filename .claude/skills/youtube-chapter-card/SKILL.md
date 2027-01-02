@@ -5,7 +5,7 @@ description: >
   （稿上每個 `##` 自動產生），渲成 2 秒滿版插入素材——品牌手冊 p24「影片開頭」的碎片框從外圍衝進來、
   標題逐字浮現、最後炸開露出下一段錄影——交件到 `<episode>/visuals/`。
   Triggers: /youtube-chapter-card、「渲章節卡」「做這集的章節卡」「章節轉場」。只做這一類。
-  不用在：長精華的轉場卡（舊 `video/compositions/transition_title/`）、`###` 小標題遮罩、Outro 轉場。
+  不用在：長精華的轉場卡（用同一個元件檔，但由 longform-cut 產線渲染）、`###` 小標題遮罩、Outro 轉場。
 ---
 
 # youtube-chapter-card — 章節卡

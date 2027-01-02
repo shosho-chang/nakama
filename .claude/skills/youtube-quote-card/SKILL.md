@@ -5,7 +5,7 @@ description: >
   渲成透明 overlay 素材——錄影壓暗、橘色引號、白色大字一行一行滑入、橘色出處、右下角探進品牌手冊
   p24 的橘色碎片——交件到 `<episode>/visuals/`。不插入時間。
   Triggers: /youtube-quote-card、「渲金句卡」「做這集的金句卡」「名言卡」。只做這一類。
-  不用在：長精華的舊 `video/compositions/quote_card/`（LINE Seed 紙卡）、重點概念 title（第 2 類）、短片字卡。
+  不用在：長精華的金句卡（用同一個元件檔，但由 longform-cut 產線渲染）、重點概念 title（第 2 類）、短片字卡。
 ---
 
 # youtube-quote-card — 金句卡

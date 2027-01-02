@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -37,6 +39,7 @@ from agents.brook.script_video.finished_cut_production._policy import (
 )
 from agents.brook.script_video.finished_cut_production._records import EventRecord, StageRequest
 from agents.brook.script_video.finished_cut_production._worker_packet import (
+    CARD_PREVIEW_BEFORE_END_SEC,
     InspectionPreview,
     MediaPreviewProcessResult,
     ProductionWorkerPacketMaterializer,
@@ -47,6 +50,7 @@ from agents.brook.script_video.finished_cut_production._worker_packet import (
     WorkerPacketScope,
     worker_packet_document,
 )
+from agents.brook.youtube_video.visuals import chapter_card as youtube_chapter_card
 
 
 class _SuccessfulMediaPreviewProcess:
@@ -327,8 +331,15 @@ def test_long_worker_brief_exposes_exact_core_policy_without_repo_skills() -> No
         "stock_min_distinct_asset_backed_events": LONG_MIN_DISTINCT_STOCK_VIDEO_EVENTS,
         "stock_native_landscape": True,
         "dp_catalog_references_only": True,
-        "single_paper_family": True,
-        "orange_allowed": False,
+        "brand_orange_implementation_kinds": [
+            "fullscreen_transition",
+            "identity_card",
+            "quote_card",
+            "concept_title",
+            "non_editorial_clip",
+        ],
+        "other_cards_single_paper_family": True,
+        "other_cards_orange_allowed": False,
         "ink_allowed": False,
     }
     combinations = {
@@ -364,6 +375,19 @@ def test_long_worker_brief_prevents_fragmented_or_semantically_duplicated_card_c
             "semantic_duplicate_or_rephrased_cluster_allowed": False,
         },
         "fullscreen_transition": {"canonical_chapter_only": True},
+        "concept_title": {
+            "short_keyword_only": True,
+            "max_fullwidth_chars": 12,
+            "max_show_sec": 4.0,
+        },
+        "quote_card": {
+            "display_format": "金句（可用換行分行）｜出處",
+            "source_required": True,
+            "enlarged_guest_caption_allowed": False,
+            "max_lines": 3,
+            "max_fullwidth_chars_per_line": 15,
+            "show_sec_range": [4.0, 9.0],
+        },
     }
 
 
@@ -676,6 +700,49 @@ def test_video_previewer_does_not_dispatch_when_the_current_object_is_missing(
         StoredAssetPreviewer(process_runner=process).preview(resolution)
 
     assert process.invocations == 0
+
+
+@pytest.mark.parametrize(
+    ("kind", "near_the_end"),
+    [
+        (AssetKind.CHAPTER_RENDER, True),
+        (AssetKind.TITLE_RENDER, True),
+        (AssetKind.CONCEPT_RENDER, True),
+        (AssetKind.NON_EDITORIAL_CLIP, True),
+        (AssetKind.STOCK, False),
+    ],
+)
+def test_cards_are_inspected_after_their_text_is_in(
+    tmp_path: Path, kind: AssetKind, near_the_end: bool
+) -> None:
+    """2026-12-30 洪元建：三張章節卡送審的圖都抽在標題浮現之前，看起來是空白卡。"""
+    source = tmp_path / "card.mov"
+    source.write_bytes(b"media")
+    process = _SuccessfulMediaPreviewProcess()
+    record = SimpleNamespace(extension=".mov", kind=kind)
+    StoredAssetPreviewer(process_runner=process).preview(
+        SimpleNamespace(record=record, path=source)  # type: ignore[arg-type]
+    )
+
+    argv = process.invocations[0][0]
+    if near_the_end:
+        assert argv.index("-sseof") < argv.index("-i")
+        assert argv[argv.index("-sseof") + 1] == "-0.7"
+    else:
+        assert "-sseof" not in argv
+    assert ("thumbnail" in argv[argv.index("-vf") + 1]) is not near_the_end
+
+
+def test_card_inspection_time_shows_the_longest_chapter_title_before_it_leaves() -> None:
+    html = youtube_chapter_card.COMPOSITION_HTML.read_text(encoding="utf-8")
+    title = re.search(r"duration: ([\d.]+), [^}]*stagger: ([\d.]+) }, ([\d.]+)\)", html)
+    leaves = re.search(r"const OUT = ([\d.]+);", html)
+    total = re.search(r'data-duration="([\d.]+)"', html)
+    assert title and leaves and total
+    each, stagger, start = map(float, title.groups())
+    inspected = float(total.group(1)) - CARD_PREVIEW_BEFORE_END_SEC
+
+    assert start + stagger * 13 + each < inspected < float(leaves.group(1))
 
 
 def test_video_previewer_fails_closed_when_the_process_produces_no_output(

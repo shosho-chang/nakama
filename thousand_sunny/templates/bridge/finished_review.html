@@ -80,6 +80,8 @@
   .timeline-row[data-timeline-lane="hero_title"] { --timeline-kind-color: var(--sho-info); }
   .timeline-row[data-timeline-lane="supporting_title"] { --timeline-kind-color: var(--sho-info); }
   .timeline-row[data-timeline-lane="fullscreen_transition"] { --timeline-kind-color: var(--sho-warning); }
+  .timeline-row[data-timeline-lane="quote_card"] { --timeline-kind-color: var(--sho-info); }
+  .timeline-row[data-timeline-lane="concept_title"] { --timeline-kind-color: var(--sho-info); }
   .timeline-row[data-timeline-lane="visual_effect"] { --timeline-kind-color: var(--sho-error); }
   .sho .timeline-block { box-sizing: border-box; position: absolute; top: 14px; left: var(--timeline-start); width: var(--timeline-span); height: 24px; overflow: hidden; border: 1px solid color-mix(in oklch, var(--timeline-kind-color) 72%, var(--sho-line-2)); border-radius: var(--sho-r-2); background: color-mix(in oklch, var(--timeline-kind-color) 18%, var(--sho-bg)); color: var(--sho-text); cursor: pointer; font: inherit; font-size: .64rem; line-height: 1.15; padding: 0; text-align: left; transition: border-color var(--sho-t-fast) var(--sho-ease), background var(--sho-t-fast) var(--sho-ease); }
   .timeline-block__label { display: block; overflow: hidden; padding: 3px 5px; text-overflow: ellipsis; white-space: nowrap; }
@@ -359,7 +361,7 @@
                     </select>
                   </label>
                   <label class="field-label" data-replacement-field>替換素材／新文字／新類型
-                    {% if component.lane in ['identity_card', 'hero_title', 'supporting_title', 'fullscreen_transition', 'title_card'] %}
+                    {% if component.lane in ['identity_card', 'hero_title', 'supporting_title', 'fullscreen_transition', 'quote_card', 'concept_title', 'title_card'] %}
                     <textarea name="component_replacement__{{ component.component_id }}" maxlength="500" rows="3" placeholder="可按 Enter 決定畫面上的換行">{{ component.saved_replacement }}</textarea>
                     {% else %}
                     <input type="text" name="component_replacement__{{ component.component_id }}" value="{{ component.saved_replacement }}" maxlength="500">

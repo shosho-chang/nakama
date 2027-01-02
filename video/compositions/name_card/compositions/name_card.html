@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- 長精華「來賓名牌」（透明 overlay，畫面左下）。修修 2026-12-29 從三版草稿選 A「白字牌加橘色頭銜條」：
+     - 設計系統：張修修的不正常宇宙。白字牌＋黑字姓名（思源黑體 Black，同重點概念 title 的字牌）；
+       下面接一條品牌橘、黑字的頭銜條，往右縮一點，兩塊上下貼齊。
+     - 形狀：上下兩邊平行、左右各有一個斜度。斜度用固定 px，頭銜再長也不會越斜。
+     - 平面：沒有陰影、圓角、漸層；橘底用黑字（白字壓品牌橘對比不足）。
+     - 動作逐元素：姓名字牌拍上 → 橘條由左刷開 → 頭銜滑入；退場反過來收，最後一格全透明。
+       修修對舊名牌說過「整個區塊一起跑出來沒經過設計」，所以不可以改成整塊一起進場。
+     - title_px 由程式依頭銜長度算；title 是空的就只有姓名字牌。 -->
+<html lang="zh-Hant"
+  data-composition-variables='[
+    {"id":"name","type":"string","label":"姓名","default":"來賓姓名"},
+    {"id":"title","type":"string","label":"頭銜（可空）","default":"諮商心理師"},
+    {"id":"title_px","type":"number","label":"頭銜字級（px）","default":36},
+    {"id":"show_sec","type":"number","label":"顯示秒數","default":4}
+  ]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="assets/vendor/gsap-3.14.2.min.js"></script>
+    <style>
+      @font-face { font-family: "Noto Sans TC Black"; font-weight: 900; font-display: block;
+        src: url("assets/fonts/noto-sans-tc/NotoSansTC-Black.woff2") format("woff2"); }
+      :root { --white: #ffffff; --ink-900: #000000; --orange-500: #f57331;
+        --font-display: "Noto Sans TC Black", "Noto Sans TC", "Source Han Sans TC", sans-serif; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+      #card { position: absolute; left: 96px; top: 749px; color: var(--ink-900);
+        font-family: var(--font-display); font-weight: 900; line-height: 1;
+        letter-spacing: -0.01em; white-space: nowrap; }
+      #name { width: max-content; background: var(--white); font-size: 72px;
+        padding: 0.28em 0.55em 0.34em;
+        clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
+      #strip { width: max-content; margin-left: 34px; background: var(--orange-500);
+        padding: 13px 34px 16px; transform-origin: 0% 50%;
+        clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
+      #title { display: inline-block; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-root="true" data-composition-id="name_card"
+      data-width="1920" data-height="1080" data-start="0" data-duration="8">
+      <div id="card"><div id="name"></div><div id="strip"><span id="title"></span></div></div>
+    </div>
+    <script>
+      const v = (window.__hyperframes && window.__hyperframes.getVariables()) || {};
+      const showSec = Number(v.show_sec ?? 4);
+      const title = document.getElementById("title");
+      document.getElementById("name").textContent = String(v.name ?? "");
+      title.textContent = String(v.title ?? "");
+      title.style.fontSize = Number(v.title_px ?? 36) + "px";
+      if (!title.textContent) document.getElementById("strip").style.display = "none";
+
+      const tl = gsap.timeline({ paused: true });
+      window.__timelines = window.__timelines || {};
+      window.__timelines["name_card"] = tl;
+      const snap = "power3.out";
+      tl.fromTo("#name", { scale: 1.25, rotation: 5, opacity: 0 },
+        { scale: 1, rotation: 0, opacity: 1, duration: 0.22, ease: "back.out(2.2)" }, 0);
+      tl.fromTo("#strip", { scaleX: 0 }, { scaleX: 1, duration: 0.24, ease: snap }, 0.2);
+      tl.fromTo("#title", { x: -18, opacity: 0 }, { x: 0, opacity: 1, duration: 0.18, ease: snap }, 0.36);
+      // 退場全部收在 show_sec 前 0.06 秒，最後一格一定是透明的
+      const out = Math.max(0.6, showSec - 0.36);
+      tl.to("#title", { opacity: 0, duration: 0.08, ease: "power1.in" }, out);
+      tl.to("#strip", { scaleX: 0, duration: 0.14, ease: "power2.in" }, out + 0.06);
+      tl.to("#name", { scale: 0.9, opacity: 0, duration: 0.12, ease: "power2.in" }, out + 0.18);
+      tl.to({}, { duration: showSec }, 0);
+    </script>
+  </body>
+</html>

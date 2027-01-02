@@ -57,6 +57,8 @@ class ReviewEventView:
             "hero_title",
             "supporting_title",
             "fullscreen_transition",
+            "quote_card",
+            "concept_title",
             "visual_effect",
         ]
         | None
@@ -78,6 +80,8 @@ class ReviewComponentView:
         "hero_title",
         "supporting_title",
         "fullscreen_transition",
+        "quote_card",
+        "concept_title",
         "visual_effect",
     ]
     display: str

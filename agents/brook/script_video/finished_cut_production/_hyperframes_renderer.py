@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import os
@@ -24,21 +23,20 @@ from ._long_visual_renderer import (
 
 _HYPERFRAMES_VERSION = "0.7.72"
 _HYPERFRAMES_PACKAGE = "hyperframes" + "@" + _HYPERFRAMES_VERSION
-_RUNTIME_CONTRACT = "podcast-highlight-hyperframes-runtime-acquisition-v1"
-_PINNED_RECEIPT_CONTENT_HASH = "59037c5dfd0c6769e2f6c43e5f31894913d7b6a3a7d5847d265da1a5a5a3938d"
 _PINNED_NODE_IDENTITY = (
     91_694_408,
     "3331e1ffe19874215472217c5e94f5a0c6d8e18c4ac7111d3937aa0ad5e9b4a5",
 )
-_ACQUISITION_ARGV = (
-    "npm",
-    "install",
-    "--prefix",
-    "<runtime>",
-    "--no-audit",
-    "--no-fund",
-    "--ignore-scripts=false",
+_HYPERFRAMES_INTEGRITY = (
+    "sha512-Pn8On2mdYCWauBUKJi3Cf93hmXEZb7dAqpPHZtbBXlAWbe7SzZN/"
+    "ExdTObFgzZ34kd1MxGRU5v3ozW93MwR/qg=="
 )
+# package.json 與 package-lock.json 進版控，node_modules 用 `npm ci` 隨時重建。
+# 刻意不放在 video/node_modules 底下：在 video/ 跑一次 npm install 就會把它清掉。
+HYPERFRAMES_RUNTIME_ROOT = (
+    Path(__file__).resolve().parents[4] / "video" / "hyperframes-runtime" / _HYPERFRAMES_VERSION
+)
+_INSTALL_HINT = f"run: npm ci --prefix video/hyperframes-runtime/{_HYPERFRAMES_VERSION}"
 _PROBE_ENTRIES = "stream=codec_name,pix_fmt,width,height:format=duration"
 
 
@@ -48,12 +46,16 @@ class HyperFramesRenderError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class PinnedHyperFramesRuntime:
-    """Verified local execution authority for one exact HyperFrames acquisition."""
+    """Local execution authority for the HyperFrames install the repo lockfile describes.
+
+    `npm ci` already checks every tarball against the lockfile's integrity values, so
+    this compares npm's own install record with that lockfile instead of hashing the
+    whole node_modules tree.  A tree hash can never be rebuilt on a new install.
+    """
 
     root: Path
     node_executable: Path
     cli: Path
-    receipt_content_hash: str
 
     @classmethod
     def verify(
@@ -61,7 +63,6 @@ class PinnedHyperFramesRuntime:
         *,
         runtime_root: str | Path,
         node_executable: str | Path,
-        expected_receipt_content_hash: str = _PINNED_RECEIPT_CONTENT_HASH,
         expected_node_identity: tuple[int, str] = _PINNED_NODE_IDENTITY,
     ) -> PinnedHyperFramesRuntime:
         configured_root = Path(runtime_root)
@@ -70,7 +71,9 @@ class PinnedHyperFramesRuntime:
         try:
             root = configured_root.resolve(strict=True)
         except OSError as exc:
-            raise HyperFramesRenderError("pinned HyperFrames runtime is missing") from exc
+            raise HyperFramesRenderError(
+                f"pinned HyperFrames runtime is missing; {_INSTALL_HINT}"
+            ) from exc
         if not root.is_dir() or root.name != _HYPERFRAMES_VERSION:
             raise HyperFramesRenderError("pinned HyperFrames runtime version is invalid")
 
@@ -84,15 +87,12 @@ class PinnedHyperFramesRuntime:
         if not node.is_file() or _host_identity(node) != expected_node_identity:
             raise HyperFramesRenderError("pinned Node executable identity drift")
 
-        package_json = root / "package.json"
-        package_lock = root / "package-lock.json"
         manifest_path = root / "node_modules" / "hyperframes" / "package.json"
-        receipt_path = root / "NPM-ACQUISITION.json"
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise HyperFramesRenderError("pinned HyperFrames receipt is unreadable") from exc
+        if not manifest_path.is_file():
+            raise HyperFramesRenderError(f"pinned HyperFrames is not installed; {_INSTALL_HINT}")
+        manifest = _read_json(manifest_path)
+        locked = _locked_packages(root / "package-lock.json")
+        installed = _locked_packages(root / "node_modules" / ".package-lock.json")
         if not isinstance(manifest, dict):
             raise HyperFramesRenderError("pinned HyperFrames manifest is invalid")
         raw_bin = manifest.get("bin")
@@ -114,41 +114,21 @@ class PinnedHyperFramesRuntime:
         if not cli.is_file() or not cli.is_relative_to(manifest_path.parent.resolve()):
             raise HyperFramesRenderError("pinned HyperFrames CLI escaped package root")
 
-        expected_keys = {
-            "contract",
-            "package",
-            "npm_argv",
-            "package_json",
-            "package_lock",
-            "package_manifest",
-            "cli",
-            "node_modules_tree",
-            "content_hash",
-        }
-        if not isinstance(receipt, dict) or set(receipt) != expected_keys:
-            raise HyperFramesRenderError("pinned HyperFrames receipt schema is invalid")
-        claimed_hash = receipt["content_hash"]
-        unhashed = {key: value for key, value in receipt.items() if key != "content_hash"}
-        npm_argv = receipt["npm_argv"]
-        if (
-            claimed_hash != _content_hash(unhashed)
-            or claimed_hash != expected_receipt_content_hash
-            or receipt["contract"] != _RUNTIME_CONTRACT
-            or receipt["package"] != _HYPERFRAMES_PACKAGE
-            or not isinstance(npm_argv, list)
-            or tuple(npm_argv) != _ACQUISITION_ARGV
-            or receipt["package_json"] != _runtime_file_identity(root, package_json)
-            or receipt["package_lock"] != _runtime_file_identity(root, package_lock)
-            or receipt["package_manifest"] != _runtime_file_identity(root, manifest_path)
-            or receipt["cli"] != _runtime_file_identity(root, cli)
-            or receipt["node_modules_tree"] != _runtime_tree_identity(root / "node_modules")
+        if locked.get("node_modules/hyperframes") != (
+            _HYPERFRAMES_VERSION,
+            _HYPERFRAMES_INTEGRITY,
         ):
-            raise HyperFramesRenderError("pinned HyperFrames acquisition identity drift")
+            raise HyperFramesRenderError("HyperFrames lockfile does not pin the expected package")
+        drifted = sorted(name for name, pin in installed.items() if locked.get(name) != pin)
+        if "node_modules/hyperframes" not in installed or drifted:
+            raise HyperFramesRenderError(
+                f"installed HyperFrames packages differ from the lockfile "
+                f"({', '.join(drifted[:3]) or 'hyperframes missing'}); {_INSTALL_HINT}"
+            )
         return cls(
             root=root,
             node_executable=node,
             cli=cli,
-            receipt_content_hash=claimed_hash,
         )
 
 
@@ -321,6 +301,10 @@ class HyperFramesBrowserRenderer:
                 browser_html,
                 encoding="utf-8",
             )
+            for relative, source in recipe.asset_files:
+                target = workspace / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
             # Only an alpha-bearing overlay needs the ProRes 4444 intermediate.  A
             # full-frame card rendered to MOV costs ~118 MB for three seconds and is
             # transcoded straight to H.264 anyway.
@@ -470,53 +454,23 @@ def _host_identity(path: Path) -> tuple[int, str]:
     return path.stat().st_size, _file_digest(path)
 
 
-def _runtime_file_identity(root: Path, path: Path) -> dict[str, object]:
-    if path.is_symlink():
-        raise HyperFramesRenderError("HyperFrames runtime file cannot be a symlink")
+def _read_json(path: Path) -> object:
     try:
-        resolved = path.resolve(strict=True)
-    except OSError as exc:
-        raise HyperFramesRenderError("HyperFrames runtime file is missing") from exc
-    if not resolved.is_file() or not resolved.is_relative_to(root):
-        raise HyperFramesRenderError("HyperFrames runtime file escaped acquisition root")
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HyperFramesRenderError(
+            f"HyperFrames runtime file is unreadable: {path.name}; {_INSTALL_HINT}"
+        ) from exc
+
+
+def _locked_packages(path: Path) -> dict[str, tuple[object, object]]:
+    """`{install path: (version, integrity)}` from a package-lock file."""
+    payload = _read_json(path)
+    packages = payload.get("packages") if isinstance(payload, dict) else None
+    if not isinstance(packages, dict):
+        raise HyperFramesRenderError(f"HyperFrames lockfile is invalid: {path.name}")
     return {
-        "path": resolved.relative_to(root).as_posix(),
-        "bytes": resolved.stat().st_size,
-        "sha256": _file_digest(resolved),
-    }
-
-
-def _content_hash(value: object) -> str:
-    encoded = json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def _runtime_tree_identity(root: Path) -> dict[str, object]:
-    if root.is_symlink() or not root.is_dir():
-        raise HyperFramesRenderError("HyperFrames node_modules tree is missing or unsafe")
-    resolved_root = root.resolve()
-    rows: list[dict[str, object]] = []
-    total_bytes = 0
-    for path in sorted(root.rglob("*"), key=lambda value: value.as_posix()):
-        relative = path.relative_to(root).as_posix()
-        if path.is_symlink():
-            target = path.resolve()
-            if not target.is_relative_to(resolved_root):
-                raise HyperFramesRenderError("HyperFrames runtime symlink escaped acquisition root")
-            rows.append({"path": relative, "symlink": os.readlink(path)})
-        elif path.is_file():
-            size = path.stat().st_size
-            total_bytes += size
-            rows.append({"path": relative, "bytes": size, "sha256": _file_digest(path)})
-    if not rows:
-        raise HyperFramesRenderError("HyperFrames node_modules tree is empty")
-    return {
-        "files": len(rows),
-        "bytes": total_bytes,
-        "content_hash": _content_hash(rows),
+        name: (entry.get("version"), entry.get("integrity"))
+        for name, entry in packages.items()
+        if name and isinstance(entry, dict)
     }

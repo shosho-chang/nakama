@@ -1,0 +1,9 @@
+{
+  "name": "nakama-hyperframes-runtime",
+  "version": "0.7.72",
+  "private": true,
+  "description": "長精華渲染用的固定版 HyperFrames。安裝：npm ci --prefix video/hyperframes-runtime/0.7.72",
+  "dependencies": {
+    "hyperframes": "0.7.72"
+  }
+}

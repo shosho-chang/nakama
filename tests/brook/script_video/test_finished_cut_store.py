@@ -496,10 +496,10 @@ def test_chapter_visual_placement_uses_canonical_section_window_not_cue_time(tmp
 
     event = checkpoint.current_stages[1].events[0]
     assert (event.t0, event.t1) == (10.0, 12.0)
-    assert (event.placement_t0, event.placement_t1) == (10.522, 13.522)
+    assert (event.placement_t0, event.placement_t1) == (10.522, 12.522)
     assert (builder.requests[0].instructions[0].t0, builder.requests[0].instructions[0].t1) == (
         10.522,
-        13.522,
+        12.522,
     )
 
 

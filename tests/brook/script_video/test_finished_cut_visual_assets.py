@@ -320,6 +320,46 @@ def test_vertical_stock_is_rejected_instead_of_being_reframed(tmp_path: Path) ->
     assert result.error_code == "stock_video_not_native_landscape"
 
 
+def test_overlong_chapter_title_from_an_older_registration_is_named_before_rendering(
+    tmp_path: Path,
+) -> None:
+    store = ActiveAssetStore.open(tmp_path / "assets-v2", episode_id="episode-001")
+    request = DerivedAssetBuildRequest(
+        build_request_id="build-long-title",
+        run_id="run-current",
+        command_id="command-current",
+        episode_id="episode-001",
+        cut_id="value-L01",
+        format="long",
+        dp_acceptance_id="acceptance-dp-current",
+        scope="full_stage",
+        event_id=None,
+        instructions=(
+            DerivedAssetInstruction(
+                component_id="component-chapter",
+                event_id="event-chapter",
+                semantic_kind="chapter",
+                implementation_kind="fullscreen_transition",
+                lane="fullscreen_transition",
+                display="字" * 15,
+                t0=12.0,
+                t1=14.0,
+                source_asset_ref=None,
+                geometry=DerivedAssetGeometry(1920, 1080, "long.fullscreen_transition.v5"),
+                recipe_identity="recipe-sha256:" + "a" * 64,
+            ),
+        ),
+        worker_catalog_items=store.worker_selection_catalog().items(),
+    )
+
+    result = LongDerivedAssetBuilder(
+        store=store, title_renderer=LongVisualRenderer(browser=_NeverBrowser())
+    ).build(request)
+
+    assert result.status == "failed"
+    assert result.error_code == "chapter_title_too_long"
+
+
 def test_exact_current_hero_recipe_reuses_active_asset_without_rendering_again(
     tmp_path: Path,
 ) -> None:
@@ -551,13 +591,27 @@ def test_an_oversized_asset_backed_broll_builds_and_is_left_to_policy(
     assert store.resolve_calls == 1
 
 
-def test_stock_placement_longer_than_source_by_more_than_one_frame_fails_before_resolution(
+@pytest.mark.parametrize(
+    ("implementation_kind", "asset_kind", "error_code"),
+    [
+        ("stock_video", AssetKind.STOCK, "stock_placement_exceeds_source_duration"),
+        (
+            "non_editorial_clip",
+            AssetKind.NON_EDITORIAL_CLIP,
+            "clip_placement_exceeds_source_duration",
+        ),
+    ],
+)
+def test_placement_longer_than_source_by_more_than_one_frame_fails_before_resolution(
     tmp_path: Path,
+    implementation_kind: str,
+    asset_kind: AssetKind,
+    error_code: str,
 ) -> None:
     reference = "asset-sha256:" + "a" * 64
     catalog_item = WorkerCatalogItem(
         reference=reference,
-        kind=AssetKind.STOCK,
+        kind=asset_kind,
         visual_summary="Current landscape stock",
         width=1920,
         height=1080,
@@ -583,13 +637,13 @@ def test_stock_placement_longer_than_source_by_more_than_one_frame_fails_before_
                 component_id="component-stock",
                 event_id="event-stock",
                 semantic_kind="b_roll",
-                implementation_kind="stock_video",
+                implementation_kind=implementation_kind,
                 lane="b_roll",
                 display="Current landscape stock",
                 t0=100.0,
                 t1=110.0,
                 source_asset_ref=reference,
-                geometry=DerivedAssetGeometry(1920, 1080, "stock_video:v1"),
+                geometry=DerivedAssetGeometry(1920, 1080, f"{implementation_kind}:v1"),
                 recipe_identity=None,
             ),
         ),
@@ -599,7 +653,7 @@ def test_stock_placement_longer_than_source_by_more_than_one_frame_fails_before_
     result = builder.build(request)
 
     assert result.status == "failed"
-    assert result.error_code == "stock_placement_exceeds_source_duration"
+    assert result.error_code == error_code
     assert store.resolve_calls == 0
 
 
