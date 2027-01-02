@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Mapping
@@ -63,6 +64,20 @@ class ActiveAssetPublication:
         object.__setattr__(self, "source_path", Path(self.source_path))
 
 
+def _video_start_sec(path: Path) -> float:
+    """影片第一格在第幾秒。不是影片、或讀不出來就回 0——能不能播由後面的驗證管。"""
+    executable = shutil.which("ffprobe")
+    if executable is None or path.suffix.lower() not in {".mov", ".mp4"}:
+        return 0.0
+    argv = [executable, "-v", "error", "-select_streams", "v:0"]
+    argv += ["-show_entries", "stream=start_time", "-of", "csv=p=0", str(path)]
+    probe = subprocess.run(argv, capture_output=True, text=True, errors="replace", check=False)
+    try:
+        return float(probe.stdout.strip().strip(","))
+    except ValueError:
+        return 0.0
+
+
 class ActiveAssetStore:
     """Hide content publication, atomic indexing and exact resolution behind one Interface."""
 
@@ -98,6 +113,14 @@ class ActiveAssetStore:
         except OSError as exc:
             raise ActiveAssetStoreError("asset publication source is unreadable") from exc
         if publication.kind in _NEUTRAL_KINDS:
+            # 素材從第 0 格放上時間軸；畫面晚一格才開始，成片開頭就閃一格黑
+            # （洪元建長精華，2027-01-03：三支 stock 都是手寫 ffmpeg 先轉格率裁壞的）。
+            offset = _video_start_sec(source)
+            if offset > 0.001:
+                raise ActiveAssetStoreError(
+                    f"{source.name} 的畫面從 {offset:.3f} 秒才開始，放上時間軸開頭會是黑的；"
+                    "請用 scripts/add_longform_stock.py 從原片重裁"
+                )
             # 收據是**紀錄**，不是門。修修 2026-09-13：「我從來沒有要求要做這件事情
             # ……我要的東西很簡單，就是很順暢地將一集節目推進到我要的結果。」
             #
