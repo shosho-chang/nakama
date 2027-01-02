@@ -2,7 +2,7 @@
 name: youtube-concept-title
 description: >
   YouTube 照稿影片第 2 類畫面「重點概念 title」的 DP 元件：把畫面規劃表（visual_plan.json）
-  上核准的重點概念列，渲成透明 overlay 素材（白色字牌黑字＋品牌碎片 pattern），交件到
+  上核准的重點概念列，渲成透明 overlay 素材（左下角白色字牌黑字＋橘線），交件到
   `<episode>/visuals/`。Triggers: /youtube-concept-title、「渲重點概念 title」「做重點概念字卡」
   「這集的重點概念卡做出來」。只做這一類；其他類畫面各有自己的 skill。
   不用在：長精華（舊 punch_card 系統，之後才會改套本元件）、短片字卡（shortform-cut）。
@@ -10,7 +10,7 @@ description: >
 
 # youtube-concept-title — 重點概念 title
 
-**版本：v1.0（2026-11-15）**
+**版本：v2.0（2027-01-03）**
 
 YouTube 照稿影片的 DP 由一類一類的小 skill 組成。修修 2026-11-15：
 
@@ -26,16 +26,19 @@ Bridge（`/bridge/video-plan/<episode>`）決定，本 skill 不改時機、不�
 `https://claude.ai/artifact/KEfVLi769roGThzUkQXj5S`，權威來源是裡面的品牌識別手冊 PDF）。
 **不是**長精華用的「半透明紙卡＋手繪橘線」，也不是 Bridge 網頁的 `docs/design-system.md`。
 
-| 元素 | 定版 | 修修原話／來源 |
-|---|---|---|
-| 字牌 | 白色、黑字（Noto Sans TC Black＝思源黑體），字保持水平，上下兩邊平行、左右微斜 | 「把字的底圖再改回白色」 |
-| 背後 | 一條品牌碎片 pattern（橘底灰碎片，設計系統原圖，不重畫） | 「我目前傾向背景有我們品牌 pattern 的那一個」 |
-| 形狀語言 | 上下兩邊平行，左右兩邊各有一個斜度；**不是**把長方形轉一個角度 | 「依照我現在 T 恤上面那個形狀……上下邊是平行的，而左右邊各有一個斜度」 |
-| 四種碎片條 | 往右斜／往左斜／上窄下寬／一邊斜一邊近直，每張卡隨機挑一種 | 「讓這四個都採用，然後隨機選擇要用哪一種」 |
-| 動作 | 碎片條刷開 → 字牌拍上落定 → 快速退場（設計系統的剪紙節奏） | 設計系統 motion token |
+修修 2027-01-03 看過放在真實錄影上的五款後選 A「白牌＋橘線」（「先用 A 吧」），取代 2026-11-15 的碎片底款
+（「這個 title 看起來蠻醜的」）。
 
-被否決過、不要再提的方向：長精華紙卡＋手繪底線、字卡整張旋轉、灰字牌、字牌與碎片同灰
-（「感覺沒有很好看」）、照 T 恤一模一樣的梯形。
+| 元素 | 定版 |
+|---|---|
+| 字牌 | 白色、黑字（Noto Sans TC Black＝思源黑體），字保持水平，上下兩邊平行、左右微斜 |
+| 橘線 | 字牌右下方錯開一條品牌橘 `#f57331`，跟來賓名牌同一套 |
+| 位置 | 左下角：左邊距 96px，字牌底邊在 y=960，橘線到 y≈983 |
+| 字級 | 136px；超過約 9 個全形字才縮，12 個字約 103px |
+| 動作 | 橘線刷開 → 字牌拍上落定 → 快速退場 |
+
+被否決過、不要再提的方向：碎片 pattern 當底圖（比字搶眼）、放畫面中間、長精華紙卡＋手繪底線、字卡整張旋轉、
+灰字牌、照 T 恤一模一樣的梯形。
 
 元件原始檔：`video/compositions/concept_title/compositions/concept_title.html`。
 改設計＝改這一份，並在 PR 附渲染截圖給修修看過。
@@ -66,7 +69,7 @@ python -m agents.brook.youtube_video.visuals.concept_title "G:/Footages/<episode
 
 - `<episode>/visuals/<row_id>.mov`：1920×1080、29.97 fps、ProRes 4444 帶 alpha，
   長度＝停留秒數，第 0 格就是進場第一格。
-- `<episode>/visuals/<row_id>.json`：收據——分類、元件、變數（字、形狀、秒數）、元件原始檔雜湊、
+- `<episode>/visuals/<row_id>.json`：收據——分類、元件、變數（字、秒數）、元件原始檔雜湊、
   `inputs_sha`、`start_sec`（放在原始錄影的哪一秒）、`duration_sec`。
 - 鋪時間軸是之後的程式的事；本 skill 不碰 Resolve。
 
@@ -74,5 +77,5 @@ python -m agents.brook.youtube_video.visuals.concept_title "G:/Footages/<episode
 
 1. 指令最後一行是 `N/N 張完成`；有 ✗ 的列回報給修修（通常是字太長或空的）。
 2. 至少抽一張疊在錄影上看一格（`ffmpeg -i 錄影 -i visuals/<id>.mov -filter_complex overlay`），
-   確認字型是黑體 Black、碎片條沒有被切掉、字沒有出框。
+   確認字型是黑體 Black、橘線完整、字沒有出框、臉沒有被擋到。
 3. `ffprobe` 確認 `prores 4444`、`yuva444p`、`30000/1001`。

@@ -1,9 +1,8 @@
 """第 2 類「重點概念 title」：把規劃表上核准的列渲成透明 overlay 素材。
 
-設計（修修 2026-11-15 定版）見
+設計（修修 2027-01-03 選定 A「白牌＋橘線」）見
 `video/compositions/concept_title/compositions/concept_title.html`：
-白色字牌黑字、背後一條品牌碎片 pattern；碎片條有四種「上下平行、左右各一個斜度」的形狀，
-每張卡隨機挑一種——用列 id 決定，同一列重渲永遠同一種，不會每次換。
+左下角一塊白色字牌黑字，右下錯開一條橘線，跟來賓名牌同一套。
 
 時間：從這一列蓋住的第一句字幕開始，停留＝那幾句的總長，但夾在 1.5–4 秒之間
 （舊片 keyword 字卡多半 2–4 秒；太短看不完，太長變成壁紙）。
@@ -18,7 +17,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 import unicodedata
@@ -39,19 +37,13 @@ HYPERFRAMES = package_spec()
 
 MIN_SEC = 1.5
 MAX_SEC = 4.0
-MAX_WIDTH_UNITS = 12  # 96px 一行：全形字算 1、半形算 0.55，12 個全形字約 1450px 寬（含碎片條）
-SHAPES = (1, 2, 3, 4)
+MAX_WIDTH_UNITS = 12  # 一行，全形字算 1、半形算 0.55；超過 9 個全形字元件會把字縮小，12 個約 103px
 
 Runner = Callable[[list[str], Path], None]
 
 
 def text_width_units(text: str) -> float:
     return sum(1.0 if unicodedata.east_asian_width(ch) in ("W", "F") else 0.55 for ch in text)
-
-
-def shape_for(row_id: str) -> int:
-    digest = hashlib.sha256(row_id.encode("utf-8")).digest()
-    return SHAPES[digest[0] % len(SHAPES)]
 
 
 def show_seconds(span_sec: float) -> float:
@@ -76,7 +68,7 @@ def card_variables(plan: Mapping[str, Any], row: Mapping[str, Any]) -> tuple[dic
         raise delivery.DeliveryError(f"{row.get('id')}: 不是重點概念 title")
     start, span = delivery.overlay_window(plan, row)
     seconds = show_seconds(span)
-    variables = {"text": card_text(row), "shape": shape_for(row["id"]), "show_sec": seconds}
+    variables = {"text": card_text(row), "show_sec": seconds}
     return variables, start, seconds
 
 
