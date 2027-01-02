@@ -9,12 +9,15 @@ from pathlib import Path
 import pytest
 
 from agents.brook.script_video.finished_cut_production._hyperframes_renderer import (
+    _HYPERFRAMES_INTEGRITY,
+    HYPERFRAMES_RUNTIME_ROOT,
     FfprobeGeneratedMediaProbe,
     HyperFramesBrowserRenderer,
     HyperFramesRenderError,
     PinnedHyperFramesRuntime,
     RenderProcessResult,
     SubprocessRenderProcessRunner,
+    _locked_packages,
 )
 from agents.brook.script_video.finished_cut_production._long_visual_renderer import (
     LongVisualRenderer,
@@ -122,52 +125,34 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _identity(root: Path, path: Path) -> dict[str, object]:
-    return {
-        "path": path.relative_to(root).as_posix(),
-        "bytes": path.stat().st_size,
-        "sha256": _sha256(path),
-    }
-
-
-def _content_hash(value: object) -> str:
-    encoded = json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def _runtime_tree_identity(root: Path) -> dict[str, object]:
-    rows: list[dict[str, object]] = []
-    total_bytes = 0
-    for path in sorted(root.rglob("*"), key=lambda value: value.as_posix()):
-        if not path.is_file():
-            continue
-        size = path.stat().st_size
-        total_bytes += size
-        rows.append(
-            {
-                "path": path.relative_to(root).as_posix(),
-                "bytes": size,
-                "sha256": _sha256(path),
-            }
-        )
-    return {"files": len(rows), "bytes": total_bytes, "content_hash": _content_hash(rows)}
-
-
 def _pinned_runtime(tmp_path: Path) -> PinnedHyperFramesRuntime:
     runtime = tmp_path / "runtime" / "0.7.72"
     package_root = runtime / "node_modules" / "hyperframes"
     cli = package_root / "bin" / "hyperframes.mjs"
     cli.parent.mkdir(parents=True)
-    package_json = runtime / "package.json"
-    package_lock = runtime / "package-lock.json"
     manifest = package_root / "package.json"
-    package_json.write_text('{"dependencies":{"hyperframes":"0.7.72"}}\n', encoding="utf-8")
-    package_lock.write_text('{"lockfileVersion":3}\n', encoding="utf-8")
+    lock = {
+        "lockfileVersion": 3,
+        "packages": {
+            "": {"name": "runtime"},
+            "node_modules/hyperframes": {
+                "version": "0.7.72",
+                "integrity": _HYPERFRAMES_INTEGRITY,
+            },
+            "node_modules/esbuild": {"version": "0.25.12", "integrity": "sha512-esbuild"},
+            "node_modules/@esbuild/other-os": {"version": "0.25.12", "integrity": "sha512-os"},
+        },
+    }
+    (runtime / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+    # npm 的安裝紀錄不含根套件，也不含別的作業系統的選用套件。
+    installed = {
+        name: entry
+        for name, entry in lock["packages"].items()
+        if name and not name.endswith("other-os")
+    }
+    (runtime / "node_modules" / ".package-lock.json").write_text(
+        json.dumps({"lockfileVersion": 3, "packages": installed}), encoding="utf-8"
+    )
     manifest.write_text(
         json.dumps(
             {
@@ -181,35 +166,11 @@ def _pinned_runtime(tmp_path: Path) -> PinnedHyperFramesRuntime:
         encoding="utf-8",
     )
     cli.write_text("import '../dist/cli.js';\n", encoding="utf-8")
-    receipt = {
-        "contract": "podcast-highlight-hyperframes-runtime-acquisition-v1",
-        "package": "hyperframes@0.7.72",
-        "npm_argv": [
-            "npm",
-            "install",
-            "--prefix",
-            "<runtime>",
-            "--no-audit",
-            "--no-fund",
-            "--ignore-scripts=false",
-        ],
-        "package_json": _identity(runtime, package_json),
-        "package_lock": _identity(runtime, package_lock),
-        "package_manifest": _identity(runtime, manifest),
-        "cli": _identity(runtime, cli),
-        "node_modules_tree": _runtime_tree_identity(runtime / "node_modules"),
-    }
-    receipt_hash = _content_hash(receipt)
-    (runtime / "NPM-ACQUISITION.json").write_text(
-        json.dumps({**receipt, "content_hash": receipt_hash}, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
     node = tmp_path / "node.exe"
     node.write_bytes(b"pinned node fixture")
     return PinnedHyperFramesRuntime.verify(
         runtime_root=runtime,
         node_executable=node,
-        expected_receipt_content_hash=receipt_hash,
         expected_node_identity=(node.stat().st_size, _sha256(node)),
     )
 
@@ -317,27 +278,54 @@ def test_alpha_hero_renders_as_prores_4444_mov_with_exact_process_contract(
     assert list(workspaces.iterdir()) == []
 
 
-def test_pinned_runtime_rejects_malformed_acquisition_argv_as_contract_error(
-    tmp_path: Path,
+def _reverify(verified: PinnedHyperFramesRuntime) -> PinnedHyperFramesRuntime:
+    node = verified.node_executable
+    return PinnedHyperFramesRuntime.verify(
+        runtime_root=verified.root,
+        node_executable=node,
+        expected_node_identity=(node.stat().st_size, _sha256(node)),
+    )
+
+
+@pytest.mark.parametrize("field", ["version", "integrity"])
+def test_pinned_runtime_rejects_installed_package_that_differs_from_lockfile(
+    tmp_path: Path, field: str
 ) -> None:
     verified = _pinned_runtime(tmp_path)
-    receipt_path = verified.root / "NPM-ACQUISITION.json"
-    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    receipt["npm_argv"] = None
-    unhashed = {key: value for key, value in receipt.items() if key != "content_hash"}
-    receipt["content_hash"] = _content_hash(unhashed)
-    receipt_path.write_text(json.dumps(receipt, sort_keys=True) + "\n", encoding="utf-8")
+    record = verified.root / "node_modules" / ".package-lock.json"
+    payload = json.loads(record.read_text(encoding="utf-8"))
+    payload["packages"]["node_modules/esbuild"][field] = "changed"
+    record.write_text(json.dumps(payload), encoding="utf-8")
 
-    with pytest.raises(HyperFramesRenderError, match="acquisition identity drift"):
-        PinnedHyperFramesRuntime.verify(
-            runtime_root=verified.root,
-            node_executable=verified.node_executable,
-            expected_receipt_content_hash=receipt["content_hash"],
-            expected_node_identity=(
-                verified.node_executable.stat().st_size,
-                _sha256(verified.node_executable),
-            ),
-        )
+    with pytest.raises(HyperFramesRenderError, match="node_modules/esbuild.*npm ci"):
+        _reverify(verified)
+
+
+def test_pinned_runtime_rejects_lockfile_with_another_hyperframes_build(tmp_path: Path) -> None:
+    verified = _pinned_runtime(tmp_path)
+    for path in (
+        verified.root / "package-lock.json",
+        verified.root / "node_modules" / ".package-lock.json",
+    ):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["packages"]["node_modules/hyperframes"]["integrity"] = "sha512-other"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(HyperFramesRenderError, match="does not pin the expected package"):
+        _reverify(verified)
+
+
+def test_pinned_runtime_says_how_to_install_when_node_modules_is_gone(tmp_path: Path) -> None:
+    verified = _pinned_runtime(tmp_path)
+    (verified.root / "node_modules").rename(tmp_path / "moved")
+
+    with pytest.raises(HyperFramesRenderError, match="not installed; run: npm ci"):
+        _reverify(verified)
+
+
+def test_committed_lockfile_pins_the_runtime_the_renderer_expects() -> None:
+    packages = _locked_packages(HYPERFRAMES_RUNTIME_ROOT / "package-lock.json")
+    assert packages["node_modules/hyperframes"] == ("0.7.72", _HYPERFRAMES_INTEGRITY)
 
 
 def test_pinned_runtime_rejects_missing_or_wrong_version_directory(tmp_path: Path) -> None:
@@ -360,7 +348,6 @@ def test_pinned_runtime_rejects_missing_or_wrong_version_directory(tmp_path: Pat
         PinnedHyperFramesRuntime.verify(
             runtime_root=wrong_version,
             node_executable=verified.node_executable,
-            expected_receipt_content_hash=verified.receipt_content_hash,
             expected_node_identity=node_identity,
         )
 
@@ -376,7 +363,6 @@ def test_pinned_runtime_rejects_cli_path_that_escapes_package_root(tmp_path: Pat
         PinnedHyperFramesRuntime.verify(
             runtime_root=verified.root,
             node_executable=verified.node_executable,
-            expected_receipt_content_hash=verified.receipt_content_hash,
             expected_node_identity=(
                 verified.node_executable.stat().st_size,
                 _sha256(verified.node_executable),
@@ -527,12 +513,11 @@ def test_every_generated_long_visual_role_uses_the_resolve_media_contract(
 def test_real_pinned_hyperframes_and_ffmpeg_render_probe_in_temp_workspace(
     tmp_path: Path,
 ) -> None:
-    repo_root = Path(__file__).resolve().parents[3]
     node = shutil.which("node.exe") or shutil.which("node")
     assert node is not None
     runner = SubprocessRenderProcessRunner()
     runtime = PinnedHyperFramesRuntime.verify(
-        runtime_root=(repo_root / "video" / "node_modules" / ".nakama-hyperframes" / "0.7.72"),
+        runtime_root=HYPERFRAMES_RUNTIME_ROOT,
         node_executable=node,
     )
     renderer = LongVisualRenderer(
@@ -571,12 +556,11 @@ def test_real_pinned_hyperframes_and_ffmpeg_render_probe_in_temp_workspace(
 def test_real_pinned_hyperframes_renders_prores_4444_alpha_hero(
     tmp_path: Path,
 ) -> None:
-    repo_root = Path(__file__).resolve().parents[3]
     node = shutil.which("node.exe") or shutil.which("node")
     assert node is not None
     runner = SubprocessRenderProcessRunner()
     runtime = PinnedHyperFramesRuntime.verify(
-        runtime_root=(repo_root / "video" / "node_modules" / ".nakama-hyperframes" / "0.7.72"),
+        runtime_root=HYPERFRAMES_RUNTIME_ROOT,
         node_executable=node,
     )
     renderer = LongVisualRenderer(

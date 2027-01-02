@@ -29,6 +29,7 @@ from ._derived_assets import DerivedAssetBuilder
 from ._digest import file_digest
 from ._engine import FinishedCutProduction
 from ._hyperframes_renderer import (
+    HYPERFRAMES_RUNTIME_ROOT,
     PinnedHyperFramesRuntime,
     SubprocessRenderProcessRunner,
 )
@@ -751,13 +752,11 @@ def _build_long_media_composition(
     assets: ActiveAssetStore,
     run_store_root: Path,
 ) -> LongDerivedAssetBuilder:
-    repo_root = Path(__file__).resolve().parents[4]
-    runtime_root = repo_root / "video" / "node_modules" / ".nakama-hyperframes" / "0.7.72"
     node = shutil.which("node.exe") or shutil.which("node")
     if node is None:
         raise ValueError("pinned Node runtime is unavailable for Long media composition")
     runtime = PinnedHyperFramesRuntime.verify(
-        runtime_root=runtime_root,
+        runtime_root=HYPERFRAMES_RUNTIME_ROOT,
         node_executable=node,
     )
     process_runner = SubprocessRenderProcessRunner()

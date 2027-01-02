@@ -15,9 +15,8 @@
 
 creationflags 只作用在「我們直接建立的那一個行程」，管不到孫行程；而 console 視窗
 是 `conhost.exe` 由 csrss 在**互動 desktop** 上開的，不跟建立者的 desktop 走——所以
-desktop 隔離對 console 視窗無效（這點是實測出來的，不是推的）。hyperframes 是 hash
-驗證的 pinned runtime（`PinnedHyperFramesRuntime.verify` 比對整棵 node_modules
-的 tree identity），不能改它傳給 puppeteer 的參數。
+desktop 隔離對 console 視窗無效（這點是實測出來的，不是推的）。hyperframes 是照
+lockfile 安裝的 pinned runtime（`PinnedHyperFramesRuntime.verify`），不能改它傳給 puppeteer 的參數。
 
 ## 所以只剩「視窗一出現就藏掉」
 
