@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol
 
+from shared.resolve_timeline_archive import archive_superseded
+
 from ._projection import LANE_TRACKS
 from ._resolve import ResolveTransactionError, TimelineIdentity
 from ._resolve_davinci import (
@@ -268,6 +270,9 @@ class DaVinciResolveFacade:
     def save_project(self) -> None:
         manager = self._current_project_manager()
         _require_true_call(manager, "SaveProject")
+
+    def archive_superseded(self, *, current: str, cut_id: str) -> None:
+        archive_superseded(self._current_project(), current=current, cut_id=cut_id)
 
     def clear_derived_lanes(self, uid: str) -> None:
         timeline = self._timeline_by_uid(uid)

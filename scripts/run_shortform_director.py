@@ -78,6 +78,7 @@ from shared.editorial_conform import (  # noqa: E402
     source_to_master_sec,
 )
 from shared.resolve_append import append_checked  # noqa: E402
+from shared.resolve_timeline_archive import tidy_after_build  # noqa: E402
 from shared.zh_linebreak import split_clause, wrap_lines  # noqa: E402
 
 logger = logging.getLogger("shortform_director")
@@ -807,6 +808,7 @@ def direct(
         fps=fps,
         master=master,
     )
+    tidy_after_build(pm, project, current=label, cut_id=cid)
 
     result = {
         "status": "directed",

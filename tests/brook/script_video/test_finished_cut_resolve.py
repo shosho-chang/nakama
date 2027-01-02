@@ -34,6 +34,8 @@ class _InMemoryTimelineAdapter:
         self.duplicate_calls = 0
         self.fail_apply = False
         self.rolled_back: list[str] = []
+        self.archived: list[str] = []
+        self.fail_archive = False
         self.preview_video_codec = "h264"
         self.commit_calls: list[str] = []
         self.compensation_calls: list[str] = []
@@ -86,6 +88,11 @@ class _InMemoryTimelineAdapter:
             video_codec=self.preview_video_codec,
             audio_codec="aac",
         )
+
+    def archive_superseded(self, workspace: TimelineWorkspace) -> None:
+        if self.fail_archive:
+            raise RuntimeError("injected archive failure")
+        self.archived.append(workspace.backup.uid)
 
     def rollback(self, workspace: TimelineWorkspace) -> None:
         self.rolled_back.append(workspace.work.uid)
@@ -214,3 +221,22 @@ def test_prepare_failure_requires_exact_original_timeline_rollback(tmp_path: Pat
             preview_path=tmp_path / "preview.mp4",
             subtitle_path=tmp_path / "review.srt",
         )
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_superseded_timelines_are_archived_without_risking_the_finished_preview(
+    tmp_path: Path, fail: bool
+) -> None:
+    adapter = _InMemoryTimelineAdapter()
+    adapter.fail_archive = fail
+
+    transaction = ResolveTransactionManager(adapter).prepare(
+        _plan(),
+        canonical=TimelineIdentity(name="Episode Master", uid="canonical-uid"),
+        preview_path=tmp_path / "preview.mp4",
+        subtitle_path=tmp_path / "review.srt",
+    )
+
+    assert transaction.status == "preview_ready"
+    assert adapter.rolled_back == []
+    assert adapter.archived == ([] if fail else ["canonical-uid"])

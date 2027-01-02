@@ -323,12 +323,22 @@ roll back。根因有二：(1) 短片語彙是為了留住滑動的人，長片�
 | 事件 | 工作 | 形式 | 數量/集 |
 |---|---|---|---|
 | **滿版轉場卡** | 章節導航 | `transition_title_wide` + `style:"paper_hand"`（**B2 定版**）＝**紙紋 motion bg 滿版蓋掉畫面（92% 不透明）**＋ink 字置中（**字級定值 104px，不照字數降級**——舊的三階梯 168/128/104 讓同一支影片裡的卡差 62%，修修 2026-09-16 看蘇予昕長2 打回；104px 一行載得下：max-width 1600px，實測 14 字 1471px、15 字 1576px）＋手繪 kicker 短槓＋**等字長手繪底線**（字數×字級算，不量 DOM——字型載入時序在 capture 下不可靠）＋退場動畫（title 上滑出）。只落在 canonical section map 的真正 chapter 起點 **3.0s**（退場收在 span 內），並與 YouTube timestamp 共用 chapter id/title/time；禁止連續出現、禁止把章內列舉當 chapter。`kind:"concept"` + `comp:"transition_title"`。⚠️ 滿版底必須是「元素」：body 背景在 alpha 渲染會被丟掉（v1 黑字裸壓實拍壓臉 bug 的根因）；paper 系是透明字卡，`run_short_broll` 以 ffmpeg 疊 `assets/broll/paper-texture.mp4`（源：Envato beige paper texture，4K 預縮 1080p crf12）預合成 `_tex.mov` | **依 section map；不設配額** |
-| **品牌 badge** | 識別 | 左下角 logo，**只出現開場（收在名牌進場前，如 7.4s）+ 每個轉場卡結束後 ~8s**。`kind:"badge"` + slug `brand-badge-7s`/`brand-badge-8s`/`brand-badge-10s`：**定長 fade 預合成**（180px、alpha fade in/out 0.5s——源動畫動作區僅 ~87×48px，150px loop 版感知不到「沒有動」）。ffmpeg `-stream_loop` + scale=180 + pad 66:840 + fade，鋪 track 5。源檔 `E:\Projects\張修修的AI創作者新世紀\output\podcast-logo-animation\` | 開場+轉場後 |
-| **來賓名牌** | 介紹 | `chapter_label_wide` `align:"left"` + `sub` + `style:"paper"`＝半透明紙卡＋手繪橘豎筆觸＋**逐元素進退場**（卡落→tick 畫出→姓名滑入→頭銜淡入；修修：「整個區塊一起跑出來沒經過設計」）。落**來賓第一個實質單獨鏡頭內**（查 timeline v1 軌首個 ≥3s 的 CAM2 段，貼切點進、退場收在段內；碎片鏡頭 <1s 掛不了名牌）。⚠️ 開場 badge 窗必須在名牌進場前收掉——左下角同框=擠 | 1 |
+| **品牌 badge** | 識別 | 左下角 logo，**只在每個轉場卡結束後出現 ~8s**，開場不放（左下角留給名牌，修修 2027-01-01）。`kind:"badge"` + slug `brand-badge-7s`/`brand-badge-8s`/`brand-badge-10s`：**定長 fade 預合成**（180px、alpha fade in/out 0.5s——源動畫動作區僅 ~87×48px，150px loop 版感知不到「沒有動」）。ffmpeg `-stream_loop` + scale=180 + pad 66:840 + fade，鋪 track 5。源檔 `E:\Projects\張修修的AI創作者新世紀\output\podcast-logo-animation\` | 轉場後 |
+| **來賓名牌** | 介紹 | `chapter_label_wide` `align:"left"` + `sub` + `style:"paper"`＝半透明紙卡＋手繪橘豎筆觸＋**逐元素進退場**（卡落→tick 畫出→姓名滑入→頭銜淡入；修修：「整個區塊一起跑出來沒經過設計」）。**從 0 秒就進場**（修修 2027-01-01：「來賓的介紹字卡應該在第一時間就出來」），蓋在開頭那幾句。開場鏡頭不是來賓時，先用機位修正把開頭換成來賓單獨鏡頭（CAM2），名牌退場收在這個鏡頭內 | 1 |
 | **論文第一頁卡** | 信任感 | 真 PDF 第一頁彈入（`sticker_pair_wide` center 模式；禁 stock 代打）。唯一的證物類型（書封/人名/數據卡都不做——grill 裁決） | 提到具體研究時 |
 | ~~**Hero 大字卡**~~ | **已退役（修修 2026-09-15）** | 「怎麼樣都改不好，直接把它拿掉吧，不要了。」四次改不好：9/08 複述、9/09 提前 84 秒劇透且人稱指向被轉述的個案、9/14 又是逐字複述、9/15 改寫之後看片仍然不對。**Director 不要再產生這個卡種**；既有紀錄裡的 hero 讀得回來，但不再鑄新的。要標記某一句很重要，用章節卡或就不放。 | **0** |
-| **Stock Video（Stock Village）** | 情境具象化 | 描述情境的時刻滿版實拍。**每支 long Highlight 至少 3 個真正 stock footage events**；guest-namecard、Hero Title、transition、badge、紙紋、photo 與 generated card 都不計數。選點走演算法不逐支請示：①先找「比方說/例如」舉例句與具體可拍的動作／地點；抽象論述本身不硬配隱喻，但必須繼續在片內其他具體段落找滿 3 個，找不到就維持 revision-required，不得讓 finished review 假裝完成 ② `content_gaps`（>75s 無強事件）只輔助找 Stock 分佈，每段 1 支、≥100s 可 2 支且間隔 ≥40s ③來源檔本身必須是 native landscape（寬 > 高；4K 優先、1080p 可用），Long Highlight **禁止直式或方形素材裁成橫式的例外**；同支素材全片唯一，長度切齊被強調句、`src_in` 跳廢頭 ④逐支確認動作、人物關係與情緒極性都符合完整句段；不看字幕也應讀得出語意。例如「工作很忙、上有老下有小」要呈現忙亂／負荷，不能用開心家庭團聚代打 | **至少 3；之後依 content gap 加量** |
+| **Stock Video（Stock Village）** | 情境具象化 | 描述情境的時刻滿版實拍。**每支 long Highlight 至少 3 個真正 stock footage events**；guest-namecard、Hero Title、transition、badge、紙紋、photo 與 generated card 都不計數。選點走演算法不逐支請示：①先找「比方說/例如」舉例句與具體可拍的動作／地點；抽象論述本身不硬配隱喻，但必須繼續在片內其他具體段落找滿 3 個，找不到就維持 revision-required，不得讓 finished review 假裝完成 ② `content_gaps`（>75s 無強事件）只輔助找 Stock 分佈，每段 1 支、≥100s 可 2 支且間隔 ≥40s ③來源檔本身必須是 native landscape（寬 > 高；4K 優先、1080p 可用），Long Highlight **禁止直式或方形素材裁成橫式的例外**；同支素材全片唯一，長度切齊被強調句、跳過廢頭（用 `scripts/add_longform_stock.py` 裁並放進素材庫） ④逐支確認動作、人物關係與情緒極性都符合完整句段；不看字幕也應讀得出語意。例如「工作很忙、上有老下有小」要呈現忙亂／負荷，不能用開心家庭團聚代打 | **至少 3；之後依 content gap 加量** |
 
+
+#### 真實畫面：來賓講到的作品、人物、事件
+
+來賓講到真實世界的作品、人物、事件時，放那個東西本身的圖片或影片，不用 stock 代打
+（修修 2027-01-01）。找到就直接下載，不用先問（修修同日）；每一鏡都記來源。優先用來賓自己的
+作品與官方頻道；找不到能確認是那個東西的，就不放，交件時列出來。
+
+跟 Stock 一樣先進素材庫，再由 DP 用參照挑：寫 `<集數>/highlights/real-footage/<cut_id>/rows.json`，
+用 `scripts/render_longform_real_footage.py` 渲染，看過成品再加 `--publish`。DP 用
+`implementation_kind="non_editorial_clip"`、`lane="b_roll"`，`placement_cue_ids` 照素材說明那一行。
 
 #### B-roll 的媒材選擇：**能用影片就用影片**
 
@@ -755,5 +765,6 @@ python scripts/sync_resolve_config.py --config <runtime-root>/config/resolve-<ep
 
 **「其他關掉」做不到，不要假裝做得到。** Resolve 的 scripting API（Project／Timeline／
 MediaPool 三個物件）**沒有任何 close timeline 的方法**——tab 只能人在 UI 上關。
-API 能做的是 `SetCurrentTimeline` 把畫面停在最終那條，以及 `MediaPool.AddSubFolder`
-＋`MoveClips` 把其餘的收進一個 bin。要做後者請先問修修，那會動到他專案的媒體池結構。
+API 能做的是 `SetCurrentTimeline` 把畫面停在最終那條。其餘的程式每做完一步就自動收進
+「舊版時間軸」bin（`shared/resolve_timeline_archive.py`），所以「Highlights」裡每支精華只有最新一條。
+在這之前做的集數，跑一次 `scripts/archive_highlight_timelines.py "<episode>"` 補收。

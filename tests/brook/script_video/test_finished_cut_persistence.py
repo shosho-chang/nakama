@@ -41,6 +41,9 @@ class _DurableTimelineAdapter:
     def rollback(self, *args: object, **kwargs: object) -> None:
         raise AssertionError("rollback is not used by this test")
 
+    def archive_superseded(self, *args: object, **kwargs: object) -> None:
+        return None
+
 
 class _RestartResolve:
     def __init__(self) -> None:

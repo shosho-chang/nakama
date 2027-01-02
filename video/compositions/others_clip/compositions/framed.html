@@ -10,7 +10,8 @@
     {"id":"variant","type":"string","label":"款式 a／b／c","default":"b"},
     {"id":"win_w","type":"number","label":"窗寬（px，16:9；高度、位置跟著算）","default":1632},
     {"id":"segments","type":"string","label":"每段的來源 JSON：[[秒數, 來源]…]","default":"[[0.5,\"The Rational Reminder Podcast\"],[3.25,\"Marriage Kids and Money\"],[5.99,\"Moneywise\"]]"},
-    {"id":"show_sec","type":"number","label":"總長（秒）＝0.5 進場＋片段＋0.3 退場","default":8.69}
+    {"id":"show_sec","type":"number","label":"總長（秒）＝0.5 進場＋片段＋0.3 退場","default":8.69},
+    {"id":"tag","type":"string","label":"來源前面的字牌","default":"影片來源"}
   ]'>
   <head>
     <meta charset="UTF-8" />
@@ -97,6 +98,7 @@
       base.setAttribute("stroke-dasharray", `${P} ${P}`);
       run.setAttribute("stroke-dasharray", `${RUN} ${P - RUN}`);
       // 來源：框的左上方
+      $("tag").textContent = v.tag || "影片來源";
       const label = $("label");
       label.style.left = W.x + "px"; label.style.top = (W.y - 64) + "px";
       const names = segs.map(([, text]) => {

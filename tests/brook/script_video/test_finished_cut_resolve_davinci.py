@@ -159,6 +159,9 @@ class _ResolveFacade:
     def save_project(self) -> None:
         self.mutations.append("save")
 
+    def archive_superseded(self, *, current: str, cut_id: str) -> None:
+        self.mutations.append(f"archive:{cut_id}:{current}")
+
 
 class _Probe:
     def __init__(self, result: MediaProbeResult | None = None) -> None:

@@ -73,6 +73,7 @@ from shared.highlight_materialization import (  # noqa: E402
     write_materialization_receipt,
 )
 from shared.resolve_append import append_checked  # noqa: E402
+from shared.resolve_timeline_archive import tidy_after_build  # noqa: E402
 from shared.subtitle_finalize import finalize_cues  # noqa: E402
 
 logger = logging.getLogger("short_tighten")
@@ -1744,6 +1745,7 @@ def apply(episode_dir: Path, cid: str) -> dict:
         fps=fps,
         master=master,
     )
+    tidy_after_build(pm, project, current=label, cut_id=cid)
     return {
         "status": "tightened",
         "format": fmt,

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, Protocol
 
 from ._records import MaterializationPlan
+
+logger = logging.getLogger(__name__)
 
 #: 一筆交易只有一個狀態。ADR-069 之前還有 committed／compensated／rolled_back／
 #: rollback_failed 四個，它們只有 `_cutover` 到得了；封存鏈退役之後沒有任何路徑能
@@ -84,6 +87,8 @@ class TimelineAdapter(Protocol):
     def render_preview(self, work: TimelineIdentity, output: Path) -> PreviewRender: ...
 
     def rollback(self, workspace: TimelineWorkspace) -> None: ...
+
+    def archive_superseded(self, workspace: TimelineWorkspace) -> None: ...
 
 
 class ResolveTransactionStore(Protocol):
@@ -262,6 +267,11 @@ class ResolveTransactionManager:
                     f"transaction persistence failed and Resolve rollback failed: {rollback_exc}"
                 ) from exc
             raise ResolveTransactionError(f"transaction persistence failed: {exc}") from exc
+        # 交易已經成立；整理媒體池失敗只警告，不能讓做好的成品作廢。
+        try:
+            self._adapter.archive_superseded(workspace)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("%s 的舊版 timeline 沒有收乾淨：%s", plan.cut_id, exc)
         return transaction
 
     def find_prepared(self, plan: MaterializationPlan) -> ResolveTransaction | None:

@@ -146,6 +146,9 @@ class _ResolveFacade:
     def save_project(self) -> None:
         self.saves += 1
 
+    def archive_superseded(self, *, current: str, cut_id: str) -> None:
+        return None
+
 
 def _registration() -> ApprovedCutRegistration:
     return ApprovedCutRegistration(
