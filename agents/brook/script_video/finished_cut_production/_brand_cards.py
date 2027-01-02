@@ -48,7 +48,8 @@ _NAMECARD_SEPARATORS = "／｜/|"
 #: 金句卡的 `display`：金句（可用換行分行）與出處之間的分隔號。
 QUOTE_SEPARATOR = "｜"
 QUOTE_FONT_PX = 96
-CONCEPT_FONT_PX = 96
+#: 元件自己算字級（136px，約 9 個全形字以上才縮）；這個數字只記在配方裡，不傳給元件。
+CONCEPT_FONT_PX = 136
 
 
 class BrandCardError(ValueError):
@@ -151,8 +152,6 @@ def concept_title_document(
         "concept_title",
         {
             "text": text,
-            # 四種碎片條形狀由文字決定，同一張卡重渲永遠同一種。
-            "shape": youtube_concept_title.shape_for(text),
             "show_sec": round(duration_sec, 6),
         },
         canvas=(canvas_width, canvas_height),

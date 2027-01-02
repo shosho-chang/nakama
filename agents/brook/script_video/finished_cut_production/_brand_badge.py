@@ -55,6 +55,8 @@ BRAND_BADGE_SLUG_SECONDS: tuple[tuple[str, float], ...] = (
 OPENING_WINDOW_SEC = 7.4
 #: 每張滿版轉場卡結束後的窗口上限。
 AFTER_TRANSITION_WINDOW_SEC = 8.0
+#: 同樣佔左下角的字卡：badge 要讓開。重點概念 title 2027-01-03 起移到左下角。
+_LOWER_LEFT_LANES = frozenset({"identity_card", "concept_title"})
 
 
 class _PlacedComponent(Protocol):
@@ -124,16 +126,16 @@ def derive_brand_badge_overlays(
         (component for component in components if component.lane == "fullscreen_transition"),
         key=lambda component: component.t0,
     )
-    namecards = tuple(
+    lower_left = tuple(
         (component.t0, component.t1)
         for component in components
-        if component.lane == "identity_card"
+        if component.lane in _LOWER_LEFT_LANES
     )
 
     overlays: list[BrandBadgeOverlay] = []
 
-    # 開場：從 0 開始，收在名牌進場前（名牌也在左下角，同框會擠）。
-    opening_limit = min([OPENING_WINDOW_SEC, duration_sec, *(t0 for t0, _ in namecards)])
+    # 開場：從 0 開始，收在名牌／重點概念 title 進場前（都在左下角，同框會擠）。
+    opening_limit = min([OPENING_WINDOW_SEC, duration_sec, *(t0 for t0, _ in lower_left)])
     chosen = _slug_for_window(opening_limit)
     if chosen is not None:
         slug, seconds = chosen
@@ -161,12 +163,12 @@ def derive_brand_badge_overlays(
             # 開場，結果 0:52 轉場卡之後那段 badge 正好壓在 0:55 進場的名牌上。
             *(
                 t0
-                for t0, t1 in namecards
+                for t0, t1 in lower_left
                 if t0 >= start and t0 < start + AFTER_TRANSITION_WINDOW_SEC
             ),
         )
         # badge 起點若落在名牌播放中，整段跳過——往後挪就不是「轉場卡之後」了。
-        if any(t0 <= start < t1 for t0, t1 in namecards):
+        if any(t0 <= start < t1 for t0, t1 in lower_left):
             continue
         chosen = _slug_for_window(limit - start)
         if chosen is None:

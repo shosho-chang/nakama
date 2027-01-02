@@ -54,6 +54,7 @@ def _component(component_id: str, lane: str, t0: float, t1: float):
         "fullscreen_transition": "chapter",
         "identity_card": "identity_card",
         "hero_title": "hero_title",
+        "concept_title": "concept_title",
     }[lane]
     return _mint_projected_component(
         component_id=component_id,
@@ -152,6 +153,18 @@ def test_badge_never_shares_the_lower_left_with_the_namecard() -> None:
 
     assert [overlay.origin for overlay in overlays] == ["opening"]
     assert overlays[0].t1 <= 55.8
+
+
+def test_badge_never_shares_the_lower_left_with_a_concept_title() -> None:
+    """重點概念 title 2027-01-03 起移到左下角，badge 要像讓名牌一樣讓開它。"""
+    components = (
+        _component("tr-1", "fullscreen_transition", 52.6, 54.6),
+        _component("concept", "concept_title", 58.0, 61.0),
+    )
+
+    overlays = derive_brand_badge_overlays(components=components, duration_sec=693.1)
+
+    assert [overlay.origin for overlay in overlays] == ["opening"]
 
 
 # --- 接線：落點推導 → V5 軌 -------------------------------------------------
