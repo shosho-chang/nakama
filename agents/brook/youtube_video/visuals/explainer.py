@@ -54,6 +54,7 @@ from typing import Any
 
 from agents.brook.youtube_video import visual_plan as vp
 from agents.brook.youtube_video.visuals import delivery
+from shared.hyperframes_cli import package_spec, run_render
 from shared.quiet_subprocess import quiet_kwargs
 
 CATEGORY = "explainer"
@@ -63,7 +64,7 @@ KIT_FILES = (
     COMPOSITION_DIR / "assets" / "kit" / "explainer-kit.js",
     COMPOSITION_DIR / "assets" / "kit" / "explainer-kit.css",
 )
-HYPERFRAMES = "hyperframes@0.7.72"
+HYPERFRAMES = package_spec()
 SOURCES_DIR = "visual_sources"
 CHROME = os.environ.get("CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe")
 
@@ -323,21 +324,6 @@ def layout_problems(result: Mapping[str, Any]) -> list[str]:
 # ── 渲染與交件 ──────────────────────────────────────────────────────────
 
 
-def _hyperframes_render(argv: list[str], cwd: Path) -> None:
-    proc = subprocess.run(
-        argv,
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        shell=sys.platform == "win32",  # npx 在 Windows 是 .cmd
-        **quiet_kwargs(),
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"render 失敗：{(proc.stderr or proc.stdout or '')[-600:]}")
-
-
 def _render(
     chart: str,
     variables: Mapping[str, Any],
@@ -483,6 +469,21 @@ def comic_sha(names: list[str]) -> str:
     return digest.hexdigest()
 
 
+def _add_silence(part: Path, runner: Runner) -> None:
+    """沒有音效的頁補一條靜音軌：少一條，接頁時其他頁的聲音會不見或錯位。
+
+    格式跟 HyperFrames 的音軌一樣（AAC、48k、立體聲），concat 才接得起來。"""
+    silent = part.with_name(part.stem + ".silent.mov")
+    try:
+        cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(part), "-f", "lavfi"]
+        cmd += ["-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v", "-map", "1:a"]
+        cmd += ["-c:v", "copy", "-c:a", "aac", "-shortest", str(silent)]
+        runner(cmd, COMPOSITION_DIR)
+        silent.replace(part)
+    finally:
+        silent.unlink(missing_ok=True)
+
+
 def _render_comic(
     pages: list[tuple[str, float]], total: float, paths: delivery.AssetPaths, runner: Runner
 ) -> None:
@@ -515,6 +516,9 @@ def _render_comic(
                 ],
                 COMPOSITION_DIR,
             )
+            html = (COMPOSITION_DIR / "compositions" / f"{name}.html").read_text(encoding="utf-8")
+            if "<audio" not in html:
+                _add_silence(part, runner)
         # concat 清單裡的路徑是相對於清單檔本身
         listing.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
         runner(
@@ -551,7 +555,7 @@ def deliver_comic(
     row: Mapping[str, Any],
     *,
     force: bool = False,
-    runner: Runner = _hyperframes_render,
+    runner: Runner = run_render,
 ) -> tuple[dict[str, Any], bool]:
     """接漫畫頁、渲、寫收據。回傳（收據, 這次有沒有真的渲）。"""
     pages, start, total = comic_pages(episode_dir, plan, row)
@@ -602,7 +606,7 @@ def deliver_row(
     row: Mapping[str, Any],
     *,
     force: bool = False,
-    runner: Runner = _hyperframes_render,
+    runner: Runner = run_render,
     checker: Checker = chrome_check,
 ) -> tuple[dict[str, Any], bool]:
     """檢查版面、渲一列並寫收據。回傳（收據, 這次有沒有真的渲）。漫畫走 deliver_comic。"""

@@ -32,6 +32,7 @@ from agents.brook.script_video.finished_cut_production import (
 from agents.usopp.publish_timeline import export_matches_plan_record, packaging_cut_id
 from shared.background_job import atomic_job_write, job_expired, load_job, new_job
 from shared.config import get_db_path, get_vault_path
+from shared.episode_roots import resolve_episode_dir
 from shared.highlight_shortlist import (
     HighlightDataError,
     append_review_feedback,
@@ -154,7 +155,7 @@ _SHOSHO_ASSET_VERSION = _shosho_asset_version()
 
 
 def _episode_dir(episode_slug: str) -> Path:
-    """Resolve a single episode directory from the explicit Bridge env only."""
+    """Resolve a single episode directory from the explicit Bridge env roots only."""
     # Episode folders are named by the editor and may include Chinese, spaces and
     # punctuation (for example ``20260721 鄭國威``).  Reject path syntax instead
     # of restricting the human-facing name to ASCII, then prove containment below.
@@ -171,13 +172,8 @@ def _episode_dir(episode_slug: str) -> Path:
     root = Path(root_value)
     if not root.is_dir():
         raise HTTPException(status_code=503, detail="PODCAST_EPISODES_ROOT is not a directory")
-    candidate = root / episode_slug
-    # ``resolve`` makes the single-segment rule defensible if a directory is a symlink.
-    try:
-        candidate.resolve().relative_to(root.resolve())
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail="invalid episode slug") from exc
-    if not candidate.is_dir():
+    candidate = resolve_episode_dir(root, episode_slug)
+    if candidate is None:
         raise HTTPException(status_code=404, detail=f"episode not found: {episode_slug}")
     return candidate
 

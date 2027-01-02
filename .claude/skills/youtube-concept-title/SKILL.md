@@ -60,7 +60,7 @@ python -m agents.brook.youtube_video.visuals.concept_title "G:/Footages/<episode
 
 - 只渲 `category == concept_title` 且 `status == approved` 的列。
 - `--row <id>` 只渲一列；`--force` 收據對得上也重渲。
-- 一張約 25–30 秒（hyperframes 0.7.72）。收據對得上目前的字與元件就沿用，不重渲。
+- 一張約 25–30 秒。收據對得上目前的字與元件就沿用，不重渲。
 
 ## 交件（所有分類共用的格式，`agents/brook/youtube_video/visuals/delivery.py`）
 

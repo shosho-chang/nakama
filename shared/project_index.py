@@ -12,6 +12,7 @@ Vault schema (``Projects/{name}.md``)::
     created: 2026-08-31T…Z
     kind: podcast         # 選填：config/project-templates.yaml 的 key
     episode: 20261128 毛巾 # 選填：podcast 專案對應的集數資料夾（Project 頁「產出」區）
+    episode_link: auto     # 選填：auto＝機器連的；off＝修修解除過，不再自動連
     ---
     自由書寫的戰線目標／備註（Obsidian 端編輯）。
 
@@ -73,6 +74,8 @@ class ProjectEntry:
     # podcast 專案對應的集數資料夾名（PODCAST_EPISODES_ROOT 底下那一層，例如
     # 「20261128 毛巾」）。Project 頁的「產出」區靠它找到這一集（修修 2026-12-05）。
     episode: str = ""
+    # ""＝沒連過或手動連的；"auto"＝機器連的；"off"＝解除過。只要有值就不再自動連。
+    episode_link: str = ""
 
     @property
     def archived(self) -> bool:
@@ -97,6 +100,12 @@ def normalize_name(raw: str) -> str:
     if len(name) > 80:
         raise ProjectError("戰線名稱請在 80 字內。")
     return name
+
+
+def _link_state(fm: dict) -> str:
+    """``episode_link:`` 的值。YAML 1.1 會把沒加引號的 ``off`` 讀成 False（手寫時會遇到）。"""
+    value = fm.get("episode_link")
+    return "off" if value is False else str(value or "").strip()
 
 
 def _entry_from_path(path: Path) -> Optional[ProjectEntry]:
@@ -126,6 +135,7 @@ def _entry_from_path(path: Path) -> Optional[ProjectEntry]:
         body=m.group(2).strip(),
         kind=str(fm.get("kind") or "").strip(),
         episode=unicodedata.normalize("NFC", str(fm.get("episode") or "").strip()),
+        episode_link=_link_state(fm),
     )
 
 
@@ -206,8 +216,11 @@ def set_project_status(vault_root: Path, name: str, status: str) -> None:
     _atomic_write(path, _render(fm, m.group(2)))
 
 
-def set_project_episode(vault_root: Path, name: str, episode: str) -> None:
-    """寫入／清掉 ``episode:``（集數資料夾名），保留 body 與其他欄位。
+def set_project_episode(vault_root: Path, name: str, episode: str, *, auto: bool = False) -> bool:
+    """寫入／清掉 ``episode:``（集數資料夾名），保留 body 與其他欄位。回傳有沒有寫。
+
+    清掉時記 ``episode_link: off``，之後不再自動連。``auto=True``＝機器連的：寫之前
+    再看一次檔案，已經連了或解除過就不動。
 
     只驗名字的形狀（單一層資料夾名）；資料夾在不在是呼叫端的事——VPS 上根本
     沒有 G 槽，這裡不能假設看得到。"""
@@ -227,11 +240,19 @@ def set_project_episode(vault_root: Path, name: str, episode: str) -> None:
     fm = yaml.safe_load(m.group(1)) or {}
     if not isinstance(fm, dict) or fm.get("type") != "project":
         raise ProjectError(f"「{name}」不是 project 檔（type != project）。", code="missing")
+    if auto and (not episode or fm.get("episode") or _link_state(fm)):
+        return False
     if episode:
         fm["episode"] = episode
+        if auto:
+            fm["episode_link"] = "auto"
+        else:
+            fm.pop("episode_link", None)
     else:
         fm.pop("episode", None)
+        fm["episode_link"] = "off"
     _atomic_write(path, _render(fm, m.group(2)))
+    return True
 
 
 def delete_project_file(vault_root: Path, name: str, *, recycle_bin_fn=None) -> None:

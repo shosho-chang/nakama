@@ -34,6 +34,8 @@ from agents.brook.script_video.finished_cut_production import (
     build_production_application,
     build_resolve_configuration,
 )
+from shared.config import load_config
+from shared.episode_roots import extra_roots, online, primary_root
 
 _BINDING_FILE = "resolve-binding.v1.json"
 
@@ -646,6 +648,24 @@ def drive_with_host_agent(
     return results
 
 
+def _each_root(explicit: Path | None, work: Callable[[Path], None]) -> None:
+    """對每個集數根目錄做一次 ``work``；指定了 ``--episodes-root`` 就只做那一個。
+
+    另外掛的磁碟（NAS）斷線時跳過，主要磁碟的修改照常處理。
+    """
+    if explicit is not None:
+        work(explicit)
+        return
+    work(primary_root() or Path(r"G:\Footages"))
+    for root in extra_roots():
+        if not online(root):
+            continue
+        try:
+            work(root)
+        except OSError as error:
+            print(f"集數磁碟 {root} 這一輪沒處理完：{error}", file=sys.stderr, flush=True)
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -655,7 +675,7 @@ def main(
     parser.add_argument(
         "--episodes-root",
         type=Path,
-        default=Path(os.environ.get("PODCAST_EPISODES_ROOT", r"G:\\Footages")),
+        help="只看這個根目錄（預設：.env 設定的所有集數磁碟，見 shared/episode_roots.py）",
     )
     parser.add_argument("--interval", type=float, default=10.0)
     parser.add_argument("--once", action="store_true")
@@ -679,25 +699,34 @@ def main(
         help="--host-agent 每份 packet 最多等 response.json 幾秒（預設 900）",
     )
     args = parser.parse_args(argv)
-    if args.recover_stalled:
-        for request_id in recover_stalled_revisions(args.episodes_root):
+    load_config()  # 集數磁碟設在 .env
+
+    def recover(root: Path) -> None:
+        for request_id in recover_stalled_revisions(root):
             print(f"recovered {request_id}")
-    if args.host_agent:
-        factory = application_factory or host_agent_application_factory(args.handoff_wait_sec)
+
+    def drive(root: Path) -> None:
         for result in drive_with_host_agent(
-            args.episodes_root,
-            application_factory=factory,
-            episode_id=args.episode,
+            root, application_factory=factory, episode_id=args.episode
         ):
             print(json.dumps(result, ensure_ascii=False))
+
+    def register(root: Path) -> None:
+        for work in pending_revision_jobs(root, statuses=_BACKGROUND_STATUSES):
+            run_revision_job(work, application_factory=factory, advance=False)
+
+    if args.recover_stalled:
+        _each_root(args.episodes_root, recover)
+    if args.host_agent:
+        factory = application_factory or host_agent_application_factory(args.handoff_wait_sec)
+        _each_root(args.episodes_root, drive)
         return 0
     if args.interval <= 0:
         parser.error("--interval must be positive")
 
     factory = application_factory or default_application_factory
     while True:
-        for work in pending_revision_jobs(args.episodes_root, statuses=_BACKGROUND_STATUSES):
-            run_revision_job(work, application_factory=factory, advance=False)
+        _each_root(args.episodes_root, register)
         if args.once:
             return 0
         time.sleep(args.interval)

@@ -122,6 +122,7 @@
                   <a class="pjo-name" href="/bridge/projects/{{ r.v.name | urlencode }}">{{ r.v.name }}</a>
                   <span class="pjo-meta">
                     {% if r.date %}<span class="pjo-num">{{ r.date }}</span>{% endif %}
+                    {% if r.auto %}<span>自動連結</span>{% endif %}
                     <span class="pjo-num">{% if r.v.total_count %}任務 {{ r.v.done_count }}/{{ r.v.total_count }}{% else %}尚無任務{% endif %}</span>
                     {% if r.you %}<b class="pjd-tone--you">輪到你 {{ r.you }}</b>{% endif %}
                   </span>

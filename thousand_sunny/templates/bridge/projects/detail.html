@@ -142,8 +142,8 @@
   {% endmacro %}
 
   {#-- 工作台（2026-12-21 新版）：podcast 專案頁最上面就是這一集要做的事，照順序一列一樣；
-       任務、筆記收到最下面。一個專案就是一集，連好之後不在頁面上換集數——真的連錯，
-       改專案筆記的 episode:。 --#}
+       任務、筆記收到最下面。一個專案就是一集，連好之後不在頁面上換集數——手動連錯，
+       改專案筆記的 episode:；機器自動連的，頁首有「解除」。 --#}
   {% macro deliverables_block() %}
     <section class="pjd-dl" id="deliverables" aria-labelledby="pjd-dl-h">
       <h2 class="pjd-dl-h" id="pjd-dl-h">這一集要做的事</h2>
@@ -229,6 +229,15 @@
     {% if show_deliverables %}
       {% if episode %}
       <p class="pjd-meta">{{ episode }}・<a class="sho-lk" href="/bridge/publish?ep={{ episode | urlencode }}">發布排程 →</a></p>
+      {% if episode_auto %}
+      {#-- 機器連的才給「解除」；手動連的照舊不在頁面上換（修修 2026-12-05、2026-12-30） --#}
+      <form class="pjd-auto" method="post" action="/bridge/projects/{{ p.name | urlencode }}/episode"
+            data-confirm="解除跟「{{ episode }}」的連結？資料夾不會動，之後要自己選集數。">
+        <input type="hidden" name="episode" value="">
+        <span class="sho-tag">自動連結</span>
+        <button class="sho-btn sho-btn--ghost" type="submit">解除</button>
+      </form>
+      {% endif %}
       {% endif %}
       {% if deliverables and not deliverables.error %}
       <p class="pjd-run" role="status"><span class="pjd-run-k">機器</span>

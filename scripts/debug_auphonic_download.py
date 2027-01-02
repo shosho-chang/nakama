@@ -1,4 +1,4 @@
-"""驗 _download_result + _trim_jingle 在現有 production 上可以跑通。"""
+"""驗 _download_result 在現有 production 上可以跑通。"""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from shared.auphonic import (  # noqa: E402
     _download_result,
     _headers,
     _load_accounts,
-    _trim_jingle,
 )
 
 UUID = "pZjSkBoV6kYapYmKPZDQbF"
@@ -37,6 +36,3 @@ output_path.parent.mkdir(parents=True, exist_ok=True)
 
 downloaded = _download_result(account.api_key, data, output_path)
 print(f"Downloaded: {downloaded} ({downloaded.stat().st_size / 1e6:.1f} MB)")
-
-trimmed = _trim_jingle(downloaded, jingle_seconds=6.0)
-print(f"Trimmed: {trimmed} ({trimmed.stat().st_size / 1e6:.1f} MB)")

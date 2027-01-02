@@ -119,6 +119,8 @@ def _load_env_defaults() -> dict:
         "silence_cutter": _env_bool("AUPHONIC_SILENCE_CUTTER", False),
         "filler_cutter": _env_bool("AUPHONIC_FILLER_CUTTER", False),
         "trim_jingle": _env_bool("AUPHONIC_TRIM_JINGLE", True),
+        # 裁切已不用這個值（一律量測）；留著是因為它算進 production receipt 的 params_sha256，
+        # 拿掉會讓既有 production 對不上而重新上傳、重扣額度
         "jingle_seconds": _env_float("AUPHONIC_JINGLE_SECONDS", 6.0),
     }
 
@@ -424,37 +426,8 @@ def _download_result(api_key: str, production_data: dict, output_path: Path) -> 
     return output_path
 
 
-def _trim_jingle(audio_path: Path, jingle_seconds: float) -> Path:
-    """用 ffmpeg 裁切頭尾 Jingle（固定秒數 fallback），回傳裁切後的檔案路徑。
-
-    ⚠️ Auphonic 免費方案 Jingle 實測**不是**固定 6 秒（2026-07-25 量到頭 6.409s /
-    總長 12.817s）——固定裁會讓時間軸偏移原始錄影約 0.4s。有原始檔可對齊時
-    一律走 `_align_trim`（交叉相關、sample 級），本函式僅當 fallback。
-    """
-    duration = _get_audio_duration(audio_path)
-    end_time = duration - jingle_seconds
-
-    if end_time <= jingle_seconds:
-        logger.warning(f"音檔太短（{duration:.1f}s），跳過 Jingle 裁切")
-        return audio_path
-
-    trimmed_path = audio_path.with_stem(f"{audio_path.stem}_trimmed")
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        str(audio_path),
-        "-ss",
-        str(jingle_seconds),
-        "-to",
-        str(end_time),
-        "-c",
-        "copy",
-        str(trimmed_path),
-    ]
-    subprocess.run(cmd, capture_output=True, check=True)
-    logger.info(f"Jingle 裁切完成: 去掉頭尾各 {jingle_seconds}s → {trimmed_path.name}")
-    return trimmed_path
+class AuphonicAlignmentError(RuntimeError):
+    """Auphonic 輸出對不回原始錄影的時間軸。"""
 
 
 _ALIGN_SR = 16000  # 對齊用解碼取樣率
@@ -498,67 +471,77 @@ def _find_offset(haystack, needle) -> tuple[float, float]:
     return k / _ALIGN_SR, peak
 
 
-def _align_trim(audio_path: Path, source_path: Path, jingle_seconds: float) -> Path:
-    """把 Auphonic 輸出與**原始檔**交叉相關對齊後精確裁掉 Jingle。
+_ALIGN_WINDOWS = 9  # 整支平均取樣的比對點
+_ALIGN_WINDOW_SEC = 20.0
+_ALIGN_SEARCH_SEC = 30.0  # 開頭 Jingle 最長找到這裡
+_ALIGN_MIN_PEAK = 0.5
+_ALIGN_TOL_SEC = 0.05
 
-    輸出時間軸 = 原始錄影（sample 級），量測驗證兩個位置偏移一致才採用；
-    numpy 不在 / 相關峰值過低 / 偏移不一致 → 退回固定秒數 `_trim_jingle`。
+
+def _measure_offset(audio_path: Path, source_path: Path, src_dur: float) -> float:
+    """原始檔第 0 秒落在 Auphonic 輸出的第幾秒；量不出一致的答案就 raise。
+
+    整支平均取多點比對、採多數一致的答案，不靠開頭單一段：開錄前常是安靜段，降噪後
+    跟原始檔幾乎不相關（2026-12-31 兩集開頭都低於 0.5，中段卻有 0.93）。
     """
-    try:
-        import numpy  # noqa: F401
-    except ImportError:
-        logger.warning("numpy 不可用，Jingle 裁切退回固定秒數（時間軸可能偏移 <1s）")
-        return _trim_jingle(audio_path, jingle_seconds)
+    window = min(_ALIGN_WINDOW_SEC, src_dur / 2)
+    measured: list[tuple[float, float, float]] = []  # (原始位置, 偏移, 相關峰值)
+    for i in range(_ALIGN_WINDOWS):
+        at = (src_dur - window) * i / (_ALIGN_WINDOWS - 1)
+        needle = _decode_mono(source_path, window, start=at)
+        haystack = _decode_mono(audio_path, window + _ALIGN_SEARCH_SEC, start=at)
+        if not len(needle) or not len(haystack):
+            continue
+        offset, peak = _find_offset(haystack, needle)
+        measured.append((at, offset, peak))
 
-    try:
-        src_dur = _get_audio_duration(source_path)
-        # 頭部：原始前 20s 在輸出前 40s 中定位
-        head_off, head_peak = _find_offset(
-            _decode_mono(audio_path, 40.0), _decode_mono(source_path, 20.0)
+    trusted = [m for m in measured if m[2] >= _ALIGN_MIN_PEAK]
+    offsets = sorted(m[1] for m in trusted)
+    median = offsets[len(offsets) // 2] if offsets else 0.0
+    agreeing = [o for o in offsets if abs(o - median) <= _ALIGN_TOL_SEC]
+    # 至少三點，而且可信的點裡超過三分之二講同一個答案
+    if len(agreeing) < 3 or len(agreeing) * 3 <= len(trusted) * 2:
+        detail = "、".join(f"{at:.0f}s→{off:.3f}s（{peak:.2f}）" for at, off, peak in measured)
+        raise AuphonicAlignmentError(
+            f"Auphonic 輸出跟原始錄影對不齊，不猜裁切點（{audio_path.name}）。"
+            f"各點量到的偏移（相關峰值）：{detail or '沒有可比對的聲音'}。"
+            "下載的檔案還在，重跑不會再扣 Auphonic 額度"
         )
-        # 驗證：原始中段 10s 應出現在輸出 head_off + 中段（偏移一致才可信）
-        mid = min(60.0, src_dur / 2)
-        mid_off, mid_peak = _find_offset(
-            _decode_mono(audio_path, 30.0, start=head_off + mid - 15.0),
-            _decode_mono(source_path, 10.0, start=mid),
-        )
-        mid_drift = abs((head_off + mid - 15.0 + mid_off) - (head_off + mid))
-        if head_peak < 0.5 or mid_peak < 0.5 or mid_drift > 0.05:
-            logger.warning(
-                f"對齊不可信（peak {head_peak:.2f}/{mid_peak:.2f} drift {mid_drift:.3f}s），"
-                "退回固定秒數裁切"
-            )
-            return _trim_jingle(audio_path, jingle_seconds)
+    return median
 
-        trimmed_path = audio_path.with_stem(f"{audio_path.stem}_trimmed")
-        # 重編碼裁切（-c copy 會對齊 packet 邊界產生 <0.1s 誤差）；PCM 重編碼無損
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-v",
-                "error",
-                "-i",
-                str(audio_path),
-                "-ss",
-                f"{head_off:.6f}",
-                "-t",
-                f"{src_dur:.6f}",
-                "-c:a",
-                "pcm_s24le",
-                str(trimmed_path),
-            ],
-            capture_output=True,
-            check=True,
-        )
-        logger.info(
-            f"Jingle 對齊裁切完成: 頭 {head_off:.3f}s（peak {head_peak:.2f}）→ "
-            f"{trimmed_path.name}（時間軸 = 原始檔）"
-        )
-        return trimmed_path
-    except Exception as e:
-        logger.warning(f"對齊裁切失敗（{type(e).__name__}: {e}），退回固定秒數裁切")
-        return _trim_jingle(audio_path, jingle_seconds)
+
+def _align_trim(audio_path: Path, source_path: Path) -> Path:
+    """把 Auphonic 輸出與**原始檔**交叉相關對齊，裁掉頭尾 Jingle。
+
+    輸出時間軸與長度 = 原始錄影。開頭有沒有 Jingle、多長，一律用量的：2026-07-25 量到頭
+    6.409s，2026-12-31 兩集只有結尾多 3.4s、開頭是 0。量不出來就 raise，不退回固定秒數——
+    固定裁 6 秒會讓整集字幕無聲偏移。
+    """
+    src_dur = _get_audio_duration(source_path)
+    offset = _measure_offset(audio_path, source_path, src_dur)
+    trimmed_path = audio_path.with_stem(f"{audio_path.stem}_trimmed")
+    # 重編碼裁切（-c copy 會對齊 packet 邊界產生 <0.1s 誤差）；PCM 重編碼無損
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(audio_path),
+            "-ss",
+            f"{offset:.6f}",
+            "-t",
+            f"{src_dur:.6f}",
+            "-c:a",
+            "pcm_s24le",
+            str(trimmed_path),
+        ],
+        capture_output=True,
+        check=True,
+    )
+    logger.info(f"Jingle 對齊裁切完成: 頭 {offset:.3f}s → {trimmed_path.name}（時間軸 = 原始檔）")
+    return trimmed_path
 
 
 def find_existing_production(filename: str, duration_seconds: float) -> tuple[str, dict] | None:
@@ -680,7 +663,7 @@ def normalize(audio_path: str | Path, *, output_dir: str | Path | None = None, *
         _download_result(account.api_key, production_data, output_path)
         _write_production_receipt(receipt_path, receipt, stage="downloaded")
         if params["trim_jingle"]:
-            output_path = _align_trim(output_path, audio_path, params["jingle_seconds"])
+            output_path = _align_trim(output_path, audio_path)
         return output_path
 
     try:
@@ -693,7 +676,7 @@ def normalize(audio_path: str | Path, *, output_dir: str | Path | None = None, *
         api_key, production_data = existing
         _download_result(api_key, production_data, output_path)
         if params["trim_jingle"]:
-            output_path = _align_trim(output_path, audio_path, params["jingle_seconds"])
+            output_path = _align_trim(output_path, audio_path)
         return output_path
     logger.info(f"使用帳號: {account.email}")
 
@@ -724,6 +707,6 @@ def normalize(audio_path: str | Path, *, output_dir: str | Path | None = None, *
 
     # 4. 裁切 Jingle（免費方案外加；對齊原始檔還原時間軸）
     if params["trim_jingle"]:
-        output_path = _align_trim(output_path, audio_path, params["jingle_seconds"])
+        output_path = _align_trim(output_path, audio_path)
 
     return output_path

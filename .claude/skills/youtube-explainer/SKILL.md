@@ -146,8 +146,8 @@ HyperFrames 不讀文字 prompt，它把一頁網頁（HTML＋GSAP）逐格渲�
     `pose(tl, name, at, dur)` 換姿勢、`jump(tl, at, h)` 跳。身體用**線條**款（`style: "line"`，修修 2026-11-17：
     「線條還蠻可愛的」）；剪影、剪紙兩款留在程式裡但不用，比較稿 `compositions/figure_study.html`。
   - 同一支動畫只用一種畫風。
-  - 3D 場景、表情不在這裡做：那是第 15 類「Avatar 動畫」，用生成影片模型（修修 2026-11-17 選 C 混合）。
-    本 skill 只做要精準對字幕／數字的 2D 解釋動畫。
+  - 人偶一律是平面的；要人物本身變成 3D、有立體表情，是第 15 類「Avatar 動畫」，用生成影片模型（修修 2026-11-17 選 C 混合）。
+    漫畫的場景可以是 3D，見下面「漫畫」的「3D 格」。
 - 要新的人物或道具：照同樣格式加，渲出來給修修看過再用。
 
 ## DP：規則
@@ -219,9 +219,14 @@ HyperFrames 不讀文字 prompt，它把一頁網頁（HTML＋GSAP）逐格渲�
 2. **場景**：每格一張不含人的背景（`tools/gen_panel.py`），鏡頭（景別、角度、要留空給人偶的位置）寫在每格的 prompt。
    - **不用生的格子**：物件插入格、特寫用素色底（cream）就好；同一個場景換景別，沿用已經生的圖放大或打模糊；
      沿用別段的圖要寫來源（例：高收入段格 6 沿用咖啡段 `assets/scenes/coffee/a3_high.png`）。
-   - **畫風參考**固定用 `assets/scenes/explore/b/b1_hi.png`（`FIDELITY=low`，只借畫風）——咖啡段、高收入段、冷測都是這張。要換畫風先問修修。
-   - **prompt 固定開頭**照抄 `storyboards/prompts/income/c1_tower.txt` 開頭到「no panel border.」那段（只借畫風、不准畫人、
-     不准有字和商標），後面接「Scene: …」寫這格。沒寫這段，模型會畫出人或字。
+   - **畫風參考**一次給兩張：從 `assets/scenes/income/c1_tower.png`、`assets/scenes/income/c9_street.png`、
+     `assets/scenes/coffee/a3_high.png` 挑跟這格場景不同的兩張。要換畫風先問修修。
+     不要再用 `explore/b/b1_hi.png`：它是粗黑線平塗，新模型會照著畫。
+   - **prompt 固定開頭**照抄 `storyboards/prompts/style_opening.txt`，後面接這格的場景。
+     不要沿用舊 prompt 的開頭（「thick clean black outlines、flat cel coloring」）：那是寫給已下架的 `chatgpt-image-latest`，
+     它沒有照做；`gpt-image-2.6` 會照字面做，畫面變成粗線平塗、沒有光影（2026-12-31 三個場景分開測過，主因是提示詞）。
+   - **場景要把構圖講完整**：鏡頭高度、透視（消失點在哪）、主體佔畫面多少、整個入鏡還是裁切、哪裡留空、天空的顏色。
+     新模型照字面做，沒寫的它自己決定。
    - prompt 檔放 `storyboards/prompts/<段名>/<格>.txt`（進 git），圖放 `assets/scenes/<段名>/`（費用自動記在那裡的 `_cost_log.jsonl`）。
    - **生成的背景圖不進 git**（修修 2026-11-24：圖大多只用在那一段，放 git 會讓 repo 一直變大）。實體在 `E:\data\explainer-scenes\`，
      專案裡的 `assets/scenes` 是指過去的 junction（已在 `.gitignore`）。新開的 worktree 沒有這個 junction，先在 cmd 建一次：
@@ -233,6 +238,12 @@ HyperFrames 不讀文字 prompt，它把一頁網頁（HTML＋GSAP）逐格渲�
    - 生圖不一定照 prompt 的方向（2026-11-21 格 10 寫「石階從左下往右上斜」，生出來是正對鏡頭往上延伸）。
      那格要傳達的事還做得到 → 改分鏡表配合背景（構圖、人偶動線），改的地方寫回分鏡表、交件時跟修修說；
      做不到 → 改 prompt 重生。
+   - **3D 格**（修修 2026-12-31 試過同意）：鏡頭要在場景裡移動時用（繞著石階走、從街道拉高到俯瞰），一段一兩格；其他格照舊用背景圖。
+     場景程式請 GPT-6.3 Astra 寫，人偶還是平面的 `figure.js`。需求照 `storyboards/prompts/3d/stairs.txt` 改，
+     參考圖給一張同畫風的背景圖和 `assets/character/puppet_views.png`：
+     `python -I tools/astra_scene.py <repo 外的工作資料夾> <需求.txt> <背景圖> assets/character/puppet_views.png`
+     （用 OpenAI credit，石階那格約 US$3；看過要改就加 `--note <意見.txt>`）。
+     選定的 `scene.html` 存成 `compositions/comic3d_<名稱>.html`，之後跟其他漫畫頁一樣渲染、交件。成品範例：`comic3d_stairs.html`。
 3. **人偶**一律用 `assets/kit/figure.js`（不讓生圖模型畫人：會走樣、也不會動）。特寫＝同一隻人偶放大對準部位
    （`lineWidth`＋`aim`），規則見 `assets/character/README.md`。
    人偶手臂比頭寬還短：只拍手的插入格要用小而方的格子（≤500px 寬）、手斜伸進畫面；寬格放大對準手，頭和身體一定會入鏡
@@ -291,7 +302,7 @@ HyperFrames 不讀文字 prompt，它把一頁網頁（HTML＋GSAP）逐格渲�
    頁面 `EXK_COMIC.page(root, { …, fps: 24000 / 1001 })` 讓一拍二照同一個影格率走，渲染和預覽也給同一個值：
    ```bash
    cd video/compositions/explainer
-   npx --yes hyperframes@0.7.72 render . -c compositions/<頁>.html -o <頁>.mp4 \
+   npx --yes hyperframes@0.10.84 render . -c compositions/<頁>.html -o <頁>.mp4 \
      --fps 30000/1001 -q standard --quiet --no-browser-gpu
    ```
    漫畫頁出 **mp4**（預覽工具吃 mp4），不用 `--format mov`、不用 `--variables-file`（那是圖表用的）。
@@ -344,7 +355,7 @@ HyperFrames 不讀文字 prompt，它把一頁網頁（HTML＋GSAP）逐格渲�
 手動試渲（不經規劃表，給設計檢查用）：
 ```bash
 cd video/compositions/explainer
-npx --yes hyperframes@0.7.72 render . -c compositions/<chart>.html -o <out>.mov --format mov   --fps 30000/1001 -q standard --quiet --no-browser-gpu --variables-file <vars.json>
+npx --yes hyperframes@0.10.84 render . -c compositions/<chart>.html -o <out>.mov --format mov   --fps 30000/1001 -q standard --quiet --no-browser-gpu --variables-file <vars.json>
 ```
 `vars.json`＝`{"spec": "<整份 spec 的 JSON 字串，含 layout、show_sec、title>"}`。
 瀏覽器直接開 `compositions/<chart>.html?spec=<JSON>&check` 也會在頁尾印出版面檢查結果。

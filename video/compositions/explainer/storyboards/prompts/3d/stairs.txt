@@ -1,0 +1,47 @@
+Build one finished 3D animated shot for an explainer video. You write the whole scene as code; we render it frame by frame and show you the result so you can fix it.
+
+THE SHOT (7.0 seconds, 1920x1080, 30 fps)
+A cartoon man climbs three huge stone steps, one hop per step. The steps are a metaphor for levels of wealth: each step is a big square stone terrace, about as tall as he is and much wider, so the third one feels like a wide empty plateau he has just reached.
+- 0.0-1.2 s: he stands on the first step. The camera is close to him, low, looking up the staircase, so the next steps loom.
+- about 1.3 s: he crouches, hops up (take-off, tuck, reach) and lands on step 2 at about 2.0 s. Pause, look up.
+- about 3.0 s: he hops onto step 3 and lands at about 3.7 s.
+- 3.7-7.0 s: the camera pulls back and up in one smooth arc around the staircase, ending on a high three-quarter view that shows all three steps, the whole plateau, and him on top of it, facing us. Keep the camera close enough that his smile is still readable. He raises both arms once, about 4.6 s. The last 1 second is almost still.
+The camera must really travel in 3D, with parallax, not only zoom. One continuous take, no cuts.
+
+STYLE
+Image 1 is the 2D background we use now for this same staircase: match its world, materials, palette, light and hand-drawn feeling as closely as a real-time 3D scene can (thin dark brown ink outlines with slight irregularity, soft painted shading, paper grain, soft midday light). Surpass it in depth. Do not use it as a texture or a backdrop: you cannot load it, model and paint everything in code.
+Large carved numerals 1, 2, 3 on the front face of the steps, readable in the final view. No other text. No brands. The setting around the stairs is your choice as long as it fits image 1 and does not distract from the climb.
+Feet must stay planted between hops, he must land on the surface of each step, cast a contact shadow that follows him (smaller and lighter in the air), and never intersect or float over a step. He must stay fully in frame. Keep the bottom 15% of the frame free of anything important (subtitles go there).
+
+THE CHARACTER IS FIXED
+Image 2 shows him. He is an existing flat 2D puppet and must stay exactly as he is: do not redraw him or model him in 3D. He is a DOM element that you place over the canvas by projecting his 3D foot position and height with your camera every frame. If a step should hide part of him, avoid that camera angle. Use his views to suit the camera and his heading.
+Puppet API (window.fig; tl is the GSAP timeline, at/dur in seconds):
+  fig.pose(tl, name, at, dur)  names: stand armsUp armsOut squat star wave shrug cheers sideWalkA sideWalkB
+  fig.tween(tl, {joints}, at, dur, ease)  degrees, 0 = straight. Side view, dir 1:
+    crouch   {lh:55, lk:-100, rh:-55, rk:100, ls:-40, rs:40}
+    take-off {lh:-25, lk:-10, rh:25, rk:10, ls:150, rs:-150}
+    tuck     {lh:80, lk:-100, rh:-80, rk:100, ls:120, rs:-120}
+    reach    {lh:30, lk:0, rh:-15, rk:0, ls:60, rs:-60}
+    The lowest foot always sits at the origin of #f, so a bent leg lowers the body.
+  fig.view(tl, name, at, {dir})  names: front q3 side q3back back ; dir -1 faces left, 1 faces right
+  fig.face(tl, name, at)  front view only: default laugh surprised determined nervous
+Only use the timeline for the puppet's pose, view and face. Do NOT use onUpdate or call: they do not fire.
+
+TECHNICAL CONTRACT (the renderer seeks; nothing plays in real time)
+Return one complete HTML file. Start from this skeleton and keep its ids, script paths, the timeline registration and the hf-seek listener:
+<!doctype html><html lang="zh-Hant"><head><meta charset="UTF-8"/><meta name="viewport" content="width=1920, height=1080"/>
+<script src="assets/vendor/gsap-3.14.2.min.js"></script><script src="assets/kit/figure.js"></script>
+<style>html,body{margin:0;overflow:hidden}#root{position:relative;width:1920px;height:1080px;overflow:hidden}canvas{position:absolute;inset:0}#f{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}</style></head>
+<body><div id="root" data-root="true" data-composition-id="comic3d_stairs" data-width="1920" data-height="1080" data-start="0" data-duration="7"><canvas id="c" width="1920" height="1080"></canvas><div id="f"></div></div>
+<script>const tl=gsap.timeline({paused:true});window.__timelines={comic3d_stairs:tl};
+window.fig=EXK_FIGURE.make(document.getElementById("f"),{scale:1,x:0,y:0,view:"front"}); /* feet at (0,0) of #f, 600 px tall at scale 1 */
+/* puppet poses here */ tl.set({}, {}, 7);</script>
+<script type="module">
+import * as THREE from "../assets/vendor/three-0.170.0.module.min.js"; /* r170 core only, no addons */
+/* scene; draw(t) must be a pure function of t: set camera, transforms and #f's transform from t, then render */
+window.addEventListener("hf-seek",e=>draw(e.detail.time)); draw(window.__hfThreeTime||0);
+</script></body></html>
+Create the WebGLRenderer with preserveDrawingBuffer:true. No network access, no external files besides those in the skeleton, no Date, no unseeded randomness, no requestAnimationFrame. It is rendered with a software GL, so keep each frame under about 1.5 seconds (moderate geometry, at most one 2048 shadow map, no heavy multi-pass effects).
+
+ANSWER FORMAT
+A short note (at most 5 lines) and then the complete HTML in one ```html block.

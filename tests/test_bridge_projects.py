@@ -587,11 +587,10 @@ class TestDeliverables:
 
     def test_unlinked_podcast_project_offers_episode_folders(self, client, tmp_path, monkeypatch):
         self._root(monkeypatch, tmp_path)
-        name = self._podcast(tmp_path)
+        name = self._podcast(tmp_path, name="【Pod】新來賓")  # 對不到任何資料夾 → 手動選
         html = client.get(f"/bridge/projects/{name}").text
         assert 'id="deliverables"' in html
-        # 專案名「【Pod】毛巾」對得到「20261128 毛巾」→ 預選；別的集數不選
-        assert f"<option selected>{self.EP}</option>" in html
+        assert f"<option>{self.EP}</option>" in html
         assert "<option>20260721 呂冠緯</option>" in html
         assert html.index(self.EP) < html.index("20260721 呂冠緯")  # 新的在前
 
@@ -761,6 +760,7 @@ class TestOverview:
         self._root(monkeypatch, tmp_path)
         self._project(tmp_path, "【Pod】毛巾", episode=self.EP)
         self._project(tmp_path, "【Pod】何翩翩")
+        self._project(tmp_path, "何翩翩")  # 兩個專案搶同一個資料夾 → 都不自動連
         self._project(tmp_path, "【Pod】Manny")
         self._project(tmp_path, "【Pod】蘇予昕", kind="")  # 沒有 kind，名字標了【Pod】
         _write_project(tmp_path, "自由艦隊")
@@ -779,7 +779,7 @@ class TestOverview:
         # FB 宣傳貼文沒有審核頁 → 回專案頁的那一列
         assert "/bridge/projects/%E3%80%90Pod%E3%80%91%E6%AF%9B%E5%B7%BE#dl-fb-post" in matrix
         lists = html[unlinked:]
-        assert "有資料夾「20261118 何翩翩」，還沒連結" in lists
+        assert lists.count("有資料夾「20261118 何翩翩」，還沒連結") == 2
         assert lists.count("還沒有對得上的集數資料夾") == 2  # Manny、蘇予昕
         assert "自由艦隊" in html[others:]
         assert 'data-f="you"' in html and 'data-f="done"' in html
@@ -806,3 +806,108 @@ class TestOverview:
         assert 'role="table"' not in html
         assert "Podcast 訪談集" not in html
         assert "自由艦隊" in html
+
+
+class TestAutoLink:
+    """名字剛好對到唯一一個集數資料夾 → 開頁就連上（修修 2026-12-30）。"""
+
+    EP = "20261222 謝東霖"
+    NAME = "【Pod】謝東霖"
+
+    @pytest.fixture
+    def root(self, tmp_path, monkeypatch):
+        root = tmp_path / "Footages"
+        (root / self.EP).mkdir(parents=True)
+        monkeypatch.setenv("PODCAST_EPISODES_ROOT", str(root))
+        monkeypatch.delenv("NAKAMA_ACCEPTANCE", raising=False)
+        return root
+
+    def _project(self, tmp_path, name=NAME, *, status="active", extra=""):
+        d = tmp_path / "Projects"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{name}.md").write_text(
+            f"---\ntype: project\nstatus: {status}\ncreated: 2026-12-04T05:53:12Z\n"
+            f"kind: podcast\n{extra}---\n\n我的筆記\n",
+            encoding="utf-8",
+        )
+
+    def _fm(self, tmp_path, name=NAME):
+        raw = (tmp_path / "Projects" / f"{name}.md").read_text(encoding="utf-8")
+        assert "我的筆記" in raw
+        return yaml.safe_load(raw.split("---")[1])
+
+    @pytest.mark.parametrize("url", ["/bridge/projects", f"/bridge/projects/{NAME}"])
+    def test_unique_match_links_and_says_so(self, client, tmp_path, root, url):
+        self._project(tmp_path)
+        html = client.get(url).text
+        assert "自動連結" in html and "還沒連結集數" not in html
+        fm = self._fm(tmp_path)
+        assert fm["episode"] == self.EP and fm["episode_link"] == "auto"
+
+    def test_unlink_sticks_and_manual_pick_still_works(self, client, tmp_path, root):
+        self._project(tmp_path)
+        url = f"/bridge/projects/{self.NAME}"
+        assert ">解除</button>" in client.get(url).text
+        client.post(f"{url}/episode", data={"episode": ""})
+        for _ in range(2):
+            client.get("/bridge/projects")
+            html = client.get(url).text
+        fm = self._fm(tmp_path)
+        assert "episode" not in fm and fm["episode_link"] == "off"
+        assert f"<option>{self.EP}</option>" in html  # 選單還在，但不預選
+
+        client.post(f"{url}/episode", data={"episode": self.EP})
+        fm = self._fm(tmp_path)
+        assert fm["episode"] == self.EP and "episode_link" not in fm
+        html = client.get(url).text
+        assert "自動連結" not in html and ">解除</button>" not in html
+
+    def test_hand_written_off_is_respected(self, client, tmp_path, root):
+        self._project(tmp_path, extra="episode_link: off\n")  # YAML 讀成 False
+        client.get("/bridge/projects")
+        assert "episode" not in self._fm(tmp_path)
+
+    def test_episode_line_removed_in_obsidian_is_not_relinked(self, client, tmp_path, root):
+        self._project(tmp_path, extra="episode_link: auto\n")
+        client.get("/bridge/projects")
+        assert "episode" not in self._fm(tmp_path)
+
+    @pytest.mark.parametrize("status", ["active", "archived"])
+    def test_folder_taken_by_another_project(self, client, tmp_path, root, status):
+        self._project(tmp_path, "舊專案", status=status, extra=f"episode: {self.EP}\n")
+        self._project(tmp_path)
+        client.get("/bridge/projects")
+        client.get(f"/bridge/projects/{self.NAME}")
+        assert "episode" not in self._fm(tmp_path)
+
+    def test_two_folders_with_the_same_name(self, client, tmp_path, root):
+        (root / "20250101 謝東霖").mkdir()
+        # 很多集之後，舊的那個排在選單 60 筆之外也要算進去
+        for i in range(70):
+            (root / f"20260101 來賓{i}").mkdir()
+        self._project(tmp_path)
+        client.get(f"/bridge/projects/{self.NAME}")
+        assert "episode" not in self._fm(tmp_path)
+
+    def test_archived_project_is_left_alone(self, client, tmp_path, root):
+        self._project(tmp_path, status="archived")
+        client.get("/bridge/projects")
+        client.get(f"/bridge/projects/{self.NAME}")
+        assert "episode" not in self._fm(tmp_path)
+
+    def test_acceptance_site_does_not_write(self, client, tmp_path, root, monkeypatch):
+        monkeypatch.setenv("NAKAMA_ACCEPTANCE", "1")
+        self._project(tmp_path)
+        assert "還沒連結" in client.get("/bridge/projects").text
+        assert "episode" not in self._fm(tmp_path)
+
+    def test_write_failure_still_renders(self, client, tmp_path, root, monkeypatch):
+        from thousand_sunny.routers import bridge_projects
+
+        def locked(*a, **k):
+            raise PermissionError("locked")
+
+        monkeypatch.setattr(bridge_projects, "set_project_episode", locked)
+        self._project(tmp_path)
+        assert client.get("/bridge/projects").status_code == 200
+        assert client.get(f"/bridge/projects/{self.NAME}").status_code == 200
