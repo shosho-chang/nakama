@@ -1,7 +1,8 @@
-"""第 2 類重點概念 title：交件規則（時間、形狀、字數、收據、重渲判斷）。不真的開 hyperframes。"""
+"""第 2 類重點概念 title：交件規則（時間、字數、收據、重渲判斷）。不真的開 hyperframes。"""
 
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 
@@ -58,10 +59,12 @@ def test_window_starts_at_first_cue_and_is_clamped():
     assert ct.show_seconds(12.0) == ct.MAX_SEC
 
 
-def test_shape_is_one_of_four_and_stable_per_row():
-    shapes = {ct.shape_for(f"row-{i}") for i in range(200)}
-    assert shapes == {1, 2, 3, 4}
-    assert ct.shape_for("row-a") == ct.shape_for("row-a")
+def test_variables_match_what_the_component_declares():
+    plan = _plan()
+    variables, _, _ = ct.card_variables(plan, plan["rows"][0])
+    html = ct.COMPOSITION_HTML.read_text(encoding="utf-8")
+    declared = json.loads(html.split("data-composition-variables='")[1].split("'")[0])
+    assert set(variables) == {item["id"] for item in declared}
 
 
 @pytest.mark.parametrize(
@@ -122,3 +125,13 @@ def test_wrong_category_is_refused():
     plan["rows"][0]["category"] = "book_cover"
     with pytest.raises(delivery.DeliveryError, match="不是重點概念"):
         ct.card_variables(plan, plan["rows"][0])
+
+
+def test_command_line_reports_each_card(tmp_path, monkeypatch, capsys):
+    plan = _plan()
+    monkeypatch.setattr(ct.vp, "load_plan", lambda path: plan)
+    monkeypatch.setattr(ct, "deliver_row", functools.partial(ct.deliver_row, runner=FakeRunner()))
+    assert ct.main([str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "渲好 row-a：「萬分之一法則」 6.00s 起 3.80s" in out
+    assert "1/1 張完成" in out
